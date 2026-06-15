@@ -21,6 +21,8 @@ from app.models import (
     FieldConfig,
     FormFillTask,
     FormSubmission,
+    FormTaskAssignee,
+    FormTaskPeriod,
     Notification,
     ProjectFolder,
     ProjectForm,
@@ -34,6 +36,7 @@ from app.services.project_permissions import (
     has_folder_permission,
     has_resource_permission,
     is_admin_scope,
+    list_permitted_folder_ids,
     resolve_resource_actions,
 )
 from app.services.db_ops import exec_sql, placeholder, qualified_table, quote_col
@@ -403,6 +406,11 @@ def update_form_task_status(
     row.status = next_status
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
+    # P2: persisted periods are opt-in via auto_period; legacy tasks (auto_period=0) are untouched.
+    if next_status == "running" and row.auto_period == 1:
+        open_period(db, row, operator=_username(user))
+    elif next_status == "closed":
+        _close_open_periods(db, row, operator=_username(user))
     return row
 
 
@@ -1920,6 +1928,186 @@ def _period_payload(
         "due_at": due_at,
         "is_overdue": due_at < now,
     }
+
+
+# ── P2: period descriptor (pure) + open/freeze/roll ──
+
+def _normalize_cycle(cycle: Optional[str]) -> str:
+    c = (cycle or "once").lower()
+    return c if c in {"once", "daily", "weekly", "monthly"} else "once"
+
+
+def _period_code(cycle: str, period_start: Optional[datetime]) -> str:
+    """Stable ASCII period code for UNIQUE(task_id, period_code). once -> constant 'once'."""
+    c = _normalize_cycle(cycle)
+    if c == "once" or period_start is None:
+        return "once"
+    if c == "daily":
+        return f"daily:{period_start:%Y%m%d}"
+    if c == "weekly":
+        iso_year, iso_week, _ = period_start.isocalendar()
+        return f"weekly:{iso_year}W{iso_week:02d}"
+    return f"monthly:{period_start:%Y%m}"
+
+
+def _period_descriptor(task: FormFillTask, *, now: Optional[datetime] = None) -> dict[str, Any]:
+    """The current period rendered as a stable code + window, built on _task_current_period."""
+    period = _task_current_period(task, now=now)
+    period_start = period.get("period_start")
+    cycle = _normalize_cycle(task.cycle_type)
+    return {
+        "period_code": _period_code(cycle, period_start),
+        "period_type": cycle,
+        "period_label": period.get("period_label"),
+        "period_start": period_start,
+        "period_end": period.get("period_end"),
+        "due_at": period.get("due_at"),
+        "is_overdue": bool(period.get("is_overdue")),
+    }
+
+
+def _frozen_target_total(db: Session, task: FormFillTask, *, action: str = "fill") -> list[int]:
+    """Target folders ∩ folders the task creator may `action` — the frozen denominator.
+
+    Uses the task creator's permission scope (stable definition), not the trigger user's."""
+    targets = set(_task_target_folder_ids(task))
+    if not targets:
+        return []
+    creator = db.query(UserAccount).filter(UserAccount.username == task.created_by).first()
+    if creator is None:
+        return []
+    permitted = set(list_permitted_folder_ids(db, user=creator, project_id=task.project_id, action=action))
+    return sorted(targets & permitted)
+
+
+def freeze_assignees(
+    db: Session, task: FormFillTask, period: FormTaskPeriod, *, folder_ids: list[int], operator: str,
+) -> int:
+    """Freeze folder assignees for a period. Idempotent (pre-check + UNIQUE backstop)."""
+    existing = {
+        a.assignee_id
+        for a in db.query(FormTaskAssignee).filter(
+            FormTaskAssignee.task_id == task.id,
+            FormTaskAssignee.period_id == period.id,
+            FormTaskAssignee.assignee_type == "folder",
+            FormTaskAssignee.is_deleted == 0,
+        ).all()
+    }
+    created = 0
+    for folder_id in folder_ids:
+        key = str(folder_id)
+        if key in existing:
+            continue
+        db.add(FormTaskAssignee(
+            project_id=task.project_id, task_id=task.id, period_id=period.id,
+            assignee_type="folder", assignee_id=key, status="pending",
+            created_by=operator, updated_by=operator,
+        ))
+        created += 1
+    db.flush()
+    return created
+
+
+def open_period(
+    db: Session, task: FormFillTask, *, operator: str,
+    now: Optional[datetime] = None, assignee_action: str = "fill",
+) -> FormTaskPeriod:
+    """Open (or revive) the current period and freeze its assignee snapshot. Idempotent.
+
+    An existing period is never re-frozen: target_total/assignees stay as first computed."""
+    desc = _period_descriptor(task, now=now)
+    code = desc["period_code"]
+    existing = db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id,
+        FormTaskPeriod.period_code == code,
+        FormTaskPeriod.is_deleted == 0,
+    ).first()
+    if existing is not None:
+        if existing.status in {"closed", "archived"}:
+            existing.status = "overdue" if desc["is_overdue"] else "open"
+            existing.closed_at = None
+            existing.updated_by = operator
+            db.flush()
+        return existing
+    moment = _coerce_bjt(now or _now_bjt()) or _now_bjt()
+    frozen_ids = _frozen_target_total(db, task, action=assignee_action)
+    period = FormTaskPeriod(
+        project_id=task.project_id, task_id=task.id, period_code=code,
+        period_label=desc["period_label"], period_type=desc["period_type"],
+        period_start=desc["period_start"], period_end=desc["period_end"], due_at=desc["due_at"],
+        status="overdue" if desc["is_overdue"] else "open",
+        target_total=len(frozen_ids), opened_at=moment,
+        created_by=operator, updated_by=operator,
+    )
+    db.add(period)
+    db.flush()
+    freeze_assignees(db, task, period, folder_ids=frozen_ids, operator=operator)
+    return period
+
+
+def _close_open_periods(db: Session, task: FormFillTask, *, operator: str, now: Optional[datetime] = None) -> int:
+    moment = _coerce_bjt(now or _now_bjt()) or _now_bjt()
+    rows = db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id,
+        FormTaskPeriod.status.in_(["open", "overdue"]),
+        FormTaskPeriod.is_deleted == 0,
+    ).all()
+    for row in rows:
+        row.status = "closed"
+        row.closed_at = moment
+        row.updated_by = operator
+    db.flush()
+    return len(rows)
+
+
+def roll_periods(db: Session, task: FormFillTask, *, operator: str, now: Optional[datetime] = None) -> dict[str, Any]:
+    """Close periods whose window has ended, open the current one, mark overdue. No backfill."""
+    moment = _coerce_bjt(now or _now_bjt()) or _now_bjt()
+    closed: list[str] = []
+    expired = db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id,
+        FormTaskPeriod.status.in_(["open", "overdue"]),
+        FormTaskPeriod.period_end.isnot(None),
+        FormTaskPeriod.period_end <= moment,
+        FormTaskPeriod.is_deleted == 0,
+    ).all()
+    for row in expired:
+        row.status = "closed"
+        row.closed_at = moment
+        row.updated_by = operator
+        closed.append(row.period_code)
+    db.flush()
+    current = open_period(db, task, operator=operator, now=moment)
+    overdue: list[str] = []
+    due = _coerce_bjt(current.due_at)
+    if current.status == "open" and due is not None and due < moment:
+        current.status = "overdue"
+        current.updated_by = operator
+        overdue.append(current.period_code)
+    db.flush()
+    return {"opened": [current.period_code], "closed": closed, "overdue": overdue}
+
+
+def roll_auto_periods(db: Session, *, project_id: Optional[int] = None, operator: str = "scheduler") -> dict[str, Any]:
+    """Roll periods for all running auto_period tasks. Per-task errors are isolated; does not commit."""
+    query = db.query(FormFillTask).filter(
+        FormFillTask.status == "running",
+        FormFillTask.auto_period == 1,
+        FormFillTask.is_deleted == 0,
+    )
+    if project_id:
+        query = query.filter(FormFillTask.project_id == project_id)
+    result = {"tasks": 0, "opened": 0, "closed": 0, "overdue": 0, "errors": 0}
+    for task in query.all():
+        try:
+            rolled = roll_periods(db, task, operator=operator)
+            result["tasks"] += 1
+            result["opened"] += len(rolled["opened"])
+            result["closed"] += len(rolled["closed"])
+            result["overdue"] += len(rolled["overdue"])
+        except Exception:
+            result["errors"] += 1
+    return result
 
 
 def _task_period_state(task: FormFillTask, period: dict[str, Any]) -> tuple[str, str]:
