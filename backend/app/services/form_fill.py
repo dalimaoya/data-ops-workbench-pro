@@ -1196,12 +1196,63 @@ def _prepare_submission_payload(
     form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
         raise FormFillError("填报表单不存在", 404)
+    # P1: designer-mode forms validate via the field-rule engine; legacy schema-mode
+    # forms fall through to the unchanged path below (byte-for-byte identical behavior).
+    if form.current_version_id and form.design_mode == "designer":
+        return _prepare_designer_submission(db, form, data or {}, validation_result, block_invalid)
     schema = _json_loads(form.form_schema_json, {})
     prepared_data = _normalize_submission_data(schema, data or {})
     validation = _validate_submission_data(schema, prepared_data)
     if validation_result:
         validation["external_validation"] = validation_result
     diff = _build_submission_preview(schema, prepared_data, validation)
+    if block_invalid and not validation.get("valid", False):
+        errors = validation.get("errors") or []
+        first_error = errors[0].get("message") if errors else "请检查必填项和字段格式"
+        raise FormFillError(f"填报数据校验未通过：{first_error}", 400)
+    return prepared_data, validation, diff
+
+
+def _prepare_designer_submission(
+    db: Session,
+    form: ProjectForm,
+    data: dict[str, Any],
+    validation_result: Optional[dict[str, Any]],
+    block_invalid: bool,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Designer-mode submission: apply defaults + validate via the field-rule engine.
+
+    Incoming `data` is keyed by field_key; prepared_data is re-keyed by the physical
+    column (db_mapping_field) so the downstream writeback path is unchanged.
+    """
+    from app.services import form_validation
+    from app.services.form_design import load_active_field_rules
+
+    fields, rules = load_active_field_rules(db, form)
+    if not fields:
+        raise FormFillError("表单设计版本无可用字段", 400)
+
+    enriched = form_validation.apply_defaults(fields, data)
+    validation = form_validation.validate_row(fields, rules, enriched)
+    if validation_result:
+        validation["external_validation"] = validation_result
+
+    key_to_col = {f["field_key"]: f["db_mapping_field"] for f in fields}
+    prepared_data: dict[str, Any] = {}
+    for field in fields:
+        key = field["field_key"]
+        if key in enriched:
+            value = enriched[key]
+            prepared_data[key_to_col[key]] = None if value == "" else value
+
+    diff = {
+        "mode": "designer",
+        "fields": [
+            {"field_key": f["field_key"], "db_field": f["db_mapping_field"], "value": enriched.get(f["field_key"])}
+            for f in fields
+        ],
+    }
+
     if block_invalid and not validation.get("valid", False):
         errors = validation.get("errors") or []
         first_error = errors[0].get("message") if errors else "请检查必填项和字段格式"
