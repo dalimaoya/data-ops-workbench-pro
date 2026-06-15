@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.database import Base
 from app.models import PluginStatus, SystemOperationLog, UserAccount, UserPluginPermission
-from app.routers.ai_config import AIConfigUpdate, AITestRequest, put_config, test_connection
+# `test_connection` is a router endpoint; alias it so pytest does not collect it as a test.
+from app.routers.ai_config import AIConfigUpdate, AITestRequest, put_config, test_connection as ai_test_connection
 from app.routers.plugins import ToggleRequest, list_all_plugins, toggle_plugin_status
 from app.utils.auth import create_access_token
 from app.utils.plugin_guard import clear_cache, require_plugin_enabled
@@ -72,7 +73,7 @@ def test_ai_connection_test_records_failed_audit_result():
         db = _session_factory(Path(tmp))()
         try:
             with patch("app.ai.ai_client.AIClient.test_connection", return_value={"ok": False, "message": "timeout"}):
-                result = asyncio.run(test_connection(
+                result = asyncio.run(ai_test_connection(
                     AITestRequest(
                         api_protocol="openai",
                         api_url="https://api.example.test/v1",

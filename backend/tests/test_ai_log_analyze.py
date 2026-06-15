@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.database import Base
-from app.models import TableBackupVersion, TableConfig, _now_bjt
+from app.models import TableBackupVersion, TableConfig, UserAccount, _now_bjt
 from app.routers.ai_log_analyze import _detect_anomalies, _generate_summary
 
 
@@ -22,6 +22,12 @@ def _session_factory(tmp_path: Path):
     engine = create_engine(f"sqlite:///{tmp_path / 'platform.db'}", connect_args={"check_same_thread": False})
     Base.metadata.create_all(bind=engine)
     return sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def _admin_user() -> UserAccount:
+    # superadmin short-circuits the table resource permission filter,
+    # so the summary/anomaly helpers see all tables under test.
+    return UserAccount(username="ai_log_test_admin", password_hash="x", role="superadmin")
 
 
 def _build_rollback_fixture(db):
@@ -62,7 +68,7 @@ def test_ai_log_summary_counts_current_rollback_trigger_type():
         db = _session_factory(Path(tmp))()
         try:
             _table, now = _build_rollback_fixture(db)
-            data = _generate_summary(db, now - timedelta(hours=1), now + timedelta(hours=1), None)
+            data = _generate_summary(db, now - timedelta(hours=1), now + timedelta(hours=1), None, _admin_user())
 
             assert data["stats"]["rollbacks"] == 2
             assert "发生 2 次版本回退" in data["summary_text"]
@@ -75,7 +81,7 @@ def test_ai_log_anomaly_detects_consecutive_current_rollbacks():
         db = _session_factory(Path(tmp))()
         try:
             table, now = _build_rollback_fixture(db)
-            anomalies = _detect_anomalies(db, now - timedelta(hours=1), now + timedelta(hours=1), table.id)
+            anomalies = _detect_anomalies(db, now - timedelta(hours=1), now + timedelta(hours=1), table.id, _admin_user())
 
             rollback_anomalies = [item for item in anomalies if item["type"] == "consecutive_rollback"]
             assert rollback_anomalies

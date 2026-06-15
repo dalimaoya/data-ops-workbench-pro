@@ -63,39 +63,9 @@ def build_command_plan(
             argv=gate_args,
         ),
         VerificationCommand(
-            key="gate_tests",
-            description="验证一键只读门禁的 ready / blocked / conflict 状态和退出码。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_gate.py"],
-        ),
-        VerificationCommand(
-            key="readiness_tests",
-            description="验证 readiness 只读盘点、预案、冲突预检和确认包。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_readiness.py"],
-        ),
-        VerificationCommand(
-            key="acceptance_tests",
-            description="用临时 SQLite 平台库验证项目空间、文件夹授权、项目记忆和填报链路。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_acceptance.py"],
-        ),
-        VerificationCommand(
-            key="apply_sample_tests",
-            description="验证确认后真实样本执行器的 dry-run、apply 和 rollback 幂等边界。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_apply_samples.py"],
-        ),
-        VerificationCommand(
-            key="role_verify_tests",
-            description="验证真实样本角色边界只读验证器的通过与失败场景。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_role_verify.py"],
-        ),
-        VerificationCommand(
-            key="ui_payload_tests",
-            description="验证真实样本 UI 权限载荷验证器的通过与失败场景。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_ui_payload_verify.py"],
-        ),
-        VerificationCommand(
-            key="ui_source_tests",
-            description="验证前端页面权限源码门禁的通过与失败场景。",
-            argv=[sys.executable, "backend/tests/test_project_deliverable_ui_source_verify.py"],
+            key="full_test_suite",
+            description="运行 backend/tests 全量测试套件（pytest 自动发现，覆盖全部测试文件，而非精选清单）。",
+            argv=[sys.executable, "-m", "pytest", "backend/tests", "-q"],
         ),
         VerificationCommand(
             key="ui_source_verify",
@@ -106,61 +76,6 @@ def build_command_plan(
             key="real_role_boundary",
             description="只读验证真实 codex_* 样本账号的目录动作矩阵、空授权和项目记忆可用性。",
             argv=[sys.executable, "backend/tools/project_deliverable_role_verify.py", "--db", _rel(db_path), "--format", "json"],
-        ),
-        VerificationCommand(
-            key="folder_permission_tests",
-            description="验证项目文件夹授权继承、角色上限和可见目录计算。",
-            argv=[sys.executable, "backend/tests/test_project_folder_permissions.py"],
-        ),
-        VerificationCommand(
-            key="project_memory_tests",
-            description="验证项目记忆 CRUD、目录范围、人工记忆优先和权限过滤。",
-            argv=[sys.executable, "backend/tests/test_project_memory.py"],
-        ),
-        VerificationCommand(
-            key="data_maintenance_permission_tests",
-            description="验证数据维护读写、导入导出、回写等表级项目权限边界。",
-            argv=[sys.executable, "backend/tests/test_data_maintenance_project_permissions.py"],
-        ),
-        VerificationCommand(
-            key="data_scene_permission_tests",
-            description="验证场景版本读侧、编辑和恢复的项目文件夹权限边界。",
-            argv=[sys.executable, "backend/tests/test_data_scene_project_permissions.py"],
-        ),
-        VerificationCommand(
-            key="log_center_permission_tests",
-            description="验证日志中心按项目、目录和目标表权限过滤。",
-            argv=[sys.executable, "backend/tests/test_log_center.py"],
-        ),
-        VerificationCommand(
-            key="ai_memory_tests",
-            description="验证 AI 字段推荐和智能导入读取项目记忆。",
-            argv=[sys.executable, "backend/tests/test_ai_suggest_project_memory.py"],
-        ),
-        VerificationCommand(
-            key="smart_import_memory_tests",
-            description="验证智能导入表匹配和字段映射使用项目记忆。",
-            argv=[sys.executable, "backend/tests/test_smart_import_project_memory.py"],
-        ),
-        VerificationCommand(
-            key="batch_onboarding_project_tests",
-            description="验证多表纳管项目/目录绑定和项目记忆识别增强。",
-            argv=[sys.executable, "backend/tests/test_batch_manage_onboarding_project.py"],
-        ),
-        VerificationCommand(
-            key="dashboard_project_scope_tests",
-            description="验证 Dashboard 指标按项目和表资源权限过滤。",
-            argv=[sys.executable, "backend/tests/test_dashboard_project_scope.py"],
-        ),
-        VerificationCommand(
-            key="core_project_audit_tests",
-            description="验证核心模块审计日志携带项目归属。",
-            argv=[sys.executable, "backend/tests/test_core_module_project_audit.py"],
-        ),
-        VerificationCommand(
-            key="form_fill_tests",
-            description="验证填报管理表单、任务、提交、审核、回写前置和权限链路。",
-            argv=[sys.executable, "backend/tests/test_form_fill.py"],
         ),
         VerificationCommand(
             key="compileall",

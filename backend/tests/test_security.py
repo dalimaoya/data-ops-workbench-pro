@@ -202,7 +202,8 @@ class TestSecurityHeaders:
         from app.main import app
         client = TestClient(app)
         response = client.get("/api/health")
-        assert response.headers.get("X-Frame-Options") == "DENY"
+        # SAMEORIGIN is deliberate: the app is embedded same-origin (pywebview desktop window).
+        assert response.headers.get("X-Frame-Options") == "SAMEORIGIN"
         assert response.headers.get("X-Content-Type-Options") == "nosniff"
         assert response.headers.get("X-XSS-Protection") == "1; mode=block"
         assert "Content-Security-Policy" in response.headers

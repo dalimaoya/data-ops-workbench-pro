@@ -28,29 +28,15 @@ def test_verify_command_plan_defaults_to_backend_read_only_checks():
     keys = [item.key for item in commands]
     assert keys == [
         "delivery_gate",
-        "gate_tests",
-        "readiness_tests",
-        "acceptance_tests",
-        "apply_sample_tests",
-        "role_verify_tests",
-        "ui_payload_tests",
-        "ui_source_tests",
+        "full_test_suite",
         "ui_source_verify",
         "real_role_boundary",
-        "folder_permission_tests",
-        "project_memory_tests",
-        "data_maintenance_permission_tests",
-        "data_scene_permission_tests",
-        "log_center_permission_tests",
-        "ai_memory_tests",
-        "smart_import_memory_tests",
-        "batch_onboarding_project_tests",
-        "dashboard_project_scope_tests",
-        "core_project_audit_tests",
-        "form_fill_tests",
         "compileall",
         "diff_check",
     ]
+    # full_test_suite runs the whole backend/tests via pytest (discovery), not a curated allowlist.
+    full = next(item for item in commands if item.key == "full_test_suite")
+    assert full.argv[1:] == ["-m", "pytest", "backend/tests", "-q"]
     gate = commands[0]
     assert "--fail-on-conflict" in gate.argv
     assert "--fail-on-blocked" not in gate.argv
