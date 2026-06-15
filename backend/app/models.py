@@ -143,6 +143,12 @@ class FormFillTask(AuditMixin, Base):
     status = Column(String(32), nullable=False, default="draft", index=True)
     submit_policy = Column(String(32), nullable=False, default="per_folder")
     remark = Column(String(500), nullable=True)
+    # P2: task management. auto_period=1 opts into persisted period instances + a frozen
+    # assignee snapshot (the denominator); legacy tasks (auto_period=0) behave exactly as before.
+    plan_config_json = Column(Text, nullable=True)
+    assignee_mode = Column(String(16), nullable=False, default="folder")  # folder/user/role
+    reminder_policy_json = Column(Text, nullable=True)
+    auto_period = Column(SmallInteger, nullable=False, default=0)
 
 
 class FormSubmission(AuditMixin, Base):
@@ -789,3 +795,67 @@ class SchemaMigration(Base):
 
     migration_key = Column(String(128), primary_key=True)
     applied_at = Column(DateTime, nullable=False, default=_now_bjt)
+
+
+# ── P2: task management — persisted period instances + frozen assignee snapshot ──
+class FormTaskPeriod(AuditMixin, Base):
+    """A persisted period instance of a task. target_total is the denominator frozen at open."""
+    __tablename__ = "form_task_period"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    task_id = Column(Integer, nullable=False, index=True)            # -> form_fill_task.id (by convention)
+    period_code = Column(String(64), nullable=False, index=True)     # stable ASCII, e.g. "monthly:202606"
+    period_label = Column(String(64), nullable=True)                # display, e.g. "2026年6月"
+    period_type = Column(String(32), nullable=False, default="once")  # once/daily/weekly/monthly
+    period_start = Column(DateTime, nullable=True)                   # once -> NULL
+    period_end = Column(DateTime, nullable=True)
+    due_at = Column(DateTime, nullable=True)
+    status = Column(String(32), nullable=False, default="open", index=True)  # open/closed/overdue/archived
+    target_total = Column(Integer, nullable=False, default=0)        # frozen denominator
+    submitted_count = Column(Integer, nullable=False, default=0)
+    approved_count = Column(Integer, nullable=False, default=0)
+    written_back_count = Column(Integer, nullable=False, default=0)
+    opened_at = Column(DateTime, nullable=True)
+    closed_at = Column(DateTime, nullable=True)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (UniqueConstraint("task_id", "period_code", name="uq_form_task_period"),)
+
+
+class FormTaskAssignee(AuditMixin, Base):
+    """A frozen "should-fill" unit for a period. period_id NULL = task-level standing."""
+    __tablename__ = "form_task_assignee"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    task_id = Column(Integer, nullable=False, index=True)
+    period_id = Column(Integer, nullable=True, index=True)
+    assignee_type = Column(String(16), nullable=False, default="folder", index=True)  # folder/user/role
+    assignee_id = Column(String(64), nullable=False, index=True)     # folder -> str(folder_id)
+    status = Column(String(32), nullable=False, default="pending", index=True)
+    # pending/in_progress/submitted/approved/overdue/exempt
+    last_submission_ref = Column(String(64), nullable=True)          # form_submission.submission_code
+    last_activity_at = Column(DateTime, nullable=True)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (UniqueConstraint(
+        "task_id", "period_id", "assignee_type", "assignee_id", name="uq_form_task_assignee"),)
+
+
+class FormTaskReminderLog(AuditMixin, Base):
+    """One reminder dispatch record, dual-written alongside Notification for dedup + audit."""
+    __tablename__ = "form_task_reminder_log"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    task_id = Column(Integer, nullable=False, index=True)
+    period_id = Column(Integer, nullable=True, index=True)
+    assignee_id = Column(String(64), nullable=True, index=True)      # str(folder_id|user_id), matches assignee
+    reminder_type = Column(String(16), nullable=False, index=True)   # due_soon/overdue
+    channel = Column(String(16), nullable=False, default="in_app")
+    sent_to = Column(Integer, nullable=False, index=True)            # Notification.user_id / UserAccount.id
+    sent_at = Column(DateTime, nullable=False, default=_now_bjt, index=True)
+    result = Column(String(16), nullable=False, default="sent")     # sent/suppressed/failed
+    notification_id = Column(Integer, nullable=True)                # NULL when suppressed/failed
+    trigger = Column(String(16), nullable=False, default="scheduler")  # scheduler/manual
