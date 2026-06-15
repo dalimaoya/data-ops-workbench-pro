@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.database import engine, Base, SessionLocal
-from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs, data_scene, project_memory, form_fill, form_design
+from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs, data_scene, project_memory, form_fill, form_design, data_review
 from app.routers import ai_config as ai_config_router
 from app.routers import auth as auth_router
 from app.routers import license as license_router
@@ -231,6 +231,7 @@ app.include_router(ai_config_router.router)
 app.include_router(project_memory.router)
 app.include_router(form_fill.router)
 app.include_router(form_design.router)
+app.include_router(data_review.router)
 app.include_router(users_router.router)
 app.include_router(projects_router.router)
 app.include_router(plugins_router.router)

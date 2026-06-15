@@ -455,6 +455,8 @@ def create_form_submission(
     )
     db.add(row)
     db.flush()
+    if submit:
+        _sync_assignee_on_submission(db, task, row, new_status="submitted")
     return row
 
 
@@ -570,6 +572,7 @@ def submit_form_submission(db: Session, *, user: UserAccount, submission_id: int
     row.submitted_at = _now_bjt()
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
+    _sync_assignee_on_submission(db, task, row, new_status="submitted")
     return row
 
 
@@ -638,6 +641,10 @@ def review_form_submission(
     row.review_comment = comment
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
+    _sync_assignee_on_submission(
+        db, _get_task_for_submission(db, row), row,
+        new_status="approved" if action == "approve" else "in_progress",
+    )
     _attach_submission_period_audit(
         db,
         row,
@@ -957,6 +964,7 @@ def execute_submission_writeback(
     row.diff_json = _json_dumps(diff)
     row.updated_by = _username(user)
     row.updated_at = finished_at
+    _sync_assignee_on_submission(db, task, row, new_status="written_back")
     return row
 
 
@@ -2108,6 +2116,154 @@ def roll_auto_periods(db: Session, *, project_id: Optional[int] = None, operator
         except Exception:
             result["errors"] += 1
     return result
+
+
+# ── P2: completion-rate / integrity / periods aggregation + assignee status sync ──
+
+_COMPLETED_ASSIGNEE_STATUSES = {"submitted", "approved", "written_back"}
+
+
+def _resolve_period_for_submission(db: Session, task: FormFillTask, submission: FormSubmission):
+    """The persisted period a submission belongs to (by its activity time), or None for legacy tasks."""
+    if not getattr(task, "auto_period", 0):
+        return None
+    activity = _submission_activity_time(submission) or _now_bjt()
+    desc = _period_descriptor(task, now=activity)
+    return db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id,
+        FormTaskPeriod.period_code == desc["period_code"],
+        FormTaskPeriod.is_deleted == 0,
+    ).first()
+
+
+def _sync_assignee_on_submission(db: Session, task: FormFillTask, submission: FormSubmission, *, new_status: str) -> None:
+    """Update the frozen folder-assignee's status on a submission state change.
+    No-op for legacy tasks (no snapshot) or folders not in the frozen set (added mid-period)."""
+    if submission.folder_id is None:
+        return
+    period = _resolve_period_for_submission(db, task, submission)
+    if period is None:
+        return
+    assignee = db.query(FormTaskAssignee).filter(
+        FormTaskAssignee.task_id == task.id,
+        FormTaskAssignee.period_id == period.id,
+        FormTaskAssignee.assignee_type == "folder",
+        FormTaskAssignee.assignee_id == str(submission.folder_id),
+        FormTaskAssignee.is_deleted == 0,
+    ).first()
+    if assignee is None or assignee.status == new_status or assignee.status == "exempt":
+        return
+    assignee.status = new_status
+    assignee.last_submission_ref = submission.submission_code
+    assignee.last_activity_at = _now_bjt()
+    assignee.updated_by = submission.updated_by or "system"
+    db.flush()
+
+
+def _resolve_completion_period(db: Session, task: FormFillTask, period_id: Optional[int]):
+    if period_id:
+        return db.query(FormTaskPeriod).filter(
+            FormTaskPeriod.id == period_id, FormTaskPeriod.task_id == task.id,
+            FormTaskPeriod.is_deleted == 0,
+        ).first()
+    desc = _period_descriptor(task)
+    return db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id, FormTaskPeriod.period_code == desc["period_code"],
+        FormTaskPeriod.is_deleted == 0,
+    ).first()
+
+
+def _period_to_dict(period: FormTaskPeriod) -> dict[str, Any]:
+    return {
+        "period_id": period.id, "period_code": period.period_code, "period_label": period.period_label,
+        "period_type": period.period_type, "status": period.status, "target_total": period.target_total,
+        "period_start": period.period_start.isoformat() if period.period_start else None,
+        "period_end": period.period_end.isoformat() if period.period_end else None,
+        "due_at": period.due_at.isoformat() if period.due_at else None,
+        "persisted": True,
+    }
+
+
+def compute_task_completion_rate(db: Session, *, user: UserAccount, task_id: int, period_id: Optional[int] = None) -> dict[str, Any]:
+    task = get_form_task(db, user=user, task_id=task_id)  # view-gated
+    period = _resolve_completion_period(db, task, period_id)
+    assignees = []
+    if period is not None:
+        assignees = db.query(FormTaskAssignee).filter(
+            FormTaskAssignee.period_id == period.id,
+            FormTaskAssignee.assignee_type == "folder",
+            FormTaskAssignee.is_deleted == 0,
+        ).all()
+    if assignees:
+        counts: dict[str, int] = {}
+        for a in assignees:
+            counts[a.status] = counts.get(a.status, 0) + 1
+        target_total = len(assignees)
+        effective = target_total - counts.get("exempt", 0)
+        completed = sum(counts.get(s, 0) for s in _COMPLETED_ASSIGNEE_STATUSES)
+        return {
+            "snapshot": True, "task_id": task.id, "period_id": period.id, "period_code": period.period_code,
+            "target_total": target_total, "effective_total": effective, "completed_count": completed,
+            "completion_rate": round(completed / effective, 4) if effective else None,
+            "status_counts": counts,
+            "folders": [{"folder_id": int(a.assignee_id), "status": a.status} for a in assignees],
+        }
+    # Legacy fallback: no frozen snapshot — derive from submissions in the current window.
+    cur = _task_current_period(task)
+    target_ids = _task_target_folder_ids(task)
+    incomplete = set(_incomplete_task_folder_ids(
+        db, task, target_ids, period_start=cur["period_start"], period_end=cur["period_end"]))
+    target_total = len(target_ids)
+    completed = target_total - len(incomplete)
+    return {
+        "snapshot": False, "task_id": task.id, "period_id": None, "period_code": cur["period_key"],
+        "target_total": target_total, "effective_total": target_total, "completed_count": completed,
+        "completion_rate": round(completed / target_total, 4) if target_total else None,
+        "status_counts": {},
+        "folders": [{"folder_id": fid, "status": "incomplete" if fid in incomplete else "completed"} for fid in target_ids],
+    }
+
+
+def list_task_periods(db: Session, *, user: UserAccount, task_id: int, status: Optional[str] = None) -> dict[str, Any]:
+    task = get_form_task(db, user=user, task_id=task_id)
+    query = db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == task.id, FormTaskPeriod.is_deleted == 0)
+    if status:
+        query = query.filter(FormTaskPeriod.status == status)
+    rows = query.order_by(FormTaskPeriod.period_start.desc(), FormTaskPeriod.id.desc()).all()
+    if rows:
+        return {"persisted": True, "task_id": task.id, "items": [_period_to_dict(r) for r in rows]}
+    cur = _task_current_period(task)
+    return {
+        "persisted": False, "task_id": task.id,
+        "items": [{
+            "period_id": None, "period_code": cur["period_key"], "period_label": cur["period_label"],
+            "period_type": _normalize_cycle(task.cycle_type), "status": "open",
+            "target_total": len(_task_target_folder_ids(task)),
+            "period_start": cur["period_start"].isoformat() if cur["period_start"] else None,
+            "period_end": cur["period_end"].isoformat() if cur["period_end"] else None,
+            "due_at": cur["due_at"].isoformat() if cur["due_at"] else None,
+            "persisted": False,
+        }],
+    }
+
+
+def compute_task_integrity(db: Session, *, user: UserAccount, task_id: int, period_id: Optional[int] = None) -> dict[str, Any]:
+    task = get_form_task(db, user=user, task_id=task_id)
+    subs = db.query(FormSubmission).filter(
+        FormSubmission.task_id == task.id, FormSubmission.is_deleted == 0).all()
+    status_counts: dict[str, int] = {}
+    for s in subs:
+        status_counts[s.status] = status_counts.get(s.status, 0) + 1
+    approved_pending = status_counts.get("approved", 0)
+    issues = []
+    if approved_pending:
+        issues.append({"type": "pending_writeback", "count": approved_pending,
+                       "message": f"{approved_pending} 份已审批待回写"})
+    return {
+        "task_id": task.id, "submission_total": len(subs), "status_counts": status_counts,
+        "approved_pending_writeback": approved_pending,
+        "written_back": status_counts.get("written_back", 0), "issues": issues,
+    }
 
 
 def _task_period_state(task: FormFillTask, period: dict[str, Any]) -> tuple[str, str]:
