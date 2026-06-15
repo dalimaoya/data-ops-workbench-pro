@@ -32,6 +32,7 @@ from app.services.form_fill import (
     submit_form_submission,
     task_to_item,
     update_form_submission,
+    update_form_submit_mode,
     update_form_task_status,
 )
 from app.utils.audit import log_operation
@@ -197,6 +198,31 @@ def api_get_project_form(
         row = get_project_form(db, user=user, form_id=form_id)
         return form_to_item(db, row, user=user)
     except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+class SubmitModeRequest(BaseModel):
+    submit_mode: str
+
+
+@router.put("/forms/{form_id}/submit-mode")
+def api_update_form_submit_mode(
+    form_id: int,
+    body: SubmitModeRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = update_form_submit_mode(db, user=user, form_id=form_id, submit_mode=body.submit_mode)
+        log_operation(
+            db, "填报管理", "修改提交模式", "success", target_id=row.id, target_code=row.form_code,
+            target_name=row.form_name, message=f"提交模式改为 {row.submit_mode}",
+            operator=_username(user), project_id=row.project_id,
+        )
+        db.commit()
+        return form_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
         _raise_form_error(exc)
 
 

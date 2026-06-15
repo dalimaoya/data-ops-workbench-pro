@@ -17,8 +17,10 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.models import (
+    DataReviewRecord,
     DatasourceConfig,
     FieldConfig,
+    FormApprovalRecord,
     FormFillTask,
     FormSubmission,
     FormTaskAssignee,
@@ -76,6 +78,22 @@ def _resolve_submit_mode(db: Session, *, form_id: int) -> str:
         raise FormFillError("填报表单不存在", 404)
     mode = (form.submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
     return mode if mode in VALID_SUBMIT_MODE else DEFAULT_SUBMIT_MODE
+
+
+def update_form_submit_mode(db: Session, *, user: UserAccount, form_id: int, submit_mode: str) -> ProjectForm:
+    """Change a form's submit_mode (manage_form gated). In-progress drafts use the new mode next submit."""
+    form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
+    if form is None:
+        raise FormFillError("填报表单不存在", 404)
+    _ensure_folder_action(db, user, form.project_id, form.folder_id, "manage_form")
+    mode = (submit_mode or "").strip().lower()
+    if mode not in VALID_SUBMIT_MODE:
+        raise FormFillError("submit_mode 不合法")
+    form.submit_mode = mode
+    form.updated_by = _username(user)
+    form.updated_at = _now_bjt()
+    db.flush()
+    return form
 
 
 def create_project_form(
@@ -494,6 +512,9 @@ def create_form_submission(
 ) -> FormSubmission:
     task = get_form_task(db, user=user, task_id=task_id)
     _ensure_task_accepts_fill(task, "新增提交")
+    submit_mode_value = _resolve_submit_mode(db, form_id=task.form_id)
+    if submit and submit_mode_value == "draft_only":
+        raise FormFillError("该表单为暂存模式，不能直接提交")
     target_ids = _task_target_folder_ids(task)
     if folder_id not in target_ids:
         raise FormFillError("该文件夹不在填报任务范围内", 403)
@@ -525,6 +546,7 @@ def create_form_submission(
     db.flush()
     if submit:
         _sync_assignee_on_submission(db, task, row, new_status="submitted")
+        _apply_submit_mode_post_actions(db, user=user, task=task, row=row, mode=submit_mode_value)
     return row
 
 
@@ -615,6 +637,7 @@ def update_form_submission(
     row.status = "draft"
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
+    _withdraw_pending_approval(db, row)  # frees the unique pending slot for a future resubmit
     return row
 
 
@@ -624,6 +647,9 @@ def submit_form_submission(db: Session, *, user: UserAccount, submission_id: int
         raise FormFillError("当前提交状态不允许提交")
     task = _get_task_for_submission(db, row)
     _ensure_task_accepts_fill(task, "提交数据")
+    submit_mode_value = _resolve_submit_mode(db, form_id=row.form_id)
+    if submit_mode_value == "draft_only":
+        raise FormFillError("该表单为暂存模式，不能直接提交")
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "submit")
     data = _json_loads(row.data_json, {})
     prepared_data, prepared_validation, prepared_diff = _prepare_submission_payload(
@@ -641,6 +667,7 @@ def submit_form_submission(db: Session, *, user: UserAccount, submission_id: int
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
     _sync_assignee_on_submission(db, task, row, new_status="submitted")
+    _apply_submit_mode_post_actions(db, user=user, task=task, row=row, mode=submit_mode_value)
     return row
 
 
@@ -681,6 +708,143 @@ def copy_form_submission_as_draft(db: Session, *, user: UserAccount, submission_
     return row
 
 
+# ── P3: fill-domain approval service (decide_fill_approval) + submit_mode post-actions ──
+
+VALID_FILL_APPROVAL_TYPE = {"fill_writeback", "fill_revise"}
+VALID_FILL_APPROVAL_ACTION = {"approve", "return", "reject"}
+# action -> (record_status, submission_status, assignee_status, audit_stage)
+_FILL_APPROVAL_DECISION = {
+    "approve": ("approved", "approved", "approved", "review_approve"),
+    "return": ("returned", "returned", "in_progress", "review_return"),
+    "reject": ("rejected", "returned", "in_progress", "review_return"),
+}
+
+
+def _pending_fill_approval(db: Session, submission: FormSubmission):
+    return db.query(FormApprovalRecord).filter(
+        FormApprovalRecord.approval_target == "submission",
+        FormApprovalRecord.target_id == submission.id,
+        FormApprovalRecord.status == "pending",
+        FormApprovalRecord.is_deleted == 0,
+    ).first()
+
+
+def _open_fill_approval(db: Session, submission: FormSubmission, *, requested_by: str,
+                        approval_type: str = "fill_writeback") -> FormApprovalRecord:
+    """Idempotently open a pending fill-approval for a submission."""
+    existing = _pending_fill_approval(db, submission)
+    if existing is not None:
+        return existing
+    rec = FormApprovalRecord(
+        approval_code=_generate_code("FAP"), project_id=submission.project_id,
+        folder_id=submission.folder_id, task_id=submission.task_id, form_id=submission.form_id,
+        approval_target="submission", target_id=submission.id, approval_type=approval_type,
+        status="pending", requested_by=requested_by, created_by=requested_by, updated_by=requested_by,
+    )
+    db.add(rec)
+    db.flush()
+    return rec
+
+
+def _withdraw_pending_approval(db: Session, submission: FormSubmission) -> None:
+    """Soft-delete a pending approval when a submission returns to draft (frees the unique slot)."""
+    rec = _pending_fill_approval(db, submission)
+    if rec is not None:
+        rec.is_deleted = 1
+        db.flush()
+
+
+def _normalize_row_decisions(row_decisions) -> Optional[dict[str, Any]]:
+    if not row_decisions:
+        return None
+    rows = []
+    for item in row_decisions:
+        if not isinstance(item, dict):
+            continue
+        decision = str(item.get("decision") or "").strip().lower()
+        if decision not in {"approve", "return", "reject"}:
+            continue
+        entry = {"row_key": str(item.get("row_key", "")), "decision": decision}
+        if item.get("reason"):
+            entry["reason"] = str(item["reason"])
+        rows.append(entry)
+    return {"mode": "row", "rows": rows} if rows else None
+
+
+def decide_fill_approval(
+    db: Session, *, user: UserAccount, submission_id: int, action: str,
+    comment: Optional[str] = None, row_decisions=None,
+) -> FormSubmission:
+    """Decide a fill approval (approve/return/reject), updating both the record and the submission."""
+    row = db.query(FormSubmission).filter(
+        FormSubmission.id == submission_id, FormSubmission.is_deleted == 0).first()
+    if row is None:
+        raise FormFillError("填报提交不存在", 404)
+    _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
+    if row.status != "submitted":
+        raise FormFillError("只有已提交状态可以审核")
+    if action not in VALID_FILL_APPROVAL_ACTION:
+        raise FormFillError("审核动作只能是 approve / return / reject")
+    rec_status, sub_status, assignee_status, audit_stage = _FILL_APPROVAL_DECISION[action]
+    rec = _pending_fill_approval(db, row) or _open_fill_approval(db, row, requested_by=row.submitter_user)
+    operator = _username(user)
+    rec.status = rec_status
+    rec.approver_user = operator
+    rec.approve_time = _now_bjt()
+    rec.decision_comment = comment
+    rec.updated_by = operator
+    if action in {"return", "reject"}:
+        normalized = _normalize_row_decisions(row_decisions)
+        if normalized is not None:
+            rec.row_decisions_json = _json_dumps(normalized)
+    row.status = sub_status
+    row.reviewed_by = operator
+    row.reviewed_at = _now_bjt()
+    row.review_comment = comment
+    row.updated_by = operator
+    row.updated_at = _now_bjt()
+    _sync_assignee_on_submission(db, _get_task_for_submission(db, row), row, new_status=assignee_status)
+    _attach_submission_period_audit(db, row, stage=audit_stage)
+    db.flush()
+    return row
+
+
+def _auto_approve_for_direct(db: Session, *, user: UserAccount, task: FormFillTask, row: FormSubmission) -> None:
+    """direct submit_mode: auto-approve (audited) then run the standard preview/backup/execute chain."""
+    _ensure_folder_action(db, user, row.project_id, row.folder_id, "writeback")  # fail-fast before any write
+    operator = _username(user)
+    rec = FormApprovalRecord(
+        approval_code=_generate_code("FAP"), project_id=row.project_id, folder_id=row.folder_id,
+        task_id=row.task_id, form_id=row.form_id, approval_target="submission", target_id=row.id,
+        approval_type="fill_writeback", status="approved", requested_by=operator, approver_user=operator,
+        approve_time=_now_bjt(), decision_comment="direct 模式自动通过",
+        created_by=operator, updated_by=operator,
+    )
+    db.add(rec)
+    row.status = "approved"
+    row.reviewed_by = operator
+    row.reviewed_at = _now_bjt()
+    row.review_comment = "direct 模式自动通过"
+    row.updated_by = operator
+    row.updated_at = _now_bjt()
+    _sync_assignee_on_submission(db, task, row, new_status="approved")
+    _attach_submission_period_audit(db, row, stage="review_approve")
+    db.flush()
+    generate_submission_writeback_preview(db, user=user, submission_id=row.id)
+    prepare_submission_writeback_backup(db, user=user, submission_id=row.id)
+    execute_submission_writeback(db, user=user, submission_id=row.id)
+
+
+def _apply_submit_mode_post_actions(db: Session, *, user: UserAccount, task: FormFillTask,
+                                    row: FormSubmission, mode: str) -> None:
+    """After a successful submit: review_writeback opens a pending approval; direct auto-runs the
+    full safety chain. draft_only is blocked earlier at the submit entry."""
+    if mode == "direct":
+        _auto_approve_for_direct(db, user=user, task=task, row=row)
+    else:
+        _open_fill_approval(db, row, requested_by=row.submitter_user, approval_type="fill_writeback")
+
+
 def review_form_submission(
     db: Session,
     *,
@@ -689,36 +853,9 @@ def review_form_submission(
     action: str,
     comment: Optional[str] = None,
 ) -> FormSubmission:
-    row = db.query(FormSubmission).filter(
-        FormSubmission.id == submission_id,
-        FormSubmission.is_deleted == 0,
-    ).first()
-    if row is None:
-        raise FormFillError("填报提交不存在", 404)
-    _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
-    if row.status != "submitted":
-        raise FormFillError("只有已提交状态可以审核")
-    if action == "approve":
-        row.status = "approved"
-    elif action == "return":
-        row.status = "returned"
-    else:
-        raise FormFillError("审核动作只能是 approve 或 return")
-    row.reviewed_by = _username(user)
-    row.reviewed_at = _now_bjt()
-    row.review_comment = comment
-    row.updated_by = _username(user)
-    row.updated_at = _now_bjt()
-    _sync_assignee_on_submission(
-        db, _get_task_for_submission(db, row), row,
-        new_status="approved" if action == "approve" else "in_progress",
-    )
-    _attach_submission_period_audit(
-        db,
-        row,
-        stage="review_approve" if action == "approve" else "review_return",
-    )
-    return row
+    # Delegates to the unified approval service so the legacy /review endpoint and the new
+    # /api/form-approval endpoint share one state machine. Behavior for approve/return is unchanged.
+    return decide_fill_approval(db, user=user, submission_id=submission_id, action=action, comment=comment)
 
 
 def generate_submission_writeback_preview(
@@ -2332,6 +2469,145 @@ def compute_task_integrity(db: Session, *, user: UserAccount, task_id: int, peri
         "approved_pending_writeback": approved_pending,
         "written_back": status_counts.get("written_back", 0), "issues": issues,
     }
+
+
+# ── P3: fill-approval read views (S4) + data-review run/list/resolve (S5) ──
+
+def _approval_to_item(db: Session, rec: FormApprovalRecord, *, user: UserAccount) -> dict[str, Any]:
+    sub = db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
+    return {
+        "id": rec.id, "approval_code": rec.approval_code, "approval_target": rec.approval_target,
+        "target_id": rec.target_id, "approval_type": rec.approval_type, "status": rec.status,
+        "task_id": rec.task_id, "form_id": rec.form_id, "folder_id": rec.folder_id,
+        "requested_by": rec.requested_by,
+        "request_time": rec.request_time.isoformat() if rec.request_time else None,
+        "approver_user": rec.approver_user,
+        "approve_time": rec.approve_time.isoformat() if rec.approve_time else None,
+        "decision_comment": rec.decision_comment,
+        "row_decisions": _json_loads(rec.row_decisions_json, None),
+        "submission": submission_to_item(sub, db=db, user=user) if sub else None,
+    }
+
+
+def list_fill_approvals(db: Session, *, user: UserAccount, project_id: Optional[int] = None,
+                        task_id: Optional[int] = None, folder_id: Optional[int] = None,
+                        status: Optional[str] = None, mine: bool = False) -> dict[str, Any]:
+    resolved_project_id = resolve_project_id(db, project_id)
+    query = db.query(FormApprovalRecord).filter(
+        FormApprovalRecord.project_id == resolved_project_id, FormApprovalRecord.is_deleted == 0)
+    if task_id:
+        query = query.filter(FormApprovalRecord.task_id == task_id)
+    if folder_id is not None:
+        query = query.filter(FormApprovalRecord.folder_id == folder_id)
+    if status:
+        query = query.filter(FormApprovalRecord.status == status)
+    operator = _username(user)
+    items = []
+    for rec in query.order_by(FormApprovalRecord.id.desc()).all():
+        sub = db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
+        if sub is None or not _can_see_submission(db, user, sub):
+            continue
+        if mine and rec.requested_by != operator:
+            continue
+        items.append(_approval_to_item(db, rec, user=user))
+    return {"items": items}
+
+
+def get_fill_approval(db: Session, *, user: UserAccount, approval_id: int) -> dict[str, Any]:
+    rec = db.query(FormApprovalRecord).filter(
+        FormApprovalRecord.id == approval_id, FormApprovalRecord.is_deleted == 0).first()
+    if rec is None:
+        raise FormFillError("审批记录不存在", 404)
+    sub = db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
+    if sub is None or not _can_see_submission(db, user, sub):
+        raise FormFillError("无权查看该审批记录", 403)
+    return _approval_to_item(db, rec, user=user)
+
+
+VALID_REVIEW_TYPE = {"completeness", "consistency", "anomaly", "cross_table"}
+
+
+def _review_to_item(row: DataReviewRecord) -> dict[str, Any]:
+    return {
+        "id": row.id, "review_code": row.review_code, "review_scope": row.review_scope,
+        "scope_ref_id": row.scope_ref_id, "review_type": row.review_type,
+        "review_status": row.review_status, "severity": row.severity, "task_id": row.task_id,
+        "finding": _json_loads(row.finding_json, {}), "metric": _json_loads(row.metric_json, {}),
+        "reviewer_user": row.reviewer_user,
+        "reviewed_at": row.reviewed_at.isoformat() if row.reviewed_at else None,
+        "remark": row.remark,
+    }
+
+
+def run_data_review(db: Session, *, user: UserAccount, task_id: int, review_type: str,
+                    period_id: Optional[int] = None, folder_id: Optional[int] = None) -> DataReviewRecord:
+    """Persist a read-only inspection finding. Target business tables are never modified."""
+    task = get_form_task(db, user=user, task_id=task_id)  # view-gated
+    _ensure_folder_action(db, user, task.project_id, folder_id, "approve")
+    if review_type not in VALID_REVIEW_TYPE:
+        raise FormFillError("巡检类型不合法")
+    finding: dict[str, Any] = {}
+    metric: dict[str, Any] = {}
+    if review_type == "completeness":
+        metric = compute_task_completion_rate(db, user=user, task_id=task_id, period_id=period_id)
+        missing = [
+            f.get("folder_id") for f in metric.get("folders", [])
+            if f.get("status") not in _COMPLETED_ASSIGNEE_STATUSES and f.get("status") != "exempt"
+        ]
+        finding = {"missing_folders": missing}
+        flagged = bool(missing)
+        scope_ref = str(metric.get("period_id") or metric.get("period_code") or task.id)
+    elif review_type == "anomaly":
+        metric = compute_task_integrity(db, user=user, task_id=task_id, period_id=period_id)
+        finding = {"issues": metric.get("issues", [])}
+        flagged = bool(metric.get("issues"))
+        scope_ref = str(task.id)
+    else:  # consistency / cross_table — enum reserved, scan logic TBD
+        raise FormFillError("该巡检类型暂未接入扫描逻辑", 400)
+    operator = _username(user)
+    row = DataReviewRecord(
+        project_id=task.project_id, folder_id=folder_id, review_code=_generate_code("DRR"),
+        review_scope="task_period", scope_ref_id=scope_ref, review_type=review_type,
+        review_status="flagged" if flagged else "passed", task_id=task.id,
+        severity="warn" if flagged else "info",
+        finding_json=_json_dumps(finding), metric_json=_json_dumps(metric),
+        reviewer_user=operator, reviewed_at=_now_bjt(), created_by=operator, updated_by=operator,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def list_data_reviews(db: Session, *, user: UserAccount, task_id: int,
+                      review_status: Optional[str] = None, review_type: Optional[str] = None) -> dict[str, Any]:
+    task = get_form_task(db, user=user, task_id=task_id)
+    query = db.query(DataReviewRecord).filter(
+        DataReviewRecord.task_id == task.id, DataReviewRecord.is_deleted == 0)
+    if review_status:
+        query = query.filter(DataReviewRecord.review_status == review_status)
+    if review_type:
+        query = query.filter(DataReviewRecord.review_type == review_type)
+    rows = query.order_by(DataReviewRecord.id.desc()).all()
+    return {"task_id": task.id, "items": [_review_to_item(r) for r in rows]}
+
+
+def resolve_data_review(db: Session, *, user: UserAccount, review_id: int,
+                        comment: Optional[str] = None) -> DataReviewRecord:
+    row = db.query(DataReviewRecord).filter(
+        DataReviewRecord.id == review_id, DataReviewRecord.is_deleted == 0).first()
+    if row is None:
+        raise FormFillError("巡检记录不存在", 404)
+    _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
+    if row.review_status == "resolved":
+        raise FormFillError("巡检记录已处置", 409)
+    if row.review_status != "flagged":
+        raise FormFillError("仅 flagged 记录可处置", 400)
+    row.review_status = "resolved"
+    if comment:
+        row.remark = comment
+    row.updated_by = _username(user)
+    db.flush()
+    return row
 
 
 def _task_period_state(task: FormFillTask, period: dict[str, Any]) -> tuple[str, str]:
