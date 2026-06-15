@@ -399,6 +399,9 @@ def _run_form_fill_reminders(db: Session, task: ScheduledTask) -> str:
             project_id=config.get("project_id"),
             folder_id=config.get("folder_id"),
         )
+        # P2: roll auto_period task periods on the SAME entry/transaction — no new APScheduler job.
+        from app.services.form_fill import roll_auto_periods
+        roll_auto_periods(db, project_id=config.get("project_id"))
         db.commit()
         return str(result.get("summary") or "Form fill reminders: done")
     except Exception as e:

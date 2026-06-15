@@ -17,6 +17,7 @@ from app.models import FormFillTask, FormTaskAssignee, FormTaskPeriod, ProjectFo
 from app.services.form_fill import (
     _period_code,
     open_period,
+    roll_auto_periods,
     roll_periods,
     update_form_task_status,
 )
@@ -151,6 +152,31 @@ def test_legacy_task_produces_no_period_rows():
         update_form_task_status(db, user=admin, task_id=task.id, status="closed")
         assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == task.id).count() == 0
         assert db.query(FormTaskAssignee).filter(FormTaskAssignee.task_id == task.id).count() == 0
+    finally:
+        db.close()
+
+
+def test_roll_auto_periods_only_running_auto_tasks_and_idempotent():
+    db = _session()
+    try:
+        project, _root, f1, _f2, admin, _op = _setup(db)
+        due = datetime(2026, 6, 10, 18, 0)
+        running_auto = _task(db, project, [f1], created_by="admin", cycle="monthly", auto=1, due=due)
+        running_legacy = _task(db, project, [f1], created_by="admin", cycle="monthly", auto=0, due=due)
+        draft_auto = _task(db, project, [f1], created_by="admin", cycle="monthly", auto=1, due=due)
+        running_auto.status = "running"
+        running_legacy.status = "running"  # draft_auto stays draft
+        db.flush()
+
+        res = roll_auto_periods(db, operator="scheduler")
+        assert res["tasks"] == 1
+        assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == running_auto.id).count() == 1
+        assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == running_legacy.id).count() == 0  # auto_period=0
+        assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == draft_auto.id).count() == 0       # not running
+
+        # idempotent: a second roll opens no duplicate period
+        roll_auto_periods(db, operator="scheduler")
+        assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == running_auto.id).count() == 1
     finally:
         db.close()
 
