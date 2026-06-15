@@ -859,3 +859,49 @@ class FormTaskReminderLog(AuditMixin, Base):
     result = Column(String(16), nullable=False, default="sent")     # sent/suppressed/failed
     notification_id = Column(Integer, nullable=True)                # NULL when suppressed/failed
     trigger = Column(String(16), nullable=False, default="scheduler")  # scheduler/manual
+
+
+# ── P3: fill-domain approval (first-class; coexists with the ops approval_request chain) ──
+class FormApprovalRecord(AuditMixin, Base):
+    """A fill-domain approval. The ops `approval_request` chain is separate and untouched."""
+    __tablename__ = "form_approval_record"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    approval_code = Column(String(64), unique=True, nullable=False)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)           # folder 'approve' action anchor
+    task_id = Column(Integer, nullable=True, index=True)
+    form_id = Column(Integer, nullable=True, index=True)
+    approval_target = Column(String(32), nullable=False, default="submission")  # submission/batch/submission_row
+    target_id = Column(Integer, nullable=False, index=True)          # = form_submission.id (soft ref)
+    approval_type = Column(String(32), nullable=False)               # fill_writeback / fill_revise
+    status = Column(String(32), nullable=False, default="pending", index=True)  # pending/approved/rejected/returned
+    requested_by = Column(String(64), nullable=False)
+    request_time = Column(DateTime, nullable=False, default=_now_bjt)
+    approver_user = Column(String(64), nullable=True)
+    approve_time = Column(DateTime, nullable=True)
+    decision_comment = Column(String(1000), nullable=True)
+    row_decisions_json = Column(Text, nullable=True)                 # partial-return detail (multi-row future)
+
+    __table_args__ = (UniqueConstraint("approval_target", "target_id", "status", name="uq_fap_target_status"),)
+
+
+# ── P3: persisted data-review findings (read-only inspection; target tables never modified) ──
+class DataReviewRecord(AuditMixin, Base):
+    __tablename__ = "data_review_record"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    review_code = Column(String(64), nullable=False, index=True)
+    review_scope = Column(String(32), nullable=False, index=True)    # task_period/batch/submission/table
+    scope_ref_id = Column(String(64), nullable=False, index=True)    # period_id/batch_no/submission_code/table_config_id
+    review_type = Column(String(32), nullable=False, index=True)     # completeness/consistency/anomaly/cross_table
+    review_status = Column(String(32), nullable=False, default="pending", index=True)  # pending/passed/flagged/resolved
+    task_id = Column(Integer, nullable=True, index=True)
+    severity = Column(String(16), nullable=False, default="info")    # info/warn/error
+    finding_json = Column(Text, nullable=True)
+    metric_json = Column(Text, nullable=True)
+    reviewer_user = Column(String(64), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    remark = Column(String(500), nullable=True)

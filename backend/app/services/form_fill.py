@@ -64,6 +64,18 @@ VALID_FORM_STATUS = {"draft", "enabled", "archived"}
 VALID_TASK_STATUS = {"draft", "running", "closed"}
 VALID_SUBMISSION_STATUS = {"draft", "submitted", "returned", "approved", "written_back"}
 FORM_FILL_COMPLETED_STATUSES = {"submitted", "approved", "written_back"}
+# P3: submit_mode drives the submit flow. review_writeback = legacy (default).
+VALID_SUBMIT_MODE = {"review_writeback", "direct", "draft_only"}
+DEFAULT_SUBMIT_MODE = "review_writeback"
+
+
+def _resolve_submit_mode(db: Session, *, form_id: int) -> str:
+    """The form's submit_mode, normalized; unknown/dirty values fall back to review_writeback."""
+    form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
+    if form is None:
+        raise FormFillError("填报表单不存在", 404)
+    mode = (form.submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
+    return mode if mode in VALID_SUBMIT_MODE else DEFAULT_SUBMIT_MODE
 
 
 def create_project_form(
@@ -95,6 +107,9 @@ def create_project_form(
         raise FormFillError("无权基于该纳管表生成填报表单", 403)
     if status not in VALID_FORM_STATUS:
         raise FormFillError("表单状态不合法")
+    normalized_submit_mode = (submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
+    if normalized_submit_mode not in VALID_SUBMIT_MODE:
+        raise FormFillError("submit_mode 不合法")
 
     schema = form_schema or build_form_schema_from_table(db, table_config.id)
     row = ProjectForm(
@@ -105,7 +120,7 @@ def create_project_form(
         form_name=form_name.strip(),
         form_type=form_type or "single_table",
         form_schema_json=_json_dumps(schema),
-        submit_mode=submit_mode or "review_writeback",
+        submit_mode=normalized_submit_mode,
         status=status,
         remark=remark,
         created_by=_username(user),
