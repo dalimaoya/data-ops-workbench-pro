@@ -1,0 +1,188 @@
+"""Unified offline-license gate.
+
+Three enforcement points — require_module / require_capacity / gate_plugin — over a
+single re-evaluated LicenseState. IRON RULE: when no license row exists (or it is
+invalid/tampered/fingerprint-mismatched) the gate is a NO-OP and behavior equals the
+baseline. Capacity/expiry only block NEW creation; existing rows are never touched;
+login/export/rollback are never locked.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Optional
+
+from fastapi import Depends, HTTPException
+
+from app.database import get_db
+from app.models import LicenseGrant, ProjectSpace, UserAccount, _now_bjt
+from app.domains.license.fingerprint import fingerprint_match
+from app.domains.license.verify import PRODUCT, verify_license_signature
+
+
+@dataclass
+class LicenseState:
+    present: bool
+    status: str  # active | grace | expired | invalid (placeholder "active" when absent)
+    license_no: Optional[str] = None
+    max_projects: Optional[int] = None
+    max_users: Optional[int] = None
+    modules: set = field(default_factory=set)
+    plugin_keys: set = field(default_factory=set)
+    feature_flags: dict = field(default_factory=dict)
+    expires_at: Optional[datetime] = None
+    grace_until: Optional[datetime] = None
+    fingerprint_ok: bool = True
+    reason: Optional[str] = None
+
+
+_state_cache: Optional[LicenseState] = None
+
+
+def clear_license_cache() -> None:
+    global _state_cache
+    _state_cache = None
+
+
+def get_active_license(db) -> Optional[LicenseGrant]:
+    return (
+        db.query(LicenseGrant)
+        .filter(LicenseGrant.is_deleted == 0)
+        .order_by(LicenseGrant.issued_at.desc(), LicenseGrant.id.desc())
+        .first()
+    )
+
+
+load_active_license = get_active_license
+
+
+def _naive(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=None) if dt.tzinfo else dt
+
+
+def _now() -> datetime:
+    return _now_bjt().replace(tzinfo=None)
+
+
+def _evaluate(db) -> LicenseState:
+    row = get_active_license(db)
+    if row is None:
+        return LicenseState(present=False, status="active")  # absent -> no-op
+    try:
+        body = json.loads(row.raw_payload_json or "{}")
+    except Exception:
+        body = {}
+    if not verify_license_signature(body, row.signature):
+        return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="signature")
+    if body.get("product") != PRODUCT:
+        return LicenseState(present=True, status="invalid", license_no=row.license_no, reason="product")
+    if not fingerprint_match(body.get("machine_fingerprint") or ""):
+        return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="fingerprint")
+    expires = _naive(row.expires_at)
+    grace_until = (expires + timedelta(days=row.grace_days)) if expires else None
+    now = _now()
+    if expires is None or now <= expires:
+        status = "active"
+    elif grace_until and now <= grace_until:
+        status = "grace"
+    else:
+        status = "expired"
+    return LicenseState(
+        present=True, status=status, license_no=row.license_no,
+        max_projects=row.max_projects, max_users=row.max_users,
+        modules=set(json.loads(row.modules_json or "[]")),
+        plugin_keys=set(json.loads(row.plugin_keys or "[]")),
+        feature_flags=json.loads(row.feature_flags_json or "{}"),
+        expires_at=expires, grace_until=grace_until, fingerprint_ok=True,
+    )
+
+
+def get_license_state(db) -> LicenseState:
+    """Cached state. Re-derives only the time-based status on cache hits (no re-verify),
+    so a long-running process correctly crosses the grace/expiry boundary."""
+    global _state_cache
+    if _state_cache is None:
+        _state_cache = _evaluate(db)
+        return _state_cache
+    st = _state_cache
+    if st.present and st.fingerprint_ok and st.status in ("active", "grace") and st.expires_at is not None:
+        now = _now()
+        if now <= st.expires_at:
+            st.status = "active"
+        elif st.grace_until and now <= st.grace_until:
+            st.status = "grace"
+        else:
+            st.status = "expired"
+    return st
+
+
+def _plugin_in_modules(plugin_id: str, modules: set) -> bool:
+    return plugin_id in modules
+
+
+def gate_plugin(plugin_id: str, base_authorized: bool, db) -> bool:
+    """Tighten plugin authorization by license; never widen. Absent/invalid -> base unchanged."""
+    if not base_authorized:
+        return False
+    try:
+        st = get_license_state(db)
+    except Exception:
+        return base_authorized
+    if not st.present or st.status == "invalid":
+        return base_authorized
+    return plugin_id in st.plugin_keys or _plugin_in_modules(plugin_id, st.modules)
+
+
+def _audit_block(db, kind: str, op_type: str, detail) -> None:
+    from app.utils.audit import log_operation
+    log_operation(db, "授权管理", op_type, "blocked", target_name=kind,
+                  message=f"{kind}: {detail}", operator="system")
+
+
+def enforce_module(db, name: str) -> None:
+    st = get_license_state(db)
+    if not st.present or st.status == "invalid":
+        return  # no-op
+    if st.status == "grace":
+        return  # read continues during grace
+    if st.status == "expired":
+        raise HTTPException(402, f"授权已过期，模块 {name} 不可用")
+    if name not in st.modules:  # active
+        raise HTTPException(402, f"当前授权未包含模块：{name}")
+
+
+def _count(db, kind: str) -> int:
+    if kind == "projects":
+        return db.query(ProjectSpace).filter(ProjectSpace.is_deleted == 0).count()
+    return db.query(UserAccount).count()
+
+
+def enforce_capacity(db, kind: str) -> None:
+    st = get_license_state(db)
+    if not st.present or st.status == "invalid":
+        return  # no-op
+    if st.status in ("grace", "expired"):
+        _audit_block(db, kind, "capacity_block", st.status)
+        db.commit()
+        raise HTTPException(402, f"授权处于 {st.status} 状态，禁止新建")
+    limit = st.max_projects if kind == "projects" else st.max_users
+    if limit is not None and _count(db, kind) >= limit:
+        _audit_block(db, kind, "capacity_exceeded", limit)
+        db.commit()
+        raise HTTPException(402, f"已达授权上限（{limit}），无法新建")
+
+
+def require_module(name: str):
+    def _dep(db=Depends(get_db)):
+        enforce_module(db, name)
+    return _dep
+
+
+def require_capacity(kind: str):
+    def _dep(db=Depends(get_db)):
+        enforce_capacity(db, kind)
+    return _dep

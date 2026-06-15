@@ -154,6 +154,9 @@ def create_user(
     if existing:
         raise HTTPException(409, t("user.username_exists", username=body.username))
 
+    from app.domains.license.gate import enforce_capacity
+    enforce_capacity(db, "users")  # P6: blocks new only when over license quota; no-op without a license
+
     new_user = UserAccount(
         username=body.username,
         display_name=body.display_name or body.username,

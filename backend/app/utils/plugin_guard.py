@@ -81,8 +81,8 @@ def has_active_trial(db) -> bool:
         return False
 
 
-def is_plugin_authorized_for_user(plugin_id: str, user, db) -> bool:
-    """Check extension plugin authorization for the current account."""
+def _base_is_plugin_authorized_for_user(plugin_id: str, user, db) -> bool:
+    """Check extension plugin authorization for the current account (baseline, pre-license)."""
     if user and getattr(user, "role", None) == "superadmin":
         return True
     if has_active_trial(db):
@@ -103,6 +103,18 @@ def is_plugin_authorized_for_user(plugin_id: str, user, db) -> bool:
         )
     except Exception:
         return False
+
+
+def is_plugin_authorized_for_user(plugin_id: str, user, db) -> bool:
+    """Baseline authorization, then narrowed by the offline license gate.
+    P6: gate_plugin only tightens; when no license is present it returns base unchanged."""
+    base = _base_is_plugin_authorized_for_user(plugin_id, user, db)
+    try:
+        from app.domains.license.gate import gate_plugin
+
+        return gate_plugin(plugin_id, base, db)
+    except Exception:
+        return base  # license layer must never break existing authorization
 
 
 def require_plugin_enabled(plugin_id: str):

@@ -82,6 +82,21 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
+    # ── P6: ensure machine install-uuid + warm the license state (offline; never blocks startup) ──
+    try:
+        from app.domains.license.fingerprint import ensure_install_uuid
+        from app.domains.license.gate import get_license_state, clear_license_cache
+        ensure_install_uuid()
+        clear_license_cache()
+        _ldb = SessionLocal()
+        try:
+            get_license_state(_ldb)
+        finally:
+            _ldb.close()
+    except Exception as _le:
+        import logging
+        logging.getLogger("startup").warning("license warm-up: %s", _le)
+
     # ── Stage: loading_plugins (20-50%) ──
     startup_state.set_stage("loading_plugins", 20)
 
