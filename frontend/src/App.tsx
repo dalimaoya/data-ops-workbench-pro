@@ -5,7 +5,8 @@ import enUS from 'antd/locale/en_US';
 import { useTranslation } from 'react-i18next';
 import { themeConfig } from './styles/theme';
 import { useAuth } from './context/AuthContext';
-import { ProjectProvider } from './context/ProjectContext';
+import { ProjectProvider, useProjectContext } from './context/ProjectContext';
+import { WorkbenchProvider } from './context/WorkbenchContext';
 import { DatasourceOnlineProvider } from './context/DatasourceOnlineContext';
 import MainLayout from './layouts/MainLayout';
 import Loading from './pages/Loading';
@@ -62,6 +63,18 @@ function RequireRole({ roles, children }: { roles: string[]; children: React.JSX
   return children;
 }
 
+// Gate a route by folder action(s) from the current project scope. Admins bypass
+// (their permission ceiling is unconditional); others need at least one action.
+function RequireAction({ actions, children }: { actions: string[]; children: React.JSX.Element }) {
+  const { user } = useAuth();
+  const { hasProjectAction } = useProjectContext();
+  const isAdmin = user?.role === 'superadmin' || user?.role === 'admin';
+  if (!isAdmin && !actions.some(action => hasProjectAction(action))) {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
 const antdLocaleMap: Record<string, typeof zhCN> = {
   zh: zhCN,
   en: enUS,
@@ -81,9 +94,11 @@ function App() {
           element={
             <RequireAuth>
               <ProjectProvider>
-                <DatasourceOnlineProvider>
-                  <MainLayout />
-                </DatasourceOnlineProvider>
+                <WorkbenchProvider>
+                  <DatasourceOnlineProvider>
+                    <MainLayout />
+                  </DatasourceOnlineProvider>
+                </WorkbenchProvider>
               </ProjectProvider>
             </RequireAuth>
           }
@@ -97,7 +112,7 @@ function App() {
           <Route path="/table-config/detail/:id" element={<RequireRole roles={['admin']}><TableConfigDetail /></RequireRole>} />
           <Route path="/table-config/fields/:id" element={<RequireRole roles={['admin']}><FieldConfigPage /></RequireRole>} />
           <Route path="/data-maintenance" element={<MaintenanceList />} />
-          <Route path="/form-fill" element={<RequireRole roles={['admin', 'operator']}><FormFillPage /></RequireRole>} />
+          <Route path="/form-fill" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><FormFillPage /></RequireAction>} />
           <Route path="/data-scene" element={<RequireRole roles={['admin']}><DataScenePage /></RequireRole>} />
           <Route path="/db-maintenance" element={<RequireRole roles={['admin', 'operator']}><DatabaseMaintenance /></RequireRole>} />
           <Route path="/data-maintenance/browse/:id" element={<DataBrowse />} />

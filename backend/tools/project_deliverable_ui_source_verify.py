@@ -123,7 +123,9 @@ def verify_source_texts(form_fill_source: str, app_source: str) -> list[SourceCh
     ))
 
     route_contracts = [
-        '<Route path="/form-fill" element={<RequireRole roles={[\'admin\', \'operator\']}><FormFillPage /></RequireRole>} />',
+        # v6: form fill is gated by folder action (RequireAction), not a hard role guard,
+        # so granted operators reach it and ungranted accounts do not.
+        '<Route path="/form-fill" element={<RequireAction actions={[\'fill\', \'submit\', \'manage_form\']}><FormFillPage /></RequireAction>} />',
         '<Route path="/table-config" element={<RequireRole roles={[\'admin\']}><TableConfigList /></RequireRole>} />',
         '<Route path="/project-permissions" element={<RequireRole roles={[\'admin\']}><ProjectPermissionsPage /></RequireRole>} />',
         '<Route path="/plugin-center" element={<RequireRole roles={[\'superadmin\']}><PluginCenterPage /></RequireRole>} />',
@@ -131,7 +133,7 @@ def verify_source_texts(form_fill_source: str, app_source: str) -> list[SourceCh
     checks.append(_check(
         "app_projectized_route_guards",
         _contains_all(app_source, route_contracts),
-        "operator-facing form fill and admin-only projectized routes must keep their role guards.",
+        "form fill must keep its folder-action guard; admin-only projectized routes must keep their role guards.",
         {"required_snippets": route_contracts},
     ))
 

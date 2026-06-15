@@ -1,42 +1,20 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Dropdown, Button, Space, Tag, Modal, Form, Input, message, Badge, List, Typography, Popover, Empty, Tabs, Select } from 'antd';
+import { Dropdown, Button, Space, Tag, Modal, Form, Input, message, Badge, List, Typography, Popover, Empty, Tabs, Select, Segmented } from 'antd';
 const { Text: TypoText } = Typography;
 import {
-  DatabaseOutlined,
-  TableOutlined,
-  ToolOutlined,
-  FileTextOutlined,
-  HistoryOutlined,
-  HomeOutlined,
   UserOutlined,
   LogoutOutlined,
-  TeamOutlined,
   KeyOutlined,
   EditOutlined,
-  AuditOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  BellOutlined, WarningOutlined, RightOutlined,
+  BellOutlined,
+  WarningOutlined,
+  RightOutlined,
   CheckOutlined,
   GlobalOutlined,
-  RobotOutlined,
-  CloudServerOutlined,
-  MedicineBoxOutlined,
-  ImportOutlined,
-  ScheduleOutlined,
   LockOutlined,
-  ConsoleSqlOutlined,
-  SendOutlined,
-  LineChartOutlined,
-  SwapOutlined,
-  ApiOutlined,
-  CodeOutlined,
-  SettingOutlined,
-  AppstoreOutlined,
-  SafetyCertificateOutlined,
-  FundProjectionScreenOutlined,
-  FormOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/request';
@@ -47,240 +25,11 @@ import type { Alert } from '../api/dashboard';
 import type { NotificationItem } from '../api/notifications';
 import { useTranslation } from 'react-i18next';
 import { useProjectContext } from '../context/ProjectContext';
+import { useWorkbench } from '../context/WorkbenchContext';
+import { buildWorkbenchMenu, type MenuItem, type PluginStatus, type WorkbenchMode } from './menu/menu';
 
 const EXPANDED_WIDTH = 240;
 const COLLAPSED_WIDTH = 72;
-
-interface MenuItem {
-  key: string;
-  icon: React.ReactNode;
-  labelKey: string;
-  roles?: string[];
-  children?: MenuItem[];
-  disabled?: boolean;
-  upgradeTag?: boolean;
-}
-
-interface MenuGroup {
-  groupLabel: string;  // i18n key or display label
-  groupLabelKey: string;
-  items: MenuItem[];
-}
-
-// ── Icon mapping for plugin menu items ──
-// @ts-ignore reserved for dynamic plugin icon resolution
-const _ICON_MAP: Record<string, React.ReactNode> = {
-  'RobotOutlined': <RobotOutlined />,
-  'CloudServerOutlined': <CloudServerOutlined />,
-  'MedicineBoxOutlined': <MedicineBoxOutlined />,
-  'ImportOutlined': <ImportOutlined />,
-  'ScheduleOutlined': <ScheduleOutlined />,
-  'ConsoleSqlOutlined': <ConsoleSqlOutlined />,
-  'DatabaseOutlined': <DatabaseOutlined />,
-  'AuditOutlined': <AuditOutlined />,
-  'SendOutlined': <SendOutlined />,
-  'LineChartOutlined': <LineChartOutlined />,
-  'SwapOutlined': <SwapOutlined />,
-  'ApiOutlined': <ApiOutlined />,
-  'CodeOutlined': <CodeOutlined />,
-  'SafetyCertificateOutlined': <SafetyCertificateOutlined />,
-  'FundProjectionScreenOutlined': <FundProjectionScreenOutlined />,
-};
-
-// ── Plugin menu definition: pluginName → MenuItem ──
-interface PluginMenuDef {
-  pluginName: string;       // matches manifest name
-  menuItem: MenuItem;
-  parentGroup?: string;     // key of parent submenu group, if nested
-}
-
-// ── Group 1: 数据接入 ──
-const dataAccessItems: MenuItem[] = [
-  { key: '/', icon: <HomeOutlined />, labelKey: 'menu.dashboard' },
-  { key: '/datasource', icon: <DatabaseOutlined />, labelKey: 'menu.datasource', roles: ['admin'] },
-];
-
-// ── Group 2: 库表纳管 ──
-const tableOnboardingItems: MenuItem[] = [
-  { key: '/table-config', icon: <TableOutlined />, labelKey: 'menu.singleTableConfig', roles: ['admin'] },
-];
-
-const tableOnboardingPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-batch-ops', menuItem: { key: '/db-maintenance', icon: <DatabaseOutlined />, labelKey: 'menu.batchTableConfig', roles: ['admin', 'operator'] } },
-];
-
-// ── Group 3: 数据维护 ──
-const dataMaintenanceItems: MenuItem[] = [
-  { key: '/data-maintenance', icon: <ToolOutlined />, labelKey: 'menu.dataMaintenance' },
-  { key: '/form-fill', icon: <FormOutlined />, labelKey: 'menu.formFill', roles: ['admin', 'operator'] },
-];
-
-const dataMaintenancePluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-smart-import', menuItem: { key: '/smart-import', icon: <ImportOutlined />, labelKey: 'menu.smartImport', roles: ['admin', 'operator'] } },
-  { pluginName: 'plugin-data-compare', menuItem: { key: '/data-compare', icon: <SwapOutlined />, labelKey: 'menu.dataCompare', roles: ['admin', 'operator'] } },
-  { pluginName: 'plugin-approval', menuItem: { key: '/approval-center', icon: <AuditOutlined />, labelKey: 'menu.approvalCenter', roles: ['admin', 'operator'] } },
-];
-
-// ── Group 4: 版本维护 ──
-const versionMaintenanceItems: MenuItem[] = [
-  { key: '/data-scene', icon: <FundProjectionScreenOutlined />, labelKey: 'menu.dataScene', roles: ['admin'] },
-];
-
-// ── Group 5: 数据回退 ──
-const dataRollbackItems: MenuItem[] = [
-  { key: '/version-rollback', icon: <HistoryOutlined />, labelKey: 'menu.versionRollback', roles: ['admin'] },
-];
-
-// ── Group 6: 库表管理 ──
-const tableManagementPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-db-manager', menuItem: { key: '/db-manager', icon: <ConsoleSqlOutlined />, labelKey: 'menu.dbManager', roles: ['admin'] } },
-  { pluginName: 'plugin-sql-console', menuItem: { key: '/sql-console', icon: <CodeOutlined />, labelKey: 'menu.sqlConsole', roles: ['admin'] } },
-];
-
-// ── Group 7: 日志审计 ──
-const logAuditItems: MenuItem[] = [
-  { key: '/log-center', icon: <FileTextOutlined />, labelKey: 'menu.logCenter' },
-];
-
-const logAuditPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-health-check', menuItem: { key: '/health-check', icon: <MedicineBoxOutlined />, labelKey: 'menu.healthCheck', roles: ['admin'] } },
-  // 数据趋势已合并到工作台总览，审计报告导出目前无独立前端入口。
-];
-
-// ── Group 8: 自动化与通知 ──
-const automationNotificationPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-scheduler', menuItem: { key: '/scheduler', icon: <ScheduleOutlined />, labelKey: 'menu.scheduler', roles: ['admin'] } },
-  { pluginName: 'plugin-notification-push', menuItem: { key: '/notification-push', icon: <SendOutlined />, labelKey: 'menu.notificationPush', roles: ['admin'] } },
-  // plugin-notify-push / plugin-webhook 已由 plugin-notification-push 收敛，不再暴露旧入口。
-];
-
-// ── Group 9: 系统设置 ──
-const systemSettingItems: MenuItem[] = [
-  { key: '/user-management', icon: <TeamOutlined />, labelKey: 'menu.userManagement', roles: ['admin'] },
-  { key: '/project-permissions', icon: <LockOutlined />, labelKey: 'menu.projectPermissions', roles: ['admin'] },
-  { key: '/plugin-center', icon: <AppstoreOutlined />, labelKey: 'menu.pluginCenter', roles: ['superadmin'] },
-  { key: '/ai-config', icon: <RobotOutlined />, labelKey: 'menu.aiConfig', roles: ['admin'] },
-];
-
-const systemSettingPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-backup', menuItem: { key: '/platform-backup', icon: <CloudServerOutlined />, labelKey: 'menu.platformBackup', roles: ['admin'] } },
-];
-
-const systemSettingTailItems: MenuItem[] = [
-  { key: '/about', icon: <SettingOutlined />, labelKey: 'menu.about' },
-];
-
-interface PluginStatus {
-  name: string;
-  loaded: boolean;
-  layer?: string;
-  category?: string;
-  authorized?: boolean;
-}
-
-/** Collect plugin menu items from a definition list, handling parentGroup nesting. */
-function collectPluginItems(
-  defs: PluginMenuDef[],
-  loadedSet: Set<string>,
-  baseItems: MenuItem[],
-): MenuItem[] {
-  const topLevel: MenuItem[] = [];
-  for (const def of defs) {
-    // Static items (prefixed __) always show; plugin items need loaded check
-    if (!def.pluginName.startsWith('__') && !loadedSet.has(def.pluginName)) continue;
-    if (def.parentGroup) {
-      const group = baseItems.find(i => i.key === def.parentGroup);
-      if (group) {
-        if (!group.children) group.children = [];
-        group.children.push({ ...def.menuItem });
-      }
-    } else {
-      topLevel.push({ ...def.menuItem });
-    }
-  }
-  return topLevel;
-}
-
-function buildMenuGroups(loadedPlugins: PluginStatus[], _t: (key: string) => string): MenuGroup[] {
-  // Extension plugins must be both loaded AND authorized to appear in menu
-  const loadedSet = new Set(
-    loadedPlugins
-      .filter(p => p.loaded && (p.layer === 'builtin' || p.authorized !== false))
-      .map(p => p.name)
-  );
-  const groups: MenuGroup[] = [];
-
-  const tableOnboardingPluginItems = collectPluginItems(tableOnboardingPluginDefs, loadedSet, []);
-  const dataMaintenancePluginItems = collectPluginItems(dataMaintenancePluginDefs, loadedSet, []);
-  const tableManagementItems = collectPluginItems(tableManagementPluginDefs, loadedSet, []);
-  const logAuditPluginItems = collectPluginItems(logAuditPluginDefs, loadedSet, []);
-  const automationNotificationItems = collectPluginItems(automationNotificationPluginDefs, loadedSet, []);
-  const systemSettingPluginItems = collectPluginItems(systemSettingPluginDefs, loadedSet, []);
-
-  groups.push({
-    groupLabel: '数据接入',
-    groupLabelKey: 'menu.dataAccessGroup',
-    items: dataAccessItems.map(item => ({ ...item })),
-  });
-
-  groups.push({
-    groupLabel: '库表纳管',
-    groupLabelKey: 'menu.tableOnboardingGroup',
-    items: [...tableOnboardingItems.map(item => ({ ...item })), ...tableOnboardingPluginItems],
-  });
-
-  groups.push({
-    groupLabel: '数据维护',
-    groupLabelKey: 'menu.dataMaintenanceGroup',
-    items: [...dataMaintenanceItems.map(item => ({ ...item })), ...dataMaintenancePluginItems],
-  });
-
-  groups.push({
-    groupLabel: '版本维护',
-    groupLabelKey: 'menu.versionMaintenanceGroup',
-    items: versionMaintenanceItems.map(item => ({ ...item })),
-  });
-
-  groups.push({
-    groupLabel: '数据回退',
-    groupLabelKey: 'menu.dataRollbackGroup',
-    items: dataRollbackItems.map(item => ({ ...item })),
-  });
-
-  if (tableManagementItems.length > 0) {
-    groups.push({
-      groupLabel: '库表管理',
-      groupLabelKey: 'menu.tableManagementGroup',
-      items: tableManagementItems,
-    });
-  }
-
-  groups.push({
-    groupLabel: '日志审计',
-    groupLabelKey: 'menu.logAuditGroup',
-    items: [...logAuditItems.map(item => ({ ...item })), ...logAuditPluginItems],
-  });
-
-  if (automationNotificationItems.length > 0) {
-    groups.push({
-      groupLabel: '自动化与通知',
-      groupLabelKey: 'menu.automationNotificationGroup',
-      items: automationNotificationItems,
-    });
-  }
-
-  groups.push({
-    groupLabel: '系统设置',
-    groupLabelKey: 'menu.systemSettingGroup',
-    items: [
-      ...systemSettingItems.map(item => ({ ...item })),
-      ...systemSettingPluginItems,
-      ...systemSettingTailItems.map(item => ({ ...item })),
-    ],
-  });
-
-  return groups;
-}
 
 export default function MainLayout() {
   const { t, i18n } = useTranslation();
@@ -301,7 +50,9 @@ export default function MainLayout() {
     projectLoading,
     folderLoading,
     setProjectScope,
+    effectiveActions,
   } = useProjectContext();
+  const { mode: workbenchMode, availableModes, setMode: setWorkbenchMode } = useWorkbench();
 
   const [pwdOpen, setPwdOpen] = useState(false);
   const [pwdForm] = Form.useForm();
@@ -313,7 +64,11 @@ export default function MainLayout() {
 
   // Plugin status
   const [pluginStatuses, setPluginStatuses] = useState<PluginStatus[]>([]);
-  const menuGroups = buildMenuGroups(pluginStatuses, t);
+  const menuGroups = buildWorkbenchMenu(workbenchMode, {
+    role: user?.role || '',
+    effectiveActions,
+    loadedPlugins: pluginStatuses,
+  });
   const projectOptions = projects.map(project => ({ label: project.project_name, value: project.id }));
   const folderOptions = folders.map(folder => ({
     label: folder.path === '/' ? folder.folder_name : folder.path,
@@ -864,25 +619,54 @@ export default function MainLayout() {
           }}
         >
           <Space size={8} wrap>
-            <Tag color="blue" style={{ marginRight: 0 }}>项目空间</Tag>
-            <Select
-              value={visibleProjectId}
-              loading={projectLoading}
-              disabled={projectLoading || folderLoading}
-              placeholder="选择项目"
-              style={{ width: 200 }}
-              options={projectOptions}
-              onChange={value => setProjectScope({ projectId: value, folderId: undefined })}
-            />
-            {viewportWidth >= 1100 && (
-              <Select
-                value={visibleFolderId}
-                loading={folderLoading}
-                disabled={projectLoading || folderLoading || !projectId}
-                placeholder="选择目录"
-                style={{ width: 180 }}
-                options={visibleFolderOptions}
-                onChange={value => setProjectScope({ projectId, folderId: value })}
+            {workbenchMode === 'fill' ? (
+              <>
+                {/* Filler sees their department (folder), never the project-space concept. */}
+                <Tag color="blue" style={{ marginRight: 0 }}>我的部门</Tag>
+                <Select
+                  value={visibleFolderId}
+                  loading={folderLoading}
+                  disabled={projectLoading || folderLoading}
+                  placeholder="选择部门"
+                  style={{ width: 200 }}
+                  options={visibleFolderOptions}
+                  onChange={value => setProjectScope({ projectId, folderId: value })}
+                />
+              </>
+            ) : (
+              <>
+                <Tag color="blue" style={{ marginRight: 0 }}>项目空间</Tag>
+                <Select
+                  value={visibleProjectId}
+                  loading={projectLoading}
+                  disabled={projectLoading || folderLoading}
+                  placeholder="选择项目"
+                  style={{ width: 200 }}
+                  options={projectOptions}
+                  onChange={value => setProjectScope({ projectId: value, folderId: undefined })}
+                />
+                {viewportWidth >= 1100 && (
+                  <Select
+                    value={visibleFolderId}
+                    loading={folderLoading}
+                    disabled={projectLoading || folderLoading || !projectId}
+                    placeholder="选择目录"
+                    style={{ width: 180 }}
+                    options={visibleFolderOptions}
+                    onChange={value => setProjectScope({ projectId, folderId: value })}
+                  />
+                )}
+              </>
+            )}
+            {availableModes.length > 1 && (
+              <Segmented
+                size="small"
+                value={workbenchMode}
+                onChange={value => setWorkbenchMode(value as WorkbenchMode)}
+                options={availableModes.map(m => ({
+                  label: t(`menu.workbench${m.charAt(0).toUpperCase()}${m.slice(1)}`),
+                  value: m,
+                }))}
               />
             )}
           </Space>

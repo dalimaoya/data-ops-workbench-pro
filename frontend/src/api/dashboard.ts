@@ -63,23 +63,35 @@ export interface TopField {
   count: number;
 }
 
-export const getDashboardStats = () =>
-  api.get<DashboardStats>('/dashboard/stats');
+// Global project-context scope; appended to every dashboard query so the
+// dashboard reflects the selected project/folder (backend defaults when absent).
+export interface DashboardScope {
+  project_id?: number;
+  folder_id?: number;
+}
 
-export const getRecentOperations = () =>
-  api.get<RecentOperation[]>('/dashboard/recent-operations');
+const scopeParams = (scope?: DashboardScope) => ({
+  ...(scope?.project_id != null ? { project_id: scope.project_id } : {}),
+  ...(scope?.folder_id != null ? { folder_id: scope.folder_id } : {}),
+});
 
-export const getAlerts = () =>
-  api.get<Alert[]>('/dashboard/alerts');
+export const getDashboardStats = (scope?: DashboardScope) =>
+  api.get<DashboardStats>('/dashboard/stats', { params: scopeParams(scope) });
 
-export const getDashboardTrends = (days?: number) =>
-  api.get<TrendDay[]>('/dashboard/trends', { params: days ? { days } : undefined });
+export const getRecentOperations = (scope?: DashboardScope) =>
+  api.get<RecentOperation[]>('/dashboard/recent-operations', { params: scopeParams(scope) });
 
-export const getDatasourceHealth = () =>
-  api.get<DatasourceHealth[]>('/dashboard/datasource-health');
+export const getAlerts = (scope?: DashboardScope) =>
+  api.get<Alert[]>('/dashboard/alerts', { params: scopeParams(scope) });
 
-export const getTopTables = (days?: number, limit?: number) =>
-  api.get<TopTable[]>('/dashboard/top-tables', { params: { ...(days ? { days } : {}), ...(limit ? { limit } : {}) } });
+export const getDashboardTrends = (days?: number, scope?: DashboardScope) =>
+  api.get<TrendDay[]>('/dashboard/trends', { params: { ...(days ? { days } : {}), ...scopeParams(scope) } });
 
-export const getTopFields = (days?: number, limit?: number) =>
-  api.get<TopField[]>('/dashboard/top-fields', { params: { ...(days ? { days } : {}), ...(limit ? { limit } : {}) } });
+export const getDatasourceHealth = (scope?: DashboardScope) =>
+  api.get<DatasourceHealth[]>('/dashboard/datasource-health', { params: scopeParams(scope) });
+
+export const getTopTables = (days?: number, limit?: number, scope?: DashboardScope) =>
+  api.get<TopTable[]>('/dashboard/top-tables', { params: { ...(days ? { days } : {}), ...(limit ? { limit } : {}), ...scopeParams(scope) } });
+
+export const getTopFields = (days?: number, limit?: number, scope?: DashboardScope) =>
+  api.get<TopField[]>('/dashboard/top-fields', { params: { ...(days ? { days } : {}), ...(limit ? { limit } : {}), ...scopeParams(scope) } });

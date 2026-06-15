@@ -22,6 +22,7 @@ import type {
 } from '../api/dashboard';
 import { useTranslation } from 'react-i18next';
 import { useDatasourceOnline } from '../context/DatasourceOnlineContext';
+import { useProjectContext } from '../context/ProjectContext';
 import { renderTableTime } from '../utils/tableUi';
 
 const { Text } = Typography;
@@ -30,6 +31,7 @@ export default function Home() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
+  const { projectId, folderId } = useProjectContext();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [operations, setOperations] = useState<RecentOperation[]>([]);
   const [trends, setTrends] = useState<TrendDay[]>([]);
@@ -40,14 +42,15 @@ export default function Home() {
 
   const fetchAll = async (days?: number) => {
     const d = days ?? trendDays;
+    const scope = { project_id: projectId, folder_id: folderId };
     try {
       const [s, o, tr, h, tt, tf] = await Promise.all([
-        getDashboardStats(),
-        getRecentOperations(),
-        getDashboardTrends(d),
-        getDatasourceHealth(),
-        getTopTables(d, 10),
-        getTopFields(d, 10),
+        getDashboardStats(scope),
+        getRecentOperations(scope),
+        getDashboardTrends(d, scope),
+        getDatasourceHealth(scope),
+        getTopTables(d, 10, scope),
+        getTopFields(d, 10, scope),
       ]);
       setStats(s.data);
       setOperations(Array.isArray(o.data) ? o.data : []);
@@ -58,7 +61,8 @@ export default function Home() {
     } catch { /* empty */ }
   };
 
-  useEffect(() => { fetchAll(); }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { fetchAll(); }, [projectId, folderId]);
 
   const handleDaysChange = (val: string | number) => {
     const d = Number(val);

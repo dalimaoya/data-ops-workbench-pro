@@ -95,7 +95,16 @@
     "logAuditGroup": "日志审计",
     "automationNotificationGroup": "自动化与通知",
     "systemSettingGroup": "系统设置",
-    "aiPredict": "AI 数据预填"
+    "aiPredict": "AI 数据预填",
+    "workbenchFill": "填报台",
+    "workbenchManage": "管理台",
+    "workbenchOps": "运维台",
+    "fillGroup": "我的填报",
+    "manageFormGroup": "填报管理",
+    "reviewApprovalGroup": "审查与审批",
+    "myFilling": "我的填报",
+    "formManage": "表单与任务",
+    "dataApproval": "数据审批"
   },
   "aiConfig": {
     "title": "规则配置",

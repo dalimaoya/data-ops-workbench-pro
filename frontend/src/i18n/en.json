@@ -95,7 +95,16 @@
     "logAuditGroup": "Logs & Audit",
     "automationNotificationGroup": "Automation & Notification",
     "systemSettingGroup": "System Settings",
-    "aiPredict": "AI Data Prediction"
+    "aiPredict": "AI Data Prediction",
+    "workbenchFill": "Fill",
+    "workbenchManage": "Manage",
+    "workbenchOps": "Ops",
+    "fillGroup": "My Filling",
+    "manageFormGroup": "Reporting Admin",
+    "reviewApprovalGroup": "Review & Approval",
+    "myFilling": "My Filling",
+    "formManage": "Forms & Tasks",
+    "dataApproval": "Data Approval"
   },
   "aiConfig": {
     "title": "Rules Config",
