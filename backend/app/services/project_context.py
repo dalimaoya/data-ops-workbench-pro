@@ -206,6 +206,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _seed_project_resource_bindings(cur)
         _run_form_design_columns_migration(cur)
         _run_form_task_period_columns_migration(cur)
+        _run_license_grant_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -270,6 +271,15 @@ def _run_form_task_period_columns_migration(cur: sqlite3.Cursor) -> None:
     _add_column_if_missing(cur, "form_fill_task", "assignee_mode", "VARCHAR(16) NOT NULL DEFAULT 'folder'")
     _add_column_if_missing(cur, "form_fill_task", "reminder_policy_json", "TEXT")
     _add_column_if_missing(cur, "form_fill_task", "auto_period", "SMALLINT NOT NULL DEFAULT 0")
+    _record_migration(cur, key)
+
+
+def _run_license_grant_migration(cur: sqlite3.Cursor) -> None:
+    """P6: license_grant table is created by create_all (not here); ledger placeholder
+    for future column-level ADD COLUMN backfills. Idempotent."""
+    key = "p6_license_grant_columns"
+    if _migration_applied(cur, key):
+        return
     _record_migration(cur, key)
 
 

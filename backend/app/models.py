@@ -905,3 +905,28 @@ class DataReviewRecord(AuditMixin, Base):
     reviewer_user = Column(String(64), nullable=True)
     reviewed_at = Column(DateTime, nullable=True)
     remark = Column(String(500), nullable=True)
+
+
+# ── P6: offline license (signed; at most one active row matters) ──
+class LicenseGrant(AuditMixin, Base):
+    """An imported, signed offline license. Ed25519 signature covers a canonical
+    body incl. machine_fingerprint. No FK to other tables (name-only refs).
+    When the table is empty the license gate is a no-op (behavior == baseline)."""
+    __tablename__ = "license_grant"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    license_no = Column(String(64), unique=True, nullable=False)
+    product = Column(String(64), nullable=False)                  # must == "data-ops-workbench"
+    fingerprint = Column(String(128), nullable=False)             # bound machine fingerprint
+    max_projects = Column(Integer, nullable=True)                 # null = unlimited
+    max_users = Column(Integer, nullable=True)                    # null = unlimited
+    modules_json = Column(Text, nullable=False, default="[]")     # authorized module names
+    plugin_keys = Column(Text, nullable=False, default="[]")      # JSON array (activation semantics)
+    feature_flags_json = Column(Text, nullable=False, default="{}")
+    issued_at = Column(DateTime, nullable=False)
+    expires_at = Column(DateTime, nullable=True)                  # null = perpetual
+    grace_days = Column(Integer, nullable=False, default=7)
+    signature = Column(Text, nullable=False)                      # base64(Ed25519 sig)
+    status = Column(String(16), nullable=False, default="active")  # snapshot; runtime re-evaluates
+    raw_payload_json = Column(Text, nullable=False)               # original body text (re-verify/audit)
+    imported_by = Column(String(64), nullable=True)
