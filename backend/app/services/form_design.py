@@ -191,13 +191,17 @@ def _design_detail(db: Session, form: ProjectForm, version: FormDesignVersion) -
 
 def get_active_design(db: Session, *, user: UserAccount, form_id: int) -> dict[str, Any]:
     form = get_project_form(db, user=user, form_id=form_id)
+    available_columns = sorted(_known_columns(db, form.table_config_id))
     version = (
         db.query(FormDesignVersion).filter(FormDesignVersion.id == form.current_version_id).first()
         if form.current_version_id else None
     )
     if version is None:
-        return {"form_id": form.id, "design_mode": form.design_mode, "version": None, "fields": [], "validations": []}
-    return _design_detail(db, form, version)
+        detail = {"form_id": form.id, "design_mode": form.design_mode, "version": None, "fields": [], "validations": []}
+    else:
+        detail = _design_detail(db, form, version)
+    detail["available_columns"] = available_columns
+    return detail
 
 
 def load_active_field_rules(db: Session, form: ProjectForm):

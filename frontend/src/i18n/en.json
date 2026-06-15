@@ -104,7 +104,8 @@
     "reviewApprovalGroup": "Review & Approval",
     "myFilling": "My Filling",
     "formManage": "Forms & Tasks",
-    "dataApproval": "Data Approval"
+    "dataApproval": "Data Approval",
+    "formDesign": "Form Designer"
   },
   "aiConfig": {
     "title": "Rules Config",

@@ -31,6 +31,7 @@ import {
   AppstoreOutlined,
   FundProjectionScreenOutlined,
   FormOutlined,
+  ProfileOutlined,
 } from '@ant-design/icons';
 
 export type WorkbenchMode = 'fill' | 'manage' | 'ops';
@@ -209,6 +210,7 @@ function buildManageMenu(can: (action: string) => boolean): MenuGroup[] {
     { key: '/', icon: <HomeOutlined />, labelKey: 'menu.dashboard' },
   ];
   if (can('manage_form')) {
+    formItems.push({ key: '/form-design', icon: <ProfileOutlined />, labelKey: 'menu.formDesign' });
     formItems.push({ key: '/form-fill', icon: <FormOutlined />, labelKey: 'menu.formManage' });
   }
   const groups: MenuGroup[] = [

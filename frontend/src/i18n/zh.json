@@ -104,7 +104,8 @@
     "reviewApprovalGroup": "审查与审批",
     "myFilling": "我的填报",
     "formManage": "表单与任务",
-    "dataApproval": "数据审批"
+    "dataApproval": "数据审批",
+    "formDesign": "表单设计"
   },
   "aiConfig": {
     "title": "规则配置",
