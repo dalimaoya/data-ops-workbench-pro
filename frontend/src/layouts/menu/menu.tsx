@@ -124,6 +124,7 @@ const systemSettingItems: MenuItem[] = [
   { key: '/user-management', icon: <TeamOutlined />, labelKey: 'menu.userManagement', roles: ['admin'] },
   { key: '/project-permissions', icon: <LockOutlined />, labelKey: 'menu.projectPermissions', roles: ['admin'] },
   { key: '/plugin-center', icon: <AppstoreOutlined />, labelKey: 'menu.pluginCenter', roles: ['superadmin'] },
+  { key: '/license', icon: <SafetyCertificateOutlined />, labelKey: 'menu.license', roles: ['admin'] },
   { key: '/ai-config', icon: <RobotOutlined />, labelKey: 'menu.aiConfig', roles: ['admin'] },
 ];
 

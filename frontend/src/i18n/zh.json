@@ -107,7 +107,8 @@
     "dataApproval": "数据审批",
     "formDesign": "表单设计",
     "dataReviewBoard": "完成率与审查",
-    "fillApproval": "填报审批"
+    "fillApproval": "填报审批",
+    "license": "离线授权"
   },
   "aiConfig": {
     "title": "规则配置",

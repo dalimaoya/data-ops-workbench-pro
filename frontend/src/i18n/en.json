@@ -107,7 +107,8 @@
     "dataApproval": "Data Approval",
     "formDesign": "Form Designer",
     "dataReviewBoard": "Completion & Review",
-    "fillApproval": "Fill Approval"
+    "fillApproval": "Fill Approval",
+    "license": "Offline License"
   },
   "aiConfig": {
     "title": "Rules Config",
