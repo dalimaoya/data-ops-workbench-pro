@@ -23,6 +23,7 @@ from app.models import (
     FormSubmission,
     FormTaskAssignee,
     FormTaskPeriod,
+    FormTaskReminderLog,
     Notification,
     ProjectFolder,
     ProjectForm,
@@ -249,6 +250,8 @@ def scan_form_fill_task_reminders(
     suppress_within_hours: int = 12,
     project_id: Optional[int] = None,
     folder_id: Optional[int] = None,
+    trigger: str = "scheduler",
+    task_id: Optional[int] = None,
 ) -> dict[str, Any]:
     """Scan running fill tasks and notify responsible users for due items.
 
@@ -256,7 +259,8 @@ def scan_form_fill_task_reminders(
     close tasks, approve data, or write business tables.
     """
     window_hours = max(1, min(int(due_within_hours or 24), 720))
-    suppress_hours = max(0, min(int(suppress_within_hours or 12), 720))
+    # keep an explicit 0 (manual remind = no time-suppression); only None falls back to 12
+    suppress_hours = max(0, min(int(12 if suppress_within_hours is None else suppress_within_hours), 720))
     now = _now_bjt()
     window_end = now + timedelta(hours=window_hours)
     suppress_since = now - timedelta(hours=suppress_hours) if suppress_hours > 0 else None
@@ -267,6 +271,8 @@ def scan_form_fill_task_reminders(
     )
     if project_id is not None:
         query = query.filter(FormFillTask.project_id == project_id)
+    if task_id is not None:
+        query = query.filter(FormFillTask.id == task_id)
 
     rows = query.order_by(FormFillTask.due_at.asc(), FormFillTask.id.asc()).all()
     scanned_tasks = 0
@@ -274,6 +280,7 @@ def scan_form_fill_task_reminders(
     pending_folders = 0
     notifications_created = 0
     notifications_suppressed = 0
+    reminder_logs = 0
     overdue_tasks = 0
     due_soon_tasks = 0
     items: list[dict[str, Any]] = []
@@ -326,6 +333,7 @@ def scan_form_fill_task_reminders(
         item_notification_count = 0
         item_suppressed_count = 0
         related_url = _form_fill_task_related_url(task)
+        reminder_period_id = _resolve_period_id_for_now(db, task, period["period_start"])
         for user in recipients:
             if suppress_since is not None and _has_recent_form_fill_reminder(
                 db,
@@ -336,8 +344,11 @@ def scan_form_fill_task_reminders(
             ):
                 notifications_suppressed += 1
                 item_suppressed_count += 1
+                _log_reminder(db, task=task, period_id=reminder_period_id, reminder_type=reminder_type,
+                              sent_to=user.id, result="suppressed", notification_id=None, trigger=trigger)
+                reminder_logs += 1
                 continue
-            create_notification(
+            notif = create_notification(
                 db,
                 user.id,
                 full_title,
@@ -345,8 +356,12 @@ def scan_form_fill_task_reminders(
                 "warning",
                 related_url,
             )
+            db.flush()
             notifications_created += 1
             item_notification_count += 1
+            _log_reminder(db, task=task, period_id=reminder_period_id, reminder_type=reminder_type,
+                          sent_to=user.id, result="sent", notification_id=notif.id, trigger=trigger)
+            reminder_logs += 1
         items.append({
             "task_id": task.id,
             "task_name": task.task_name,
@@ -360,12 +375,14 @@ def scan_form_fill_task_reminders(
             "suppressed_count": item_suppressed_count,
         })
 
+    db.flush()  # ensure notifications + reminder-log rows are visible before the caller commits
     return {
         "scanned_task_count": scanned_tasks,
         "matched_task_count": matched_tasks,
         "pending_folder_count": pending_folders,
         "notification_count": notifications_created,
         "suppressed_notification_count": notifications_suppressed,
+        "reminder_log_count": reminder_logs,
         "overdue_task_count": overdue_tasks,
         "due_soon_task_count": due_soon_tasks,
         "items": items,
@@ -375,6 +392,41 @@ def scan_form_fill_task_reminders(
             f"(overdue {overdue_tasks}, due_soon {due_soon_tasks})"
         ),
     }
+
+
+def _resolve_period_id_for_now(db: Session, task: FormFillTask, period_start: Optional[datetime]) -> Optional[int]:
+    """Persisted period id for the task's current window, or None (legacy / not yet opened)."""
+    code = _period_code(_normalize_cycle(task.cycle_type), period_start)
+    row = db.query(FormTaskPeriod).filter(
+        FormTaskPeriod.task_id == task.id,
+        FormTaskPeriod.period_code == code,
+        FormTaskPeriod.is_deleted == 0,
+    ).first()
+    return row.id if row else None
+
+
+def _log_reminder(
+    db: Session, *, task: FormFillTask, period_id: Optional[int], reminder_type: str,
+    sent_to: int, result: str, notification_id: Optional[int], trigger: str,
+) -> None:
+    """Audit row for one reminder dispatch, dual-written alongside the Notification."""
+    db.add(FormTaskReminderLog(
+        project_id=task.project_id, task_id=task.id, period_id=period_id, assignee_id=None,
+        reminder_type=reminder_type, channel="in_app", sent_to=sent_to,
+        result=result, notification_id=notification_id, trigger=trigger,
+    ))
+
+
+def remind_task(db: Session, *, user: UserAccount, task_id: int, folder_id: Optional[int] = None) -> dict[str, Any]:
+    """Manual catch-up reminder: gate manage_form per target folder, then scan this task only
+    with no time-based suppression (a deliberate nudge to incomplete recipients)."""
+    task = get_form_task(db, user=user, task_id=task_id)
+    for fid in _task_target_folder_ids(task):
+        _ensure_folder_action(db, user, task.project_id, fid, "manage_form")
+    return scan_form_fill_task_reminders(
+        db, task_id=task.id, project_id=task.project_id, folder_id=folder_id,
+        trigger="manual", suppress_within_hours=0,
+    )
 
 
 def get_form_task(db: Session, *, user: UserAccount, task_id: int) -> FormFillTask:
@@ -411,6 +463,7 @@ def update_form_task_status(
         open_period(db, row, operator=_username(user))
     elif next_status == "closed":
         _close_open_periods(db, row, operator=_username(user))
+    db.flush()
     return row
 
 

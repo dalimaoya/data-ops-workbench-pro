@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -14,10 +15,15 @@ from app.services.form_fill import (
     compute_task_completion_rate,
     compute_task_integrity,
     list_task_periods,
+    remind_task,
 )
 from app.utils.auth import get_current_user
 
 router = APIRouter(prefix="/api/data-review", tags=["数据审查"])
+
+
+class RemindRequest(BaseModel):
+    folder_id: Optional[int] = None
 
 
 def _raise(exc: FormFillError) -> None:
@@ -60,4 +66,21 @@ def api_periods(
     try:
         return list_task_periods(db, user=user, task_id=task_id, status=status)
     except FormFillError as exc:
+        _raise(exc)
+
+
+@router.post("/{task_id}/remind")
+def api_remind(
+    task_id: int,
+    body: RemindRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    # manage_form gated inside remind_task; the reminder_log rows are the audit trail.
+    try:
+        result = remind_task(db, user=user, task_id=task_id, folder_id=body.folder_id)
+        db.commit()
+        return result
+    except FormFillError as exc:
+        db.rollback()
         _raise(exc)
