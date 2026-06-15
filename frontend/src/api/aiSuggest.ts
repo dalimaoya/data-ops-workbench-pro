@@ -5,6 +5,8 @@ export interface FieldRecommendation {
   value: any;
   reason: string;
   confidence: number;
+  source?: string;
+  memory_id?: number;
 }
 
 export interface FieldSuggestion {
@@ -26,6 +28,8 @@ export interface FieldSuggestResponse {
 export interface FieldSuggestRequest {
   table_id: number;
   sample_count?: number;
+  project_id?: number;
+  folder_id?: number;
 }
 
 export const getFieldSuggestions = (data: FieldSuggestRequest) =>
@@ -45,11 +49,15 @@ export interface SimpleFieldSuggestion {
   is_readonly: boolean;
   is_system: boolean;
   suggested_enum: string[] | null;
+  source?: string;
+  memory_id?: number;
 }
 
 export interface SimpleFieldSuggestRequest {
   datasource_id?: number;
   table_name?: string;
+  project_id?: number;
+  folder_id?: number;
   fields: SimpleFieldInput[];
 }
 
@@ -59,6 +67,9 @@ export interface SimpleFieldSuggestResponse {
     suggestions: SimpleFieldSuggestion[];
     engine: string;
     elapsed_ms: number;
+    table_display_name?: string | null;
+    table_source?: string | null;
+    table_memory_id?: number | null;
   };
 }
 

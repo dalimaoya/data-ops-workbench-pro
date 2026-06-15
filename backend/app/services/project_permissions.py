@@ -1,0 +1,664 @@
+"""Project folder permission helpers.
+
+The first permission stage keeps the model deliberately small:
+global platform roles remain the upper bound, while project folder grants
+decide the resource scope for non-admin users.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Iterable, Optional
+
+from sqlalchemy import and_, false, or_
+from sqlalchemy.orm import Session
+
+from app.models import (
+    ProjectFolder,
+    ProjectFolderPermission,
+    ProjectResourceBinding,
+    ProjectSpace,
+    TableConfig,
+    UserAccount,
+    _now_bjt,
+)
+
+
+PROJECT_PERMISSION_ACTIONS = (
+    "view",
+    "export",
+    "import",
+    "edit",
+    "writeback",
+    "rollback",
+    "restore_scene",
+    "manage_memory",
+    "manage_permission",
+    "fill",
+    "submit",
+    "approve",
+    "manage_form",
+)
+
+ROLE_ACTION_LIMITS = {
+    "superadmin": set(PROJECT_PERMISSION_ACTIONS),
+    "admin": set(PROJECT_PERMISSION_ACTIONS),
+    "operator": {
+        "view",
+        "export",
+        "import",
+        "edit",
+        "writeback",
+        "manage_memory",
+        "fill",
+        "submit",
+        "approve",
+        "manage_form",
+    },
+    "viewer": {"view", "export"},
+}
+
+VALID_SUBJECT_TYPES = {"user", "role"}
+VALID_ROLES = set(ROLE_ACTION_LIMITS)
+
+
+class ProjectPermissionError(Exception):
+    def __init__(self, status_code: int, message: str):
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def normalize_actions(actions: Iterable[str]) -> list[str]:
+    normalized: list[str] = []
+    for action in actions:
+        value = str(action or "").strip()
+        if not value:
+            continue
+        if value not in PROJECT_PERMISSION_ACTIONS:
+            raise ProjectPermissionError(400, f"不支持的项目权限动作：{value}")
+        if value not in normalized:
+            normalized.append(value)
+    if not normalized:
+        raise ProjectPermissionError(400, "至少需要选择一个权限动作")
+    return normalized
+
+
+def parse_actions(actions_json: Optional[str]) -> list[str]:
+    if not actions_json:
+        return []
+    try:
+        value = json.loads(actions_json)
+    except Exception:
+        return []
+    if not isinstance(value, list):
+        return []
+    return [action for action in value if action in PROJECT_PERMISSION_ACTIONS]
+
+
+def role_allowed_actions(role: str) -> set[str]:
+    return set(ROLE_ACTION_LIMITS.get(role, set()))
+
+
+def is_admin_scope(user: UserAccount) -> bool:
+    return bool(user and user.role in {"superadmin", "admin"})
+
+
+def _ensure_project(db: Session, project_id: int) -> ProjectSpace:
+    project = db.query(ProjectSpace).filter(
+        ProjectSpace.id == project_id,
+        ProjectSpace.is_deleted == 0,
+    ).first()
+    if project is None:
+        raise ProjectPermissionError(404, "项目不存在")
+    return project
+
+
+def _ensure_folder(db: Session, project_id: int, folder_id: Optional[int]) -> Optional[ProjectFolder]:
+    if folder_id is None:
+        return None
+    folder = db.query(ProjectFolder).filter(
+        ProjectFolder.id == folder_id,
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    if folder is None:
+        raise ProjectPermissionError(404, "项目目录不存在")
+    return folder
+
+
+def _validate_subject(db: Session, subject_type: str, subject_id: str) -> None:
+    if subject_type not in VALID_SUBJECT_TYPES:
+        raise ProjectPermissionError(400, "授权主体类型只能是 user 或 role")
+    if not str(subject_id or "").strip():
+        raise ProjectPermissionError(400, "授权主体不能为空")
+    if subject_type == "role" and subject_id not in VALID_ROLES:
+        raise ProjectPermissionError(400, f"未知角色：{subject_id}")
+    if subject_type == "user":
+        try:
+            user_id = int(subject_id)
+        except Exception:
+            raise ProjectPermissionError(400, "用户授权主体必须是用户 ID")
+        exists = db.query(UserAccount.id).filter(UserAccount.id == user_id).first()
+        if exists is None:
+            raise ProjectPermissionError(404, "用户不存在")
+
+
+def permission_to_item(row: ProjectFolderPermission) -> dict:
+    return {
+        "id": row.id,
+        "project_id": row.project_id,
+        "folder_id": row.folder_id,
+        "subject_type": row.subject_type,
+        "subject_id": row.subject_id,
+        "actions": parse_actions(row.actions_json),
+        "status": row.status,
+        "remark": row.remark,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_folder_permissions(
+    db: Session,
+    *,
+    project_id: int,
+    folder_id: Optional[int] = None,
+    include_project_scope: bool = True,
+) -> list[ProjectFolderPermission]:
+    _ensure_project(db, project_id)
+    if folder_id is not None:
+        _ensure_folder(db, project_id, folder_id)
+    query = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.project_id == project_id,
+        ProjectFolderPermission.is_deleted == 0,
+    )
+    if folder_id is not None:
+        if include_project_scope:
+            query = query.filter(or_(
+                ProjectFolderPermission.folder_id == folder_id,
+                ProjectFolderPermission.folder_id.is_(None),
+            ))
+        else:
+            query = query.filter(ProjectFolderPermission.folder_id == folder_id)
+    return query.order_by(
+        ProjectFolderPermission.folder_id.asc(),
+        ProjectFolderPermission.subject_type.asc(),
+        ProjectFolderPermission.subject_id.asc(),
+        ProjectFolderPermission.id.asc(),
+    ).all()
+
+
+def upsert_folder_permission(
+    db: Session,
+    *,
+    project_id: int,
+    folder_id: Optional[int],
+    subject_type: str,
+    subject_id: str,
+    actions: Iterable[str],
+    operator: str,
+    remark: Optional[str] = None,
+) -> ProjectFolderPermission:
+    _ensure_project(db, project_id)
+    _ensure_folder(db, project_id, folder_id)
+    subject_id = str(subject_id)
+    _validate_subject(db, subject_type, subject_id)
+    normalized_actions = normalize_actions(actions)
+    existing = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.project_id == project_id,
+        ProjectFolderPermission.subject_type == subject_type,
+        ProjectFolderPermission.subject_id == subject_id,
+        ProjectFolderPermission.is_deleted == 0,
+    )
+    if folder_id is None:
+        existing = existing.filter(ProjectFolderPermission.folder_id.is_(None))
+    else:
+        existing = existing.filter(ProjectFolderPermission.folder_id == folder_id)
+    row = existing.first()
+    if row:
+        row.actions_json = json.dumps(normalized_actions, ensure_ascii=False)
+        row.status = "enabled"
+        row.remark = remark
+        row.updated_by = operator
+        row.updated_at = _now_bjt()
+        return row
+    row = ProjectFolderPermission(
+        project_id=project_id,
+        folder_id=folder_id,
+        subject_type=subject_type,
+        subject_id=subject_id,
+        actions_json=json.dumps(normalized_actions, ensure_ascii=False),
+        status="enabled",
+        remark=remark,
+        created_by=operator,
+        updated_by=operator,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def update_folder_permission(
+    db: Session,
+    *,
+    permission_id: int,
+    actions: Iterable[str],
+    operator: str,
+    status: Optional[str] = None,
+    remark: Optional[str] = None,
+) -> ProjectFolderPermission:
+    row = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.id == permission_id,
+        ProjectFolderPermission.is_deleted == 0,
+    ).first()
+    if row is None:
+        raise ProjectPermissionError(404, "文件夹授权不存在")
+    row.actions_json = json.dumps(normalize_actions(actions), ensure_ascii=False)
+    if status is not None:
+        if status not in {"enabled", "disabled"}:
+            raise ProjectPermissionError(400, "授权状态只能是 enabled 或 disabled")
+        row.status = status
+    row.remark = remark
+    row.updated_by = operator
+    row.updated_at = _now_bjt()
+    return row
+
+
+def delete_folder_permission(db: Session, *, permission_id: int, operator: str) -> ProjectFolderPermission:
+    row = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.id == permission_id,
+        ProjectFolderPermission.is_deleted == 0,
+    ).first()
+    if row is None:
+        raise ProjectPermissionError(404, "文件夹授权不存在")
+    row.is_deleted = 1
+    row.status = "disabled"
+    row.updated_by = operator
+    row.updated_at = _now_bjt()
+    return row
+
+
+def resolve_user_folder_actions(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    folder_id: Optional[int],
+) -> set[str]:
+    role_limit = role_allowed_actions(user.role if user else "")
+    if not role_limit:
+        return set()
+    if is_admin_scope(user):
+        return role_limit
+    folder_ids = _folder_ancestor_ids(db, project_id, folder_id)
+    query = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.project_id == project_id,
+        ProjectFolderPermission.status == "enabled",
+        ProjectFolderPermission.is_deleted == 0,
+        or_(
+            ProjectFolderPermission.folder_id.is_(None),
+            ProjectFolderPermission.folder_id.in_(folder_ids) if folder_ids else ProjectFolderPermission.folder_id.is_(None),
+        ),
+        or_(
+            ProjectFolderPermission.subject_type == "role",
+            ProjectFolderPermission.subject_type == "user",
+        ),
+    )
+    rows = query.all()
+    granted: set[str] = set()
+    user_id = str(user.id) if user and user.id is not None else ""
+    user_role = user.role if user else ""
+    for row in rows:
+        if row.subject_type == "role" and row.subject_id != user_role:
+            continue
+        if row.subject_type == "user" and row.subject_id != user_id:
+            continue
+        granted.update(parse_actions(row.actions_json))
+    return granted.intersection(role_limit)
+
+
+def has_folder_permission(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    folder_id: Optional[int],
+    action: str,
+) -> bool:
+    if action not in PROJECT_PERMISSION_ACTIONS:
+        return False
+    return action in resolve_user_folder_actions(
+        db,
+        user=user,
+        project_id=project_id,
+        folder_id=folder_id,
+    )
+
+
+def get_project_root_folder_id(db: Session, project_id: int) -> Optional[int]:
+    row = db.query(ProjectFolder.id).filter(
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.path == "/",
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    return int(row[0]) if row else None
+
+
+def get_resource_folder_id(
+    db: Session,
+    *,
+    project_id: int,
+    resource_type: str,
+    resource_id: int,
+) -> Optional[int]:
+    binding = db.query(ProjectResourceBinding.folder_id).filter(
+        ProjectResourceBinding.project_id == project_id,
+        ProjectResourceBinding.resource_type == resource_type,
+        ProjectResourceBinding.resource_id == resource_id,
+        ProjectResourceBinding.is_deleted == 0,
+    ).first()
+    return int(binding[0]) if binding and binding[0] is not None else None
+
+
+def has_resource_permission(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    resource_type: str,
+    resource_id: int,
+    action: str = "view",
+) -> bool:
+    if is_admin_scope(user):
+        return action in role_allowed_actions(user.role if user else "")
+    folder_id = get_resource_folder_id(
+        db,
+        project_id=project_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+    )
+    if folder_id is not None:
+        return has_folder_permission(
+            db,
+            user=user,
+            project_id=project_id,
+            folder_id=folder_id,
+            action=action,
+        )
+    if has_folder_permission(
+        db,
+        user=user,
+        project_id=project_id,
+        folder_id=None,
+        action=action,
+    ):
+        return True
+    root_folder_id = get_project_root_folder_id(db, project_id)
+    if root_folder_id is None:
+        return False
+    return has_folder_permission(
+        db,
+        user=user,
+        project_id=project_id,
+        folder_id=root_folder_id,
+        action=action,
+    )
+
+
+def resolve_resource_actions(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    resource_type: str,
+    resource_id: int,
+) -> list[str]:
+    return [
+        action
+        for action in PROJECT_PERMISSION_ACTIONS
+        if has_resource_permission(
+            db,
+            user=user,
+            project_id=project_id,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            action=action,
+        )
+    ]
+
+
+def apply_table_config_resource_permission_filter(
+    db: Session,
+    query,
+    *,
+    user: UserAccount,
+    project_id: Optional[int],
+    action: str = "view",
+):
+    if is_admin_scope(user):
+        return query
+    clauses = _table_resource_permission_clauses(
+        db,
+        user=user,
+        project_id=project_id,
+        action=action,
+    )
+    if not clauses:
+        return query.filter(false())
+    return query.outerjoin(
+        ProjectResourceBinding,
+        and_(
+            ProjectResourceBinding.project_id == TableConfig.project_id,
+            ProjectResourceBinding.resource_type == "table_config",
+            ProjectResourceBinding.resource_id == TableConfig.id,
+            ProjectResourceBinding.is_deleted == 0,
+        ),
+    ).filter(or_(*clauses))
+
+
+def apply_related_table_resource_permission_filter(
+    db: Session,
+    query,
+    *,
+    table_id_column,
+    user: UserAccount,
+    project_id: Optional[int],
+    action: str = "view",
+):
+    if is_admin_scope(user):
+        return query
+    clauses = _table_resource_permission_clauses(
+        db,
+        user=user,
+        project_id=project_id,
+        action=action,
+    )
+    if not clauses:
+        return query.filter(false())
+    return query.join(
+        TableConfig,
+        TableConfig.id == table_id_column,
+    ).outerjoin(
+        ProjectResourceBinding,
+        and_(
+            ProjectResourceBinding.project_id == TableConfig.project_id,
+            ProjectResourceBinding.resource_type == "table_config",
+            ProjectResourceBinding.resource_id == TableConfig.id,
+            ProjectResourceBinding.is_deleted == 0,
+        ),
+    ).filter(TableConfig.is_deleted == 0, or_(*clauses))
+
+
+def apply_related_table_resource_any_permission_filter(
+    db: Session,
+    query,
+    *,
+    table_id_column,
+    user: UserAccount,
+    project_id: Optional[int],
+    actions: Iterable[str],
+):
+    if is_admin_scope(user):
+        return query
+    clauses = []
+    for action in actions:
+        clauses.extend(_table_resource_permission_clauses(
+            db,
+            user=user,
+            project_id=project_id,
+            action=action,
+        ))
+    if not clauses:
+        return query.filter(false())
+    return query.join(
+        TableConfig,
+        TableConfig.id == table_id_column,
+    ).outerjoin(
+        ProjectResourceBinding,
+        and_(
+            ProjectResourceBinding.project_id == TableConfig.project_id,
+            ProjectResourceBinding.resource_type == "table_config",
+            ProjectResourceBinding.resource_id == TableConfig.id,
+            ProjectResourceBinding.is_deleted == 0,
+        ),
+    ).filter(TableConfig.is_deleted == 0, or_(*clauses))
+
+
+def _table_resource_permission_clauses(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: Optional[int],
+    action: str,
+) -> list:
+    project_ids = [project_id] if project_id else [
+        row[0]
+        for row in db.query(ProjectSpace.id).filter(ProjectSpace.is_deleted == 0).all()
+    ]
+    clauses = []
+    for pid in project_ids:
+        conditions = _table_resource_permission_conditions(
+            db,
+            user=user,
+            project_id=pid,
+            action=action,
+        )
+        if conditions:
+            clauses.append(and_(TableConfig.project_id == pid, or_(*conditions)))
+    return clauses
+
+
+def _table_resource_permission_conditions(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    action: str,
+) -> Optional[list]:
+    permitted_folder_ids = list_permitted_folder_ids(
+        db,
+        user=user,
+        project_id=project_id,
+        action=action,
+    )
+    can_project_scope = has_folder_permission(
+        db,
+        user=user,
+        project_id=project_id,
+        folder_id=None,
+        action=action,
+    )
+    root_folder_id = get_project_root_folder_id(db, project_id)
+    include_unfoldered = can_project_scope or (
+        root_folder_id is not None and root_folder_id in permitted_folder_ids
+    )
+    if not permitted_folder_ids and not include_unfoldered:
+        return None
+    conditions = []
+    if permitted_folder_ids:
+        conditions.append(ProjectResourceBinding.folder_id.in_(permitted_folder_ids))
+    if include_unfoldered:
+        conditions.append(ProjectResourceBinding.folder_id.is_(None))
+    return conditions
+
+
+def list_permitted_folder_ids(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+    action: str = "view",
+) -> list[int]:
+    if action not in PROJECT_PERMISSION_ACTIONS:
+        return []
+    folders = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.is_deleted == 0,
+    ).order_by(ProjectFolder.path.asc(), ProjectFolder.id.asc()).all()
+    if is_admin_scope(user):
+        return [folder.id for folder in folders]
+    if action not in role_allowed_actions(user.role if user else ""):
+        return []
+    rows = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.project_id == project_id,
+        ProjectFolderPermission.status == "enabled",
+        ProjectFolderPermission.is_deleted == 0,
+        or_(
+            ProjectFolderPermission.subject_type == "role",
+            ProjectFolderPermission.subject_type == "user",
+        ),
+    ).all()
+    user_id = str(user.id) if user and user.id is not None else ""
+    user_role = user.role if user else ""
+    granted_folder_ids: set[Optional[int]] = set()
+    for row in rows:
+        if row.subject_type == "role" and row.subject_id != user_role:
+            continue
+        if row.subject_type == "user" and row.subject_id != user_id:
+            continue
+        if action in parse_actions(row.actions_json):
+            granted_folder_ids.add(row.folder_id)
+    if None in granted_folder_ids:
+        return [folder.id for folder in folders]
+    by_id = {folder.id: folder for folder in folders}
+    permitted: set[int] = set()
+    for granted_id in granted_folder_ids:
+        if granted_id not in by_id:
+            continue
+        granted_folder = by_id[granted_id]
+        for folder in folders:
+            if _is_same_or_descendant(folder, granted_folder):
+                permitted.add(folder.id)
+    return sorted(permitted)
+
+
+def _folder_ancestor_ids(db: Session, project_id: int, folder_id: Optional[int]) -> list[int]:
+    if folder_id is None:
+        return []
+    result: list[int] = []
+    seen: set[int] = set()
+    current = db.query(ProjectFolder).filter(
+        ProjectFolder.id == folder_id,
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    while current and current.id not in seen:
+        seen.add(current.id)
+        result.append(current.id)
+        if current.parent_id is None:
+            break
+        current = db.query(ProjectFolder).filter(
+            ProjectFolder.id == current.parent_id,
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.is_deleted == 0,
+        ).first()
+    return result
+
+
+def _is_same_or_descendant(folder: ProjectFolder, ancestor: ProjectFolder) -> bool:
+    if folder.id == ancestor.id:
+        return True
+    if ancestor.path == "/":
+        return True
+    prefix = ancestor.path.rstrip("/") + "/"
+    return bool(folder.path and folder.path.startswith(prefix))

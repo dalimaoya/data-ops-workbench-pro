@@ -15,9 +15,76 @@ from app.models import (
     _now_bjt, _BJT,
 )
 from app.utils.auth import get_current_user
+from app.utils.permissions import get_permitted_datasource_ids
 from app.i18n import t
+from app.services.project_permissions import (
+    apply_related_table_resource_permission_filter,
+    apply_table_config_resource_permission_filter,
+    is_admin_scope,
+)
 
 router = APIRouter(prefix="/api/dashboard", tags=["总览"])
+
+
+TABLE_SCOPED_OPERATION_MODULES = (
+    "数据维护",
+    "纳管表配置",
+    "数据脱敏",
+    "AI预填",
+)
+
+
+def _visible_table_query(db: Session, user: UserAccount):
+    query = db.query(TableConfig).filter(TableConfig.is_deleted == 0)
+    return apply_table_config_resource_permission_filter(
+        db,
+        query,
+        user=user,
+        project_id=None,
+        action="view",
+    )
+
+
+def _visible_table_ids(db: Session, user: UserAccount) -> list[int]:
+    return [row[0] for row in _visible_table_query(db, user).with_entities(TableConfig.id).all()]
+
+
+def _apply_log_table_scope(db: Session, query, model, user: UserAccount):
+    return apply_related_table_resource_permission_filter(
+        db,
+        query,
+        table_id_column=model.table_config_id,
+        user=user,
+        project_id=None,
+        action="view",
+    )
+
+
+def _table_scoped_system_log_query(db: Session, user: UserAccount):
+    query = (
+        db.query(SystemOperationLog)
+        .join(TableConfig, TableConfig.id == SystemOperationLog.target_id)
+        .filter(
+            TableConfig.is_deleted == 0,
+            SystemOperationLog.operation_module.in_(TABLE_SCOPED_OPERATION_MODULES),
+        )
+    )
+    return apply_table_config_resource_permission_filter(
+        db,
+        query,
+        user=user,
+        project_id=None,
+        action="view",
+    )
+
+
+def _apply_datasource_scope(query, db: Session, user: UserAccount):
+    permitted_ids = get_permitted_datasource_ids(db, user)
+    if permitted_ids is None:
+        return query
+    if not permitted_ids:
+        return query.filter(False)
+    return query.filter(DatasourceConfig.id.in_(permitted_ids))
 
 
 @router.get("/stats")
@@ -26,32 +93,33 @@ def dashboard_stats(
     db: Session = Depends(get_db),
 ):
     """基础统计：数据源数量、已纳管表数量、今日导出/导入/回写次数。"""
-    ds_count = db.query(func.count(DatasourceConfig.id)).filter(
+    ds_query = db.query(DatasourceConfig.id).filter(
         DatasourceConfig.is_deleted == 0
-    ).scalar() or 0
+    )
+    ds_count = _apply_datasource_scope(ds_query, db, user).count()
 
-    tc_count = db.query(func.count(TableConfig.id)).filter(
-        TableConfig.is_deleted == 0
-    ).scalar() or 0
+    tc_count = _visible_table_query(db, user).count()
 
     today_start = _now_bjt().replace(hour=0, minute=0, second=0, microsecond=0)
 
-    export_today = db.query(func.count(TemplateExportLog.id)).filter(
+    export_query = db.query(TemplateExportLog).filter(
         TemplateExportLog.created_at >= today_start
-    ).scalar() or 0
+    )
+    export_today = _apply_log_table_scope(db, export_query, TemplateExportLog, user).count()
 
-    import_today = db.query(func.count(ImportTaskLog.id)).filter(
+    import_query = db.query(ImportTaskLog).filter(
         ImportTaskLog.created_at >= today_start
-    ).scalar() or 0
+    )
+    import_today = _apply_log_table_scope(db, import_query, ImportTaskLog, user).count()
 
-    writeback_today = db.query(func.count(WritebackLog.id)).filter(
+    writeback_query = db.query(WritebackLog).filter(
         WritebackLog.created_at >= today_start
-    ).scalar() or 0
+    )
+    writeback_today = _apply_log_table_scope(db, writeback_query, WritebackLog, user).count()
 
-    structure_abnormal = db.query(func.count(TableConfig.id)).filter(
-        TableConfig.is_deleted == 0,
+    structure_abnormal = _visible_table_query(db, user).filter(
         TableConfig.structure_check_status == "changed",
-    ).scalar() or 0
+    ).count()
 
     return {
         "datasource_count": ds_count,
@@ -69,12 +137,8 @@ def recent_operations(
     db: Session = Depends(get_db),
 ):
     """最近 20 条操作记录，包含表别名和详细描述。"""
-    logs = (
-        db.query(SystemOperationLog)
-        .order_by(SystemOperationLog.id.desc())
-        .limit(20)
-        .all()
-    )
+    query = db.query(SystemOperationLog) if is_admin_scope(user) else _table_scoped_system_log_query(db, user)
+    logs = query.order_by(SystemOperationLog.id.desc()).limit(20).all()
     result = []
     for log in logs:
         # 尝试获取表别名
@@ -158,11 +222,8 @@ def dashboard_alerts(
 
     # 表结构变化
     changed_tables = (
-        db.query(TableConfig)
-        .filter(
-            TableConfig.is_deleted == 0,
-            TableConfig.structure_check_status == "changed",
-        )
+        _visible_table_query(db, user)
+        .filter(TableConfig.structure_check_status == "changed")
         .all()
     )
     for tc in changed_tables:
@@ -179,13 +240,16 @@ def dashboard_alerts(
 
     # 最近 7 天导入失败且未处理（import_status 不是 confirmed）
     week_ago = _now_bjt() - timedelta(days=7)
-    failed_imports = (
+    failed_query = (
         db.query(ImportTaskLog)
         .filter(
             ImportTaskLog.validation_status == "failed",
             ImportTaskLog.import_status != "confirmed",
             ImportTaskLog.created_at >= week_ago,
         )
+    )
+    failed_imports = (
+        _apply_log_table_scope(db, failed_query, ImportTaskLog, user)
         .order_by(ImportTaskLog.id.desc())
         .limit(5)
         .all()
@@ -231,43 +295,40 @@ def dashboard_trends(
     date_idx = {d["date"]: i for i, d in enumerate(day_list)}
 
     # 导出趋势
-    export_rows = (
+    export_query = (
         db.query(
             func.strftime("%m-%d", TemplateExportLog.created_at).label("day"),
             func.count(TemplateExportLog.id).label("cnt"),
         )
         .filter(TemplateExportLog.created_at >= start)
-        .group_by("day")
-        .all()
     )
+    export_rows = _apply_log_table_scope(db, export_query, TemplateExportLog, user).group_by("day").all()
     for row in export_rows:
         if row.day in date_idx:
             day_list[date_idx[row.day]]["export"] = row.cnt
 
     # 导入趋势
-    import_rows = (
+    import_query = (
         db.query(
             func.strftime("%m-%d", ImportTaskLog.created_at).label("day"),
             func.count(ImportTaskLog.id).label("cnt"),
         )
         .filter(ImportTaskLog.created_at >= start)
-        .group_by("day")
-        .all()
     )
+    import_rows = _apply_log_table_scope(db, import_query, ImportTaskLog, user).group_by("day").all()
     for row in import_rows:
         if row.day in date_idx:
             day_list[date_idx[row.day]]["import"] = row.cnt
 
     # 回写趋势
-    wb_rows = (
+    wb_query = (
         db.query(
             func.strftime("%m-%d", WritebackLog.created_at).label("day"),
             func.count(WritebackLog.id).label("cnt"),
         )
         .filter(WritebackLog.created_at >= start)
-        .group_by("day")
-        .all()
     )
+    wb_rows = _apply_log_table_scope(db, wb_query, WritebackLog, user).group_by("day").all()
     for row in wb_rows:
         if row.day in date_idx:
             day_list[date_idx[row.day]]["writeback"] = row.cnt
@@ -281,12 +342,8 @@ def datasource_health(
     db: Session = Depends(get_db),
 ):
     """各数据源最近连接测试状态。"""
-    sources = (
-        db.query(DatasourceConfig)
-        .filter(DatasourceConfig.is_deleted == 0)
-        .order_by(DatasourceConfig.id)
-        .all()
-    )
+    source_query = db.query(DatasourceConfig).filter(DatasourceConfig.is_deleted == 0)
+    sources = _apply_datasource_scope(source_query, db, user).order_by(DatasourceConfig.id).all()
     result = []
     for ds in sources:
         status = "untested"
@@ -319,22 +376,15 @@ def dashboard_top_tables(
     now = _now_bjt()
     week_ago = now - timedelta(days=days)
 
-    # 从 SystemOperationLog 统计，target_id 对应 table_config_id
-    rows = (
-        db.query(
+    query = (
+        _table_scoped_system_log_query(db, user)
+        .with_entities(
             SystemOperationLog.target_id,
             func.count(SystemOperationLog.id).label("op_count"),
         )
-        .filter(
-            SystemOperationLog.created_at >= week_ago,
-            SystemOperationLog.target_id.isnot(None),
-            SystemOperationLog.target_id != 0,
-        )
-        .group_by(SystemOperationLog.target_id)
-        .order_by(func.count(SystemOperationLog.id).desc())
-        .limit(limit)
-        .all()
+        .filter(SystemOperationLog.created_at >= week_ago)
     )
+    rows = query.group_by(SystemOperationLog.target_id).order_by(func.count(SystemOperationLog.id).desc()).limit(limit).all()
 
     result = []
     for row in rows:
@@ -365,14 +415,15 @@ def dashboard_top_fields(
     now = _now_bjt()
     start = now - timedelta(days=days)
 
-    logs = (
-        db.query(SystemOperationLog.operation_message)
+    query = (
+        _table_scoped_system_log_query(db, user)
+        .with_entities(SystemOperationLog.operation_message)
         .filter(
             SystemOperationLog.created_at >= start,
             SystemOperationLog.operation_message.isnot(None),
         )
-        .all()
     )
+    logs = query.all()
 
     field_counts: Dict[str, int] = {}
     for (msg,) in logs:

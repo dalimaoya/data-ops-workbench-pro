@@ -2,20 +2,33 @@
 
 from __future__ import annotations
 import json
-from typing import Optional, List
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
+from sqlalchemy import false, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import (
-    ApprovalRequest, SystemSetting, ImportTaskLog, TableConfig,
+    ApprovalRequest, SystemSetting, TableConfig,
     DatasourceConfig, UserAccount, _now_bjt,
 )
 from app.utils.auth import get_current_user, require_role
 from app.utils.audit import log_operation
 from app.i18n import t
+from app.services.approval_execution import (
+    ApprovalExecutionError,
+    approval_action_for_request_type,
+    execute_approved_operation,
+)
+from app.services.maintenance_lookup import (
+    MaintenanceLookupError,
+    ensure_table_config_permission,
+    get_table_config,
+)
+from app.services.project_permissions import apply_table_config_resource_permission_filter, is_admin_scope
+from app.services.table_config_listing import build_permitted_table_query
 
 router = APIRouter(prefix="/api", tags=["审批流"])
 
@@ -72,9 +85,78 @@ def is_approval_enabled(db: Session) -> bool:
 
 def needs_approval(db: Session, user: UserAccount) -> bool:
     """Check if this user's operations need approval."""
-    if user.role == "admin":
+    if user.role in ("admin", "superadmin"):
         return False
     return is_approval_enabled(db)
+
+
+def _send_external_approval_notification(message: str) -> None:
+    try:
+        from app.plugins.plugin_notification_push.routers import send_notification_safe
+
+        send_notification_safe("approval", message)
+    except Exception:
+        pass
+
+
+def _approval_table_name(table_config: Optional[TableConfig]) -> str:
+    if not table_config:
+        return "未知"
+    return table_config.table_alias or table_config.table_name
+
+
+def _approval_required_action(request_type: str) -> str:
+    try:
+        return approval_action_for_request_type(request_type)
+    except ApprovalExecutionError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+def _reviewable_table_ids(db: Session, user: UserAccount) -> list[int]:
+    if is_admin_scope(user):
+        return []
+    query = build_permitted_table_query(db, user)
+    if query is None:
+        return []
+    query = apply_table_config_resource_permission_filter(
+        db,
+        query,
+        user=user,
+        project_id=None,
+        action="approve",
+    )
+    return [int(row[0]) for row in query.with_entities(TableConfig.id).all()]
+
+
+def _get_approval_table(db: Session, approval: ApprovalRequest) -> TableConfig:
+    table_config = db.query(TableConfig).filter(
+        TableConfig.id == approval.table_config_id,
+        TableConfig.is_deleted == 0,
+    ).first()
+    if not table_config:
+        raise HTTPException(404, t("approval.not_found"))
+    return table_config
+
+
+def _ensure_approval_reviewer(db: Session, approval: ApprovalRequest, user: UserAccount) -> TableConfig:
+    table_config = _get_approval_table(db, approval)
+    if is_admin_scope(user):
+        return table_config
+    try:
+        ensure_table_config_permission(db, table_config, user, action="approve")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    return table_config
+
+
+def _can_review_approval(db: Session, approval: ApprovalRequest, user: UserAccount) -> bool:
+    if is_admin_scope(user):
+        return True
+    try:
+        _ensure_approval_reviewer(db, approval, user)
+        return True
+    except HTTPException:
+        return False
 
 
 # ── Schemas ──
@@ -98,11 +180,11 @@ def create_approval(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(get_current_user),
 ):
-    tc = db.query(TableConfig).filter(
-        TableConfig.id == body.table_config_id, TableConfig.is_deleted == 0
-    ).first()
-    if not tc:
-        raise HTTPException(404, t("table_config.not_found"))
+    required_action = _approval_required_action(body.request_type)
+    try:
+        tc = get_table_config(db, body.table_config_id, user, action=required_action)
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
 
     approval = ApprovalRequest(
         import_task_id=body.import_task_id,
@@ -133,6 +215,14 @@ def create_approval(
         related_url="/approval-center",
     )
     db.commit()
+    _send_external_approval_notification(
+        "新审批请求：用户 %s 提交了表「%s」的 %s 审批请求，审批ID %s" % (
+            user.username,
+            _approval_table_name(tc),
+            body.request_type,
+            approval.id,
+        )
+    )
     db.refresh(approval)
     return {
         "id": approval.id,
@@ -150,9 +240,12 @@ def list_approvals(
     user: UserAccount = Depends(get_current_user),
 ):
     q = db.query(ApprovalRequest)
-    # non-admin users only see their own
-    if user.role != "admin":
-        q = q.filter(ApprovalRequest.requested_by == user.username)
+    reviewable_table_ids = _reviewable_table_ids(db, user)
+    if not is_admin_scope(user):
+        visibility_clauses = [ApprovalRequest.requested_by == user.username]
+        if reviewable_table_ids:
+            visibility_clauses.append(ApprovalRequest.table_config_id.in_(reviewable_table_ids))
+        q = q.filter(or_(*visibility_clauses) if visibility_clauses else false())
     if status:
         q = q.filter(ApprovalRequest.status == status)
     total = q.count()
@@ -181,6 +274,7 @@ def list_approvals(
             "approve_time": r.approve_time.isoformat() if r.approve_time else None,
             "reject_reason": r.reject_reason,
             "created_at": r.created_at.isoformat() if r.created_at else None,
+            "can_review": is_admin_scope(user) or r.table_config_id in reviewable_table_ids,
         })
     return {"total": total, "items": items}
 
@@ -194,6 +288,8 @@ def get_approval_detail(
     approval = db.query(ApprovalRequest).filter(ApprovalRequest.id == approval_id).first()
     if not approval:
         raise HTTPException(404, t("approval.not_found"))
+    if not is_admin_scope(user) and approval.requested_by != user.username:
+        _ensure_approval_reviewer(db, approval, user)
     tc = db.query(TableConfig).filter(TableConfig.id == approval.table_config_id).first()
     ds = None
     if tc:
@@ -229,6 +325,7 @@ def get_approval_detail(
         "reject_reason": approval.reject_reason,
         "structure_hash_at_request": approval.structure_hash_at_request,
         "diff_preview": diff_preview,
+        "can_review": _can_review_approval(db, approval, user),
     }
 
 
@@ -236,16 +333,16 @@ def get_approval_detail(
 def approve_request(
     approval_id: int,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_role("admin")),
+    user: UserAccount = Depends(require_role("admin", "operator")),
 ):
     approval = db.query(ApprovalRequest).filter(ApprovalRequest.id == approval_id).first()
     if not approval:
         raise HTTPException(404, t("approval.not_found"))
     if approval.status != "pending":
         raise HTTPException(400, t("approval.already_processed"))
+    tc = _ensure_approval_reviewer(db, approval, user)
 
     # Check structure hash hasn't changed
-    tc = db.query(TableConfig).filter(TableConfig.id == approval.table_config_id).first()
     if tc and approval.structure_hash_at_request:
         if tc.structure_version_hash != approval.structure_hash_at_request:
             raise HTTPException(
@@ -256,6 +353,21 @@ def approve_request(
     approval.status = "approved"
     approval.approved_by = user.username
     approval.approve_time = _now_bjt()
+    try:
+        result = execute_approved_operation(db, approval=approval)
+    except ApprovalExecutionError as e:
+        db.rollback()
+        log_operation(
+            db, "审批流", "审批执行失败", "failed",
+            target_id=approval_id,
+            target_name=tc.table_name if tc else None,
+            message="管理员 %s 通过 %s 的 %s 审批时执行失败：%s" % (
+                user.username, approval.requested_by, approval.request_type, e.detail
+            ),
+            operator=user.username,
+        )
+        db.commit()
+        raise HTTPException(e.status_code, e.detail)
 
     log_operation(
         db, "审批流", "审批通过", "success",
@@ -272,14 +384,20 @@ def approve_request(
         db, approval.requested_by,
         "审批已通过",
         "您对表「%s」的 %s 审批已被管理员 %s 通过" % (
-            tc.table_name if tc else "未知", approval.request_type, user.username),
+            _approval_table_name(tc), approval.request_type, user.username),
         ntype="success",
         related_url="/approval-center",
     )
     db.commit()
-
-    # Execute the actual operation
-    result = _execute_approved_operation(approval, db, user)
+    _send_external_approval_notification(
+        "审批已通过：管理员 %s 通过了用户 %s 对表「%s」的 %s 审批，审批ID %s" % (
+            user.username,
+            approval.requested_by,
+            _approval_table_name(tc),
+            approval.request_type,
+            approval.id,
+        )
+    )
     return {
         "id": approval.id,
         "status": "approved",
@@ -293,20 +411,20 @@ def reject_request(
     approval_id: int,
     body: ApprovalRejectRequest,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_role("admin")),
+    user: UserAccount = Depends(require_role("admin", "operator")),
 ):
     approval = db.query(ApprovalRequest).filter(ApprovalRequest.id == approval_id).first()
     if not approval:
         raise HTTPException(404, t("approval.not_found"))
     if approval.status != "pending":
         raise HTTPException(400, t("approval.already_processed"))
+    tc = _ensure_approval_reviewer(db, approval, user)
 
     approval.status = "rejected"
     approval.approved_by = user.username
     approval.approve_time = _now_bjt()
     approval.reject_reason = body.reject_reason or ""
 
-    tc = db.query(TableConfig).filter(TableConfig.id == approval.table_config_id).first()
     log_operation(
         db, "审批流", "审批拒绝", "success",
         target_id=approval.id,
@@ -323,91 +441,23 @@ def reject_request(
         db, approval.requested_by,
         "审批被拒绝",
         "您对表「%s」的 %s 审批已被拒绝，原因：%s" % (
-            tc.table_name if tc else "未知", approval.request_type, body.reject_reason or "无"),
+            _approval_table_name(tc), approval.request_type, body.reject_reason or "无"),
         ntype="error",
         related_url="/approval-center",
     )
     db.commit()
+    _send_external_approval_notification(
+        "审批被拒绝：管理员 %s 拒绝了用户 %s 对表「%s」的 %s 审批，审批ID %s，原因：%s" % (
+            user.username,
+            approval.requested_by,
+            _approval_table_name(tc),
+            approval.request_type,
+            approval.id,
+            body.reject_reason or "无",
+        )
+    )
     return {
         "id": approval.id,
         "status": "rejected",
         "message": t("approval.rejected"),
     }
-
-
-def _execute_approved_operation(approval: ApprovalRequest, db: Session, admin_user: UserAccount):
-    """Execute the operation after approval is granted.
-    We import and call the actual operation functions from data_maintenance router.
-    """
-    from app.routers.data_maintenance import (
-        writeback, delete_rows, batch_insert, inline_update, inline_insert,
-        DeleteRowsRequest, BatchInsertRequest, InlineUpdateRequest, InlineInsertRequest,
-        InlineChange,
-    )
-
-    # Create a mock user object with the original requester's info
-    requester = db.query(UserAccount).filter(
-        UserAccount.username == approval.requested_by
-    ).first()
-    if not requester:
-        return {"error": t("user.not_found")}
-
-    try:
-        if approval.request_type == "writeback" and approval.import_task_id:
-            result = writeback(
-                task_id=approval.import_task_id,
-                db=db,
-                user=admin_user,  # execute as admin to bypass approval check
-            )
-            return result
-
-        if approval.request_data_json:
-            data = json.loads(approval.request_data_json)
-        else:
-            data = {}
-
-        if approval.request_type == "delete":
-            body = DeleteRowsRequest(pk_values=data.get("pk_values", []))
-            result = delete_rows(
-                table_config_id=approval.table_config_id,
-                body=body, db=db, user=admin_user,
-            )
-            return result
-
-        elif approval.request_type == "batch_insert":
-            body = BatchInsertRequest(rows=data.get("rows", []))
-            result = batch_insert(
-                table_config_id=approval.table_config_id,
-                body=body, db=db, user=admin_user,
-            )
-            return result
-
-        elif approval.request_type == "inline_update":
-            changes = []
-            for c in data.get("changes", []):
-                changes.append(InlineChange(
-                    pk_values=c.get("pk_values", {}),
-                    updates=c.get("updates", {}),
-                ))
-            body = InlineUpdateRequest(changes=changes)
-            result = inline_update(
-                table_config_id=approval.table_config_id,
-                body=body, db=db, user=admin_user,
-            )
-            return result
-
-        elif approval.request_type == "inline_insert":
-            from app.routers.data_maintenance import InlineInsertRequest as IIR
-            body = IIR(row_data=data.get("row_data", {}))
-            result = inline_insert(
-                table_config_id=approval.table_config_id,
-                body=body, db=db, user=admin_user,
-            )
-            return result
-
-        return {"message": t("approval.unknown_type", type=approval.request_type)}
-
-    except HTTPException as e:
-        return {"error": e.detail}
-    except Exception as e:
-        return {"error": str(e)}

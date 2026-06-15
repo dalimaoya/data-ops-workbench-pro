@@ -2,8 +2,8 @@
   "name": "plugin-smart-import",
   "version": "3.2.0",
   "display_name": "智能导入",
-  "display_name_en": "Smart Import Center",
-  "description": "Word/PDF/Excel解析、指标匹配、字段映射、映射模板",
+  "display_name_en": "Smart Import",
+  "description": "数据维护导入链路增强：解析 Word/PDF/Excel/CSV，辅助表匹配和字段映射，生成可预览的导入校验结果",
   "author": "dalimaoya",
   "license": "proprietary",
   "requires_core": ">=3.0.0",
@@ -13,7 +13,11 @@
       {
         "key": "/smart-import",
         "icon": "ImportOutlined",
-        "label_key": "menu.smartImport"
+        "label_key": "menu.smartImport",
+        "roles": [
+          "admin",
+          "operator"
+        ]
       }
     ]
   },

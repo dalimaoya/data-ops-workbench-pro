@@ -9,6 +9,8 @@ import {
 } from '../../api/tableConfig';
 import { useTranslation } from 'react-i18next';
 import AIFieldSuggestModal from './AIFieldSuggestModal';
+import BatchActionBar from '../../components/BatchActionBar';
+import { WIDE_ACTION_COLUMN_WIDTH, createTableLocale, tableScroll } from '../../utils/tableUi';
 
 export default function FieldConfigPage() {
   const { t } = useTranslation();
@@ -224,7 +226,7 @@ export default function FieldConfigPage() {
       },
     },
     {
-      title: t('common.operation'), width: 100, fixed: 'right' as const,
+      title: t('common.operation'), width: WIDE_ACTION_COLUMN_WIDTH, fixed: 'right' as const,
       render: (_: unknown, r: FieldConfig) => editingId === r.id ? (
         <Space size="small">
           <Button type="link" size="small" onClick={handleSaveInline}>{t('common.save')}</Button>
@@ -253,27 +255,30 @@ export default function FieldConfigPage() {
         </Space>
       }
     >
-      {selectedRowKeys.length > 0 && (
-        <div style={{ marginBottom: 12, padding: '8px 12px', background: '#f5f5f5', borderRadius: 4 }}>
-          <Space wrap>
-            <span>{t('fieldConfig.batchSelected', { count: selectedRowKeys.length })}</span>
+      <BatchActionBar
+        selectedCount={selectedRowKeys.length}
+        label={t('fieldConfig.batchSelected', { count: selectedRowKeys.length })}
+        clearText={t('fieldConfig.cancelSelection')}
+        onClear={() => setSelectedRowKeys([])}
+        actions={(
+          <>
             <Button size="small" onClick={() => handleBatchUpdate({ is_displayed: 1 } as any)}>{t('fieldConfig.batchShowAll')}</Button>
             <Button size="small" onClick={() => handleBatchUpdate({ is_displayed: 0 } as any)}>{t('fieldConfig.batchHideAll')}</Button>
             <Button size="small" onClick={() => handleBatchUpdate({ is_editable: 1 } as any)}>{t('fieldConfig.batchEditableAll')}</Button>
             <Button size="small" onClick={() => handleBatchUpdate({ is_editable: 0 } as any)}>{t('fieldConfig.batchReadonlyAll')}</Button>
             <Button size="small" onClick={() => handleBatchUpdate({ include_in_export: 1 } as any)}>{t('fieldConfig.batchExportAll')}</Button>
             <Button size="small" onClick={() => handleBatchUpdate({ include_in_import: 1 } as any)}>{t('fieldConfig.batchImportAll')}</Button>
-            <Button size="small" onClick={() => setSelectedRowKeys([])}>{t('fieldConfig.cancelSelection')}</Button>
-          </Space>
-        </div>
-      )}
+          </>
+        )}
+      />
       <Table
         rowKey="id"
         columns={columns}
         dataSource={fields}
         size="small"
         pagination={false}
-        scroll={{ x: 1600 }}
+        scroll={tableScroll(1600)}
+        locale={createTableLocale(t('common.noData'))}
         rowSelection={{
           selectedRowKeys,
           onChange: keys => setSelectedRowKeys(keys as number[]),

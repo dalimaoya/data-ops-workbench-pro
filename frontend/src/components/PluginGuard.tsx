@@ -21,6 +21,7 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
   const navigate = useNavigate();
   const [plugin, setPlugin] = useState<PluginInfo | null>(null);
   const [checked, setChecked] = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
 
   const checkPlugin = useCallback(async (retries = 2) => {
     try {
@@ -28,19 +29,25 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
       const plugins: PluginInfo[] = res.data.plugins || [];
       const found = plugins.find(p => p.name === pluginId);
       setPlugin(found || { name: pluginId, loaded: false, authorized: false });
+      setCheckFailed(false);
       setChecked(true);
     } catch {
       if (retries > 0) {
         // Retry after brief delay — API may be temporarily busy
         setTimeout(() => checkPlugin(retries - 1), 1000);
       } else {
-        // After all retries, show as loaded to avoid false "not enabled" errors
-        // The actual plugin check will happen at the API level anyway
-        setPlugin({ name: pluginId, loaded: true, authorized: true });
+        setPlugin(null);
+        setCheckFailed(true);
         setChecked(true);
       }
     }
   }, [pluginId]);
+
+  const retryCheck = () => {
+    setChecked(false);
+    setCheckFailed(false);
+    checkPlugin();
+  };
 
   useEffect(() => {
     checkPlugin();
@@ -56,13 +63,24 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
     return <div style={{ padding: 48, textAlign: 'center' }}><Spin /></div>;
   }
 
+  if (checkFailed) {
+    return (
+      <Result
+        status="warning"
+        title="插件状态校验失败"
+        subTitle="暂时无法确认插件启用和账号授权状态，请稍后重试"
+        extra={<Button type="primary" onClick={retryCheck}>重新校验</Button>}
+      />
+    );
+  }
+
   if (!plugin?.loaded) {
     return (
       <Result
         icon={<StopOutlined style={{ color: '#ff4d4f' }} />}
         title="该插件未启用"
-        subTitle="请前往插件中心开启此功能"
-        extra={<Button type="primary" onClick={() => navigate('/plugin-center')}>前往插件中心</Button>}
+        subTitle="请前往插件管理开启此功能"
+        extra={<Button type="primary" onClick={() => navigate('/plugin-center')}>前往插件管理</Button>}
       />
     );
   }

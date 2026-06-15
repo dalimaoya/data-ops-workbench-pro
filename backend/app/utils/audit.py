@@ -18,9 +18,11 @@ def log_operation(
     request_path: Optional[str] = None,
     operator: str = "admin",
     operator_ip: Optional[str] = None,
+    project_id: Optional[int] = None,
 ):
     """Write a system_operation_log row."""
     log = SystemOperationLog(
+        project_id=project_id or 1,
         operation_type=op_type,
         operation_module=module,
         target_id=target_id,

@@ -15,6 +15,7 @@ from app.models import (
 )
 from app.utils.auth import get_current_user, require_role
 from app.i18n import t
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 
 router = APIRouter(prefix="/api/ai", tags=["AI Impact Assessment"])
 
@@ -44,9 +45,15 @@ class RiskItem(BaseModel):
 
 # ── Assessment Logic ──
 
-def _assess_impact(db: Session, table_id: int, changes: List[ChangeItem]) -> Dict[str, Any]:
+def _assess_impact(db: Session, table_id: int, changes: List[ChangeItem], user: UserAccount) -> Dict[str, Any]:
     """Evaluate the risk of a writeback operation."""
-    tc = db.query(TableConfig).filter(TableConfig.id == table_id, TableConfig.is_deleted == 0).first()
+    try:
+        tc = get_table_config(db, table_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, "纳管表不存在") from exc
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
     if not tc:
         raise HTTPException(404, "纳管表不存在")
 
@@ -185,7 +192,7 @@ def impact_assess(
     user: UserAccount = Depends(get_current_user),
 ):
     """Assess the impact/risk of a writeback operation."""
-    data = _assess_impact(db, req.table_id, req.changes)
+    data = _assess_impact(db, req.table_id, req.changes, user)
     return {"data": data}
 
 
@@ -221,6 +228,10 @@ def get_field_sensitivity(
     user: UserAccount = Depends(get_current_user),
 ):
     """Get field sensitivity config for a table."""
+    try:
+        get_table_config(db, table_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_id,
         FieldConfig.is_deleted == 0,

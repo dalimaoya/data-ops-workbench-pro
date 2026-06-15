@@ -23,6 +23,11 @@ from app.ai.rules_engine import (
     suggest_enum, FIELD_NAME_MAP,
 )
 from app.i18n import t
+from app.services.project_memory import (
+    build_project_memory_context,
+    find_project_memory_match,
+    project_memory_to_recommendation,
+)
 
 router = APIRouter(prefix="/api/ai", tags=["AI Field Suggest"])
 
@@ -32,6 +37,8 @@ router = APIRouter(prefix="/api/ai", tags=["AI Field Suggest"])
 class FieldSuggestRequest(BaseModel):
     table_id: int
     sample_count: int = 100
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
 
 
 class SimpleFieldInput(BaseModel):
@@ -42,6 +49,8 @@ class SimpleFieldInput(BaseModel):
 class SimpleFieldSuggestRequest(BaseModel):
     datasource_id: Optional[int] = None
     table_name: Optional[str] = None
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
     fields: List[SimpleFieldInput]
 
 
@@ -51,6 +60,8 @@ class SimpleFieldSuggestion(BaseModel):
     is_readonly: bool
     is_system: bool
     suggested_enum: Optional[List[str]] = None
+    source: Optional[str] = None
+    memory_id: Optional[int] = None
 
 
 # ── Helpers ──
@@ -168,7 +179,7 @@ def _analyze_column_values(col_idx: int, rows: list, is_numeric: bool):
     return result
 
 
-def _build_llm_prompt(uncovered_fields: list, sample_info: dict) -> str:
+def _build_llm_prompt(uncovered_fields: list, sample_info: dict, memory_context: str = "") -> str:
     """Build a prompt for LLM to enhance field semantic names."""
     prompt = """你是一个数据库字段语义分析助手。请根据字段名、数据类型和样本数据，为以下字段推荐中文语义名。
 
@@ -177,6 +188,7 @@ def _build_llm_prompt(uncovered_fields: list, sample_info: dict) -> str:
 2. 每个元素包含 field_name, display_name, reason
 3. display_name 是简洁的中文名称（2-6个字）
 4. reason 是推荐理由（一句话）
+5. 如果项目记忆中有明确匹配，以项目记忆优先；不要覆盖人工确认的项目记忆
 
 字段列表：
 """
@@ -188,6 +200,9 @@ def _build_llm_prompt(uncovered_fields: list, sample_info: dict) -> str:
         elif "min" in info:
             sample_vals = f"，范围: {info['min']}-{info['max']}"
         prompt += f"- {f['field_name']} (类型: {f['db_data_type']}{sample_vals})\n"
+
+    if memory_context:
+        prompt += f"\n项目记忆参考：\n{memory_context}\n"
 
     prompt += "\n请返回 JSON 数组，不要输出其他内容："
     return prompt
@@ -227,6 +242,9 @@ async def field_suggest(
     if not fields:
         raise HTTPException(400, t("ai_suggest.no_fields"))
 
+    project_id = body.project_id or tc.project_id or ds.project_id
+    folder_id = body.folder_id
+
     # 3. Sample data from remote business DB
     try:
         columns, rows = _sample_data_from_remote(ds, tc, body.sample_count)
@@ -240,6 +258,7 @@ async def field_suggest(
 
     # 4. Analyze each field
     engine = AIEngine(db)
+    memory_used = False
     suggestions = []
     uncovered_fields = []  # fields that rules engine can't handle
 
@@ -257,17 +276,28 @@ async def field_suggest(
         recommendations = []
 
         # 4a. Semantic name (display_name)
-        semantic = suggest_semantic_name(fname)
-        if semantic:
-            recommendations.append({
-                "property": "display_name",
-                "value": semantic,
-                "reason": f"字段名'{fname}'的常用中文释义",
-                "confidence": 0.95,
-            })
+        memory_match = find_project_memory_match(
+            db,
+            project_id=project_id,
+            folder_id=folder_id,
+            memory_type="field_alias",
+            key=fname,
+        )
+        if memory_match:
+            recommendations.append(project_memory_to_recommendation(memory_match))
+            memory_used = True
         else:
-            # Mark as uncovered for LLM enhancement
-            uncovered_fields.append({"field_name": fname, "db_data_type": ftype})
+            semantic = suggest_semantic_name(fname)
+            if semantic:
+                recommendations.append({
+                    "property": "display_name",
+                    "value": semantic,
+                    "reason": f"字段名'{fname}'的常用中文释义",
+                    "confidence": 0.95,
+                })
+            else:
+                # Mark as uncovered for LLM enhancement
+                uncovered_fields.append({"field_name": fname, "db_data_type": ftype})
 
         # 4b. Readonly suggestion
         is_pk = bool(field.is_primary_key)
@@ -341,7 +371,9 @@ async def field_suggest(
             })
 
     # 5. LLM enhancement (if cloud mode and there are uncovered fields)
-    engine_used = "builtin_rules"
+    engine_parts = ["builtin_rules"]
+    if memory_used:
+        engine_parts.append("project_memory")
     if uncovered_fields and engine.engine_mode == "cloud" and engine.is_feature_enabled("field_suggest"):
         client = engine.get_llm_client()
         if client:
@@ -354,7 +386,14 @@ async def field_suggest(
                         is_num = _is_numeric_type(f["db_data_type"])
                         sample_info[f["field_name"]] = _analyze_column_values(idx, rows, is_num)
 
-                prompt = _build_llm_prompt(uncovered_fields, sample_info)
+                memory_context = build_project_memory_context(
+                    db,
+                    project_id=project_id,
+                    folder_id=folder_id,
+                    memory_types=["business_term", "table_alias", "field_alias", "enum_dict"],
+                    limit=50,
+                ).get("context_text", "")
+                prompt = _build_llm_prompt(uncovered_fields, sample_info, memory_context)
                 resp = await client.chat([
                     {"role": "system", "content": "你是数据库字段语义分析助手。只返回JSON，不要其他文字。"},
                     {"role": "user", "content": prompt},
@@ -393,12 +432,13 @@ async def field_suggest(
                                 "recommendations": [rec],
                             })
 
-                    engine_used = "builtin_rules+llm"
+                    engine_parts.append("llm")
             except Exception:
                 # LLM failed — gracefully degrade to rules only
                 pass
 
     elapsed = int((time.time() - start) * 1000)
+    engine_used = "+".join(dict.fromkeys(engine_parts))
 
     return {
         "success": True,
@@ -419,22 +459,61 @@ async def field_suggest(
 @router.post("/field-suggest-simple")
 async def field_suggest_simple(
     body: SimpleFieldSuggestRequest,
+    db: Session = Depends(get_db),
     current_user=Depends(require_role("admin")),
 ):
-    """Lightweight AI field suggestion — rules engine only, no DB sampling.
+    """Lightweight AI field suggestion — project memory + rules, no DB sampling.
 
     Accepts a list of {name, type} and returns display_name, is_readonly,
     is_system, and suggested_enum for each field.
     """
     start = time.time()
+    engine_parts = ["builtin_rules"]
+    memory_used = False
     suggestions: list[dict] = []
+    table_memory = None
+    project_id = body.project_id
+    if not project_id and body.datasource_id:
+        datasource = db.query(DatasourceConfig).filter(
+            DatasourceConfig.id == body.datasource_id,
+            DatasourceConfig.is_deleted == 0,
+        ).first()
+        project_id = datasource.project_id if datasource else None
+
+    if project_id and body.table_name:
+        table_memory = find_project_memory_match(
+            db,
+            project_id=project_id,
+            folder_id=body.folder_id,
+            memory_type="table_alias",
+            key=body.table_name,
+        )
+        if table_memory:
+            memory_used = True
 
     for f in body.fields:
         fname = f.name
         ftype = f.type
 
         # Display name
-        display_name = suggest_semantic_name(fname) or fname
+        memory_match = None
+        if project_id:
+            memory_match = find_project_memory_match(
+                db,
+                project_id=project_id,
+                folder_id=body.folder_id,
+                memory_type="field_alias",
+                key=fname,
+            )
+        if memory_match:
+            display_name = memory_match["value"]
+            source = "project_memory"
+            memory_id = memory_match.get("id")
+            memory_used = True
+        else:
+            display_name = suggest_semantic_name(fname) or fname
+            source = "builtin_rules"
+            memory_id = None
 
         # Readonly / system
         ro = is_readonly_field(fname)
@@ -449,15 +528,22 @@ async def field_suggest_simple(
             "is_readonly": ro or sys_field,
             "is_system": sys_field,
             "suggested_enum": enum_vals,
+            "source": source,
+            "memory_id": memory_id,
         })
 
     elapsed = int((time.time() - start) * 1000)
+    if memory_used:
+        engine_parts.append("project_memory")
 
     return {
         "success": True,
         "data": {
             "suggestions": suggestions,
-            "engine": "builtin_rules",
+            "engine": "+".join(engine_parts),
             "elapsed_ms": elapsed,
+            "table_display_name": table_memory["value"] if table_memory else None,
+            "table_source": "project_memory" if table_memory else None,
+            "table_memory_id": table_memory.get("id") if table_memory else None,
         },
     }

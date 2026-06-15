@@ -4,6 +4,7 @@ import { UploadOutlined, FileExcelOutlined, FileWordOutlined, FilePdfOutlined, F
 import { useTranslation } from 'react-i18next';
 import { parseFile } from '../../api/smartImport';
 import type { ParsedTable } from './SmartImportPage';
+import BatchActionBar from '../../components/BatchActionBar';
 
 const { Text } = Typography;
 
@@ -49,6 +50,16 @@ export default function StepUpload({ parsedTables, setParsedTables, onUploadComp
     setParsedTables(
       parsedTables.map(t => t.table_index === index ? { ...t, selected: checked } : t)
     );
+  };
+
+  const handleSelectAll = () => {
+    setParsedTables(parsedTables.map(t => ({ ...t, selected: t.parseable !== false })));
+  };
+
+  const handleInvertSelection = () => {
+    setParsedTables(parsedTables.map(t => (
+      t.parseable === false ? { ...t, selected: false } : { ...t, selected: !t.selected }
+    )));
   };
 
   const columns = [
@@ -119,7 +130,8 @@ export default function StepUpload({ parsedTables, setParsedTables, onUploadComp
     },
   ];
 
-  const selectedCount = parsedTables.filter(t => t.selected && t.parseable).length;
+  const selectedCount = parsedTables.filter(t => t.selected && t.parseable !== false).length;
+  const parseableCount = parsedTables.filter(t => t.parseable !== false).length;
 
   return (
     <div>
@@ -145,43 +157,57 @@ export default function StepUpload({ parsedTables, setParsedTables, onUploadComp
             {FILE_ICONS[parsedTables[0]?.source_location?.includes('Sheet') ? 'excel' : 'csv'] || FILE_ICONS.csv}
             <Text strong>{fileName}</Text>
             <Tag>{t('smartImport.tablesFound', { count: parsedTables.length })}</Tag>
-            <Tag color="blue">{t('smartImport.selected', { count: selectedCount })}</Tag>
           </Space>
         </div>
       )}
 
       {parsedTables.length > 0 ? (
-        <Table
-          dataSource={parsedTables}
-          columns={columns}
-          rowKey="table_index"
-          size="small"
-          pagination={false}
-          expandable={{
-            expandedRowKeys: expandedRow !== null ? [expandedRow] : [],
-            expandedRowRender: (record: ParsedTable) => (
-              <div style={{ padding: 8 }}>
-                <Table
-                  dataSource={record.preview_rows?.map((row, i) => {
-                    const obj: Record<string, string> = { _key: String(i) };
-                    record.headers?.forEach((h, j) => { obj[h || `col_${j}`] = row[j] || ''; });
-                    return obj;
-                  })}
-                  columns={record.headers?.map((h, i) => ({
-                    title: h || `Col ${i + 1}`,
-                    dataIndex: h || `col_${i}`,
-                    ellipsis: true,
-                  }))}
-                  rowKey="_key"
-                  size="small"
-                  pagination={false}
-                  scroll={{ x: 'max-content' }}
-                />
-              </div>
-            ),
-            showExpandColumn: false,
-          }}
-        />
+        <>
+          <BatchActionBar
+            visible={parseableCount > 0}
+            selectedCount={selectedCount}
+            label={t('smartImport.selected', { count: selectedCount })}
+            clearText={t('common.clearSelection')}
+            onClear={() => setParsedTables(parsedTables.map(t => ({ ...t, selected: false })))}
+            actions={(
+              <>
+                <Button size="small" onClick={handleSelectAll}>{t('common.selectAll')}</Button>
+                <Button size="small" onClick={handleInvertSelection}>{t('common.invertSelection')}</Button>
+              </>
+            )}
+          />
+          <Table
+            dataSource={parsedTables}
+            columns={columns}
+            rowKey="table_index"
+            size="small"
+            pagination={false}
+            expandable={{
+              expandedRowKeys: expandedRow !== null ? [expandedRow] : [],
+              expandedRowRender: (record: ParsedTable) => (
+                <div style={{ padding: 8 }}>
+                  <Table
+                    dataSource={record.preview_rows?.map((row, i) => {
+                      const obj: Record<string, string> = { _key: String(i) };
+                      record.headers?.forEach((h, j) => { obj[h || `col_${j}`] = row[j] || ''; });
+                      return obj;
+                    })}
+                    columns={record.headers?.map((h, i) => ({
+                      title: h || `Col ${i + 1}`,
+                      dataIndex: h || `col_${i}`,
+                      ellipsis: true,
+                    }))}
+                    rowKey="_key"
+                    size="small"
+                    pagination={false}
+                    scroll={{ x: 'max-content' }}
+                  />
+                </div>
+              ),
+              showExpandColumn: false,
+            }}
+          />
+        </>
       ) : !loading ? (
         <Empty description={t('smartImport.uploadHint')} />
       ) : (

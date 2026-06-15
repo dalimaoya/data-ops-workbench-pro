@@ -58,6 +58,26 @@ _MANAGEABLE_ROLES = {
 }
 
 
+def _manageable_roles_for(user: UserAccount) -> set[str]:
+    return _MANAGEABLE_ROLES.get(user.role, set())
+
+
+def _ensure_can_manage_target(actor: UserAccount, target: UserAccount, action: str = "管理") -> None:
+    if actor.id == target.id:
+        raise HTTPException(400, "请通过个人设置维护自己的账号")
+    if target.role not in _manageable_roles_for(actor):
+        raise HTTPException(403, f"权限不足：{actor.role} 不能{action} {target.role} 用户")
+
+
+def _send_external_user_change(message: str) -> None:
+    try:
+        from app.plugins.plugin_notification_push.routers import send_notification_safe
+
+        send_notification_safe("user_change", message)
+    except Exception:
+        pass
+
+
 class UserCreate(BaseModel):
     username: str
     display_name: Optional[str] = None
@@ -151,6 +171,7 @@ def create_user(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change(f"新增用户：{user.username} 创建用户 {new_user.username}（{new_user.role}）")
     db.refresh(new_user)
     return UserOut(
         id=new_user.id,
@@ -173,6 +194,8 @@ def update_user(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    if body.display_name is not None or body.role is not None:
+        _ensure_can_manage_target(user, target, "编辑")
     if body.display_name is not None:
         target.display_name = body.display_name
     if body.role is not None:
@@ -182,8 +205,7 @@ def update_user(
         if target.role == "superadmin":
             raise HTTPException(400, "超级管理员角色不可修改")
         # Enforce role hierarchy
-        allowed = _MANAGEABLE_ROLES.get(user.role, set())
-        if body.role not in allowed:
+        if body.role not in _manageable_roles_for(user):
             raise HTTPException(403, f"权限不足：{user.role} 不能设置 {body.role} 角色")
         # Prevent demoting the last admin
         if target.role == "admin" and body.role != "admin":
@@ -203,6 +225,7 @@ def update_user(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change(f"编辑用户：{user.username} 编辑用户 {target.username}（{target.role}）")
     db.refresh(target)
     return UserOut(
         id=target.id,
@@ -225,6 +248,9 @@ def update_user_status(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    if body.status not in ("enabled", "disabled"):
+        raise HTTPException(400, t("user.status_invalid"))
+    _ensure_can_manage_target(user, target, "启停")
     # Cannot disable superadmin
     if target.role == "superadmin" and body.status == "disabled":
         raise HTTPException(400, "超级管理员不可被禁用")
@@ -239,8 +265,6 @@ def update_user_status(
         ).count()
         if admin_count <= 1:
             raise HTTPException(400, t("user.cannot_disable_admin"))
-    if body.status not in ("enabled", "disabled"):
-        raise HTTPException(400, t("user.status_invalid"))
     target.status = body.status
     target.updated_at = _now_bjt()
     action = t("user.enable") if body.status == "enabled" else t("user.disable")
@@ -252,6 +276,7 @@ def update_user_status(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change(f"{action}：{user.username} {action}用户 {target.username}")
     return {"detail": t("user.status_updated", action=action)}
 
 
@@ -265,6 +290,8 @@ def reset_user_password(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    _ensure_can_manage_target(user, target, "重置密码")
+    validate_password_strength(body.new_password)
     target.password_hash = hash_password(body.new_password)
     target.updated_at = _now_bjt()
     log_operation(
@@ -275,6 +302,7 @@ def reset_user_password(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change(f"重置密码：{user.username} 重置用户 {target.username} 的密码")
     return {"detail": t("user.password_reset")}
 
 
@@ -332,6 +360,9 @@ def get_user_datasource_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    if target.role not in ("operator", "viewer"):
+        raise HTTPException(400, "超级管理员和管理员默认拥有全部数据源权限，无需单独配置")
+    _ensure_can_manage_target(user, target, "查看数据源权限")
     perms = db.query(UserDatasourcePermission).filter(
         UserDatasourcePermission.user_id == user_id
     ).all()
@@ -363,6 +394,9 @@ def set_user_datasource_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    if target.role not in ("operator", "viewer"):
+        raise HTTPException(400, "超级管理员和管理员默认拥有全部数据源权限，无需单独配置")
+    _ensure_can_manage_target(user, target, "配置数据源权限")
     # Delete existing permissions
     db.query(UserDatasourcePermission).filter(
         UserDatasourcePermission.user_id == user_id
@@ -378,6 +412,11 @@ def set_user_datasource_permissions(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change("设置数据源权限：%s 为用户 %s 配置 %d 个数据源" % (
+        user.username,
+        target.username,
+        len(body.datasource_ids),
+    ))
     return {"detail": t("user.datasource_perm_updated"), "datasource_ids": body.datasource_ids}
 
 
@@ -396,6 +435,7 @@ def get_user_plugin_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
+    _ensure_can_manage_target(user, target, "查看功能权限")
     perms = db.query(UserPluginPermission).filter(
         UserPluginPermission.user_id == user_id
     ).all()
@@ -426,10 +466,7 @@ def set_user_plugin_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
-    # Enforce hierarchy: admin can only set for operator/viewer
-    if user.role != "superadmin":
-        if target.role not in ("operator", "viewer"):
-            raise HTTPException(403, "权限不足：admin 只能为 operator/viewer 配置功能权限")
+    _ensure_can_manage_target(user, target, "配置功能权限")
     # Delete existing permissions
     db.query(UserPluginPermission).filter(
         UserPluginPermission.user_id == user_id
@@ -445,4 +482,9 @@ def set_user_plugin_permissions(
         operator=user.username,
     )
     db.commit()
+    _send_external_user_change("设置功能权限：%s 为用户 %s 配置 %d 个插件" % (
+        user.username,
+        target.username,
+        len(body.plugin_names),
+    ))
     return {"detail": "功能权限已更新", "plugin_names": body.plugin_names}

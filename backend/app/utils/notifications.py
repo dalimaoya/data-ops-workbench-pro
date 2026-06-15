@@ -38,7 +38,7 @@ def notify_admins(
 ) -> List[Notification]:
     """Create notifications for all admin users."""
     admins = db.query(UserAccount).filter(
-        UserAccount.role == "admin",
+        UserAccount.role.in_(("admin", "superadmin")),
         UserAccount.status == "enabled",
     ).all()
     results = []

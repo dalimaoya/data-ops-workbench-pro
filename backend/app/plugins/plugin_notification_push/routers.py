@@ -22,6 +22,7 @@ from app.database import get_db, engine, Base
 from app.models import UserAccount
 from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import encrypt_password, decrypt_password
+from app.utils.audit import log_operation
 
 _BJT = timezone(timedelta(hours=8))
 
@@ -181,8 +182,55 @@ except Exception:
 
 # ── Schemas ─────────────────────────────────────────────────────
 
-EVENT_TYPES = ["writeback", "export", "import", "approval", "user_change", "health_alert"]
+EVENT_TYPES = ["writeback", "export", "import", "approval", "user_change", "health_alert", "platform_backup", "task_fail", "form_fill_reminder"]
 CHANNEL_TYPES = ["wechat_bot", "dingtalk_bot", "email", "webhook"]
+SENSITIVE_CONFIG_KEYS = {
+    "webhook_url",
+    "url",
+    "secret",
+    "smtp_password",
+    "smtp_password_encrypted",
+    "token",
+    "access_token",
+    "api_key",
+    "key",
+}
+
+
+def _load_channel_config(raw: str | None) -> dict:
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _prepare_channel_config(channel_type: str, incoming: dict, existing: dict | None = None) -> dict:
+    cfg = dict(existing or {})
+    for key, value in (incoming or {}).items():
+        if key == "smtp_password":
+            if channel_type == "email" and value:
+                cfg["smtp_password_encrypted"] = encrypt_password(value)
+            continue
+        if key == "smtp_password_encrypted":
+            continue
+        if key in ("secret", "webhook_url", "url") and value == "" and cfg.get(key):
+            continue
+        cfg[key] = value
+    return cfg
+
+
+def _public_channel_config(raw: str | None) -> dict:
+    cfg = _load_channel_config(raw)
+    public = {}
+    for key, value in cfg.items():
+        if key.lower() in SENSITIVE_CONFIG_KEYS and value:
+            public[f"{key}_configured"] = True
+            continue
+        public[key] = value
+    return public
 
 
 class ChannelCreate(BaseModel):
@@ -222,7 +270,7 @@ def list_channels(db: Session = Depends(get_db), user: UserAccount = Depends(req
                 "id": ch.id,
                 "channel_type": ch.channel_type,
                 "name": ch.name,
-                "config": json.loads(ch.config) if ch.config else {},
+                "config": _public_channel_config(ch.config),
                 "enabled": bool(ch.enabled),
                 "created_by": ch.created_by,
                 "created_at": ch.created_at.isoformat() if ch.created_at else None,
@@ -236,19 +284,23 @@ def list_channels(db: Session = Depends(get_db), user: UserAccount = Depends(req
 def create_channel(body: ChannelCreate, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     if body.channel_type not in CHANNEL_TYPES:
         raise HTTPException(400, f"不支持的渠道类型: {body.channel_type}")
+    cfg = _prepare_channel_config(body.channel_type, body.config)
     ch = NotificationChannel(
         channel_type=body.channel_type,
         name=body.name,
-        config=json.dumps(body.config, ensure_ascii=False),
+        config=json.dumps(cfg, ensure_ascii=False),
         enabled=1 if body.enabled else 0,
         created_by=user.username,
     )
-    # Encrypt email password if present
-    if body.channel_type == "email" and body.config.get("smtp_password"):
-        cfg = dict(body.config)
-        cfg["smtp_password_encrypted"] = encrypt_password(cfg.pop("smtp_password"))
-        ch.config = json.dumps(cfg, ensure_ascii=False)
     db.add(ch)
+    db.flush()
+    log_operation(
+        db, "通知推送", "创建渠道", "success",
+        target_id=ch.id,
+        target_name=ch.name,
+        message=f"创建通知渠道 {ch.name}（{ch.channel_type}）",
+        operator=user.username,
+    )
     db.commit()
     return {"success": True, "id": ch.id}
 
@@ -261,13 +313,17 @@ def update_channel(channel_id: int, body: ChannelUpdate, db: Session = Depends(g
     if body.name is not None:
         ch.name = body.name
     if body.config is not None:
-        cfg = dict(body.config)
-        # Encrypt email password if updating
-        if ch.channel_type == "email" and cfg.get("smtp_password"):
-            cfg["smtp_password_encrypted"] = encrypt_password(cfg.pop("smtp_password"))
+        cfg = _prepare_channel_config(ch.channel_type, body.config, _load_channel_config(ch.config))
         ch.config = json.dumps(cfg, ensure_ascii=False)
     if body.enabled is not None:
         ch.enabled = 1 if body.enabled else 0
+    log_operation(
+        db, "通知推送", "编辑渠道", "success",
+        target_id=ch.id,
+        target_name=ch.name,
+        message=f"编辑通知渠道 {ch.name}",
+        operator=user.username,
+    )
     db.commit()
     return {"success": True}
 
@@ -277,8 +333,16 @@ def delete_channel(channel_id: int, db: Session = Depends(get_db), user: UserAcc
     ch = db.query(NotificationChannel).filter(NotificationChannel.id == channel_id).first()
     if not ch:
         raise HTTPException(404, "渠道不存在")
+    channel_name = ch.name
     db.query(NotificationSubscription).filter(NotificationSubscription.channel_id == channel_id).delete()
     db.delete(ch)
+    log_operation(
+        db, "通知推送", "删除渠道", "success",
+        target_id=channel_id,
+        target_name=channel_name,
+        message=f"删除通知渠道 {channel_name}",
+        operator=user.username,
+    )
     db.commit()
     return {"success": True}
 
@@ -304,6 +368,12 @@ def update_subscriptions(body: SubscriptionUpdate, db: Session = Depends(get_db)
         for evt in events:
             if evt in EVENT_TYPES:
                 db.add(NotificationSubscription(channel_id=ch_id, event_type=evt))
+    log_operation(
+        db, "通知推送", "保存订阅", "success",
+        target_name="事件订阅",
+        message="保存通知事件订阅配置",
+        operator=user.username,
+    )
     db.commit()
     return {"success": True}
 
@@ -325,6 +395,7 @@ def get_logs(
                 "channel_name": lg.channel_name,
                 "channel_type": lg.channel_type,
                 "event_type": lg.event_type,
+                "payload": lg.payload,
                 "status": lg.status,
                 "error_message": lg.error_message,
                 "sent_at": lg.sent_at.isoformat() if lg.sent_at else None,
@@ -350,6 +421,13 @@ def test_channel(channel_id: int, body: TestChannelRequest, db: Session = Depend
         status="success" if result["success"] else "failed",
         error_message=result.get("detail") if not result["success"] else None,
     ))
+    log_operation(
+        db, "通知推送", "测试渠道", "success" if result["success"] else "failed",
+        target_id=ch.id,
+        target_name=ch.name,
+        message=f"测试通知渠道 {ch.name}: {result.get('detail', '')[:200]}",
+        operator=user.username,
+    )
     db.commit()
     return result
 
@@ -477,3 +555,11 @@ def send_notification(event_type: str, message: str):
         pass
     finally:
         db.close()
+
+
+def send_notification_safe(event_type: str, message: str) -> None:
+    """Best-effort external notification bridge for business modules."""
+    try:
+        send_notification(event_type, message)
+    except Exception:
+        pass

@@ -1,12 +1,14 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Card, Table, Tag, Space, Button, Descriptions, message, Modal, Result } from 'antd';
+import { Alert, Card, Table, Tag, Space, Button, Descriptions, message, Modal, Result } from 'antd';
 import { ArrowLeftOutlined, CheckCircleOutlined, FileExcelOutlined } from '@ant-design/icons';
 import { getImportDiff, executeWriteback, downloadCompareReport } from '../../api/dataMaintenance';
 import type { DiffResponse, WritebackResult } from '../../api/dataMaintenance';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from 'react-i18next';
+import { createStandardPagination, createTableLocale, renderTableTime, tableScroll } from '../../utils/tableUi';
 import ImpactAssessPanel from './ImpactAssessPanel';
+import DangerConfirmContent from '../../components/DangerConfirmContent';
 
 export default function DiffPreview() {
   const { t } = useTranslation();
@@ -30,11 +32,35 @@ export default function DiffPreview() {
   }, [tid]);
 
   const handleWriteback = () => {
+    if (!diffData) return;
+    if (diffData.failed_rows > 0) {
+      message.warning(t('diffPreview.hasFailedRows'));
+      return;
+    }
+    if (!diffData.diff_rows || diffData.diff_rows.length === 0) {
+      message.info(t('diffPreview.noActionableChanges'));
+      return;
+    }
     Modal.confirm({
       title: t('diffPreview.confirmWritebackTitle'),
-      content: t('diffPreview.confirmWritebackContent'),
+      width: 560,
+      content: (
+        <DangerConfirmContent
+          message={t('diffPreview.confirmWritebackContent')}
+          items={[
+            { label: t('common.tableName'), value: diffData.table_alias || diffData.table_name || '-' },
+            { label: t('diffPreview.batchNo'), value: diffData.import_batch_no },
+            { label: '可回写差异', value: `${diffData.diff_rows.length} 项` },
+            { label: '校验通过行', value: `${diffData.passed_rows} 行` },
+          ]}
+          warnings={[
+            '确认后会写入真实业务数据库，不是单纯保存预览结果。',
+            '系统会在写入前创建全表备份，写入结果会进入日志审计。',
+          ]}
+        />
+      ),
       okText: t('diffPreview.confirmWriteback'),
-      okType: 'primary',
+      okType: 'danger',
       cancelText: t('common.cancel'),
       onOk: async () => {
         setWritingBack(true);
@@ -74,6 +100,13 @@ export default function DiffPreview() {
             <Button key="home" type="primary" onClick={() => navigate('/data-maintenance')}>
               {t('diffPreview.backToMaintenance')}
             </Button>,
+            <Button
+              key="log"
+              type="primary"
+              onClick={() => navigate(`/log-center?tab=writeback&writeback_batch_no=${encodeURIComponent(writeResult.writeback_batch_no)}`)}
+            >
+              {t('diffPreview.viewWritebackLog')}
+            </Button>,
           ]}
         >
           <Descriptions column={2} bordered size="small" style={{ marginTop: 16 }}>
@@ -85,7 +118,7 @@ export default function DiffPreview() {
             <Descriptions.Item label={t('diffPreview.insertedRows')}>{writeResult.inserted}</Descriptions.Item>
             <Descriptions.Item label={t('diffPreview.deletedRows', '删除行数')}>{writeResult.deleted ?? 0}</Descriptions.Item>
             <Descriptions.Item label={t('diffPreview.operatorUser')}>{writeResult.operator_user}</Descriptions.Item>
-            <Descriptions.Item label={t('diffPreview.finishedTime')}>{writeResult.finished_at}</Descriptions.Item>
+            <Descriptions.Item label={t('diffPreview.finishedTime')}>{renderTableTime(writeResult.finished_at)}</Descriptions.Item>
           </Descriptions>
 
           {writeResult.failed_details && writeResult.failed_details.length > 0 && (
@@ -145,7 +178,16 @@ export default function DiffPreview() {
   const updateDiffCount = diffData?.diff_rows?.filter(d => d.change_type === 'update').length ?? 0;
   const insertDiffCount = diffData?.diff_rows?.filter(d => d.change_type === 'insert').length ?? 0;
   const deleteDiffCount = diffData?.diff_rows?.filter(d => d.change_type === 'delete').length ?? 0;
-  void insertDiffCount;
+  const actionableDiffCount = diffData?.diff_rows?.length ?? 0;
+  const validationErrors = diffData?.errors || [];
+  type ValidationErrorItem = NonNullable<DiffResponse['errors']>[number];
+  const validationErrorColumns = [
+    { title: t('importPage.errorRow'), dataIndex: 'row', key: 'row', width: 80 },
+    { title: t('importPage.errorField'), dataIndex: 'field', key: 'field', width: 140 },
+    { title: t('importPage.errorType'), dataIndex: 'type', key: 'type', width: 120, render: (value: string) => <Tag color="error">{value}</Tag> },
+    { title: t('importPage.errorValue'), dataIndex: 'value', key: 'value', width: 180, ellipsis: true, render: (value: string | undefined) => value || '-' },
+    { title: t('importPage.errorMessage'), dataIndex: 'message', key: 'message', ellipsis: true },
+  ];
 
   return (
     <div>
@@ -185,6 +227,12 @@ export default function DiffPreview() {
               <div style={{ color: '#666' }}>{t('diffPreview.newRows')}</div>
             </Card>
           )}
+          {insertDiffCount > 0 && (
+            <Card size="small" style={{ flex: 1, textAlign: 'center' }}>
+              <div style={{ fontSize: 24, fontWeight: 'bold', color: '#52c41a' }}>{insertDiffCount}</div>
+              <div style={{ color: '#666' }}>{t('diffPreview.insertDiffs')}</div>
+            </Card>
+          )}
           {deleteDiffCount > 0 && (
             <Card size="small" style={{ flex: 1, textAlign: 'center' }}>
               <div style={{ fontSize: 24, fontWeight: 'bold', color: '#ff4d4f' }}>{deleteDiffCount}</div>
@@ -199,13 +247,48 @@ export default function DiffPreview() {
       )}
 
       <Card>
+        {diffData && validationErrors.length > 0 && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={t('diffPreview.validationErrorSummary', { count: validationErrors.length })}
+          />
+        )}
+        {diffData && validationErrors.length > 0 && (
+          <Table<ValidationErrorItem>
+            rowKey={(_record, index) => `error-${index}`}
+            columns={validationErrorColumns}
+            dataSource={validationErrors}
+            pagination={createStandardPagination({
+              pageSize: 10,
+              showTotal: total => t('common.total', { count: total }),
+            })}
+            size="small"
+            style={{ marginBottom: 16 }}
+            scroll={tableScroll(820)}
+            locale={createTableLocale(t('common.noData'))}
+          />
+        )}
+        {diffData && actionableDiffCount === 0 && !loading && (
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message={t('diffPreview.noActionableChanges')}
+          />
+        )}
         <Table
           rowKey={(_r, i) => String(i)}
           columns={diffColumns}
           dataSource={diffData?.diff_rows || []}
           loading={loading}
-          scroll={{ x: 800 }}
-          pagination={{ pageSize: 50, showTotal: (total) => t('diffPreview.totalDiff', { count: total }) }}
+          scroll={tableScroll(800)}
+          pagination={createStandardPagination({
+            pageSize: 50,
+            showTotal: total => t('diffPreview.totalDiff', { count: total }),
+          })}
+          locale={createTableLocale(t('common.noData'))}
           size="small"
           rowClassName={(record) => record.change_type === 'insert' ? 'ant-table-row-insert' : record.change_type === 'delete' ? 'ant-table-row-delete' : ''}
         />
@@ -240,7 +323,7 @@ export default function DiffPreview() {
                 type="primary"
                 icon={<CheckCircleOutlined />}
                 loading={writingBack}
-                disabled={!diffData || diffData.failed_rows > 0}
+                disabled={!diffData || diffData.failed_rows > 0 || actionableDiffCount === 0}
                 onClick={handleWriteback}
               >
                 {t('diffPreview.confirmWriteback')}

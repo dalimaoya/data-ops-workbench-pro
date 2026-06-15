@@ -48,7 +48,7 @@ export async function checkAIAvailable(): Promise<boolean> {
     if (!cfg.ai_enabled) {
       Modal.warning({
         title: 'AI 功能未启用',
-        content: '请先在系统设置 → AI 配置中启用 AI 功能。',
+        content: '请先在系统设置 → 规则配置中启用 AI 功能。',
       });
       return false;
     }

@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.database import get_db
-from app.models import TableConfig, DatasourceConfig, FieldConfig, UserAccount
-from app.utils.auth import get_current_user, require_role
+from app.models import FieldConfig, UserAccount
+from app.utils.auth import get_current_user
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
+from app.services.db_ops import qualified_table, quote_col
 
 router = APIRouter(prefix="/api/data-maintenance", tags=["data-mask"])
 
@@ -102,6 +104,10 @@ def get_mask_config(
     user: UserAccount = Depends(get_current_user),
 ):
     """Get masking config for a table (stored in field_config.remark JSON)."""
+    try:
+        get_table_config(db, table_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_id, FieldConfig.is_deleted == 0
     ).all()
@@ -127,10 +133,16 @@ def update_mask_config(
     table_id: int,
     body: MaskRuleUpdate,
     db: Session = Depends(get_db),
-    user: UserAccount = Depends(require_role("admin")),
+    user: UserAccount = Depends(get_current_user),
 ):
     """Update masking rules for fields in a table."""
+    try:
+        tc = get_table_config(db, table_id, user, action="edit")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     for rule in body.rules:
+        if rule.rule_type not in MASK_RULES:
+            raise HTTPException(400, f"不支持的脱敏规则类型：{rule.rule_type}")
         field = db.query(FieldConfig).filter(
             FieldConfig.table_config_id == table_id,
             FieldConfig.field_name == rule.field_name,
@@ -152,8 +164,11 @@ def update_mask_config(
         field.remark = json.dumps(meta, ensure_ascii=False)
     db.commit()
     log_operation(db, "数据脱敏", "更新脱敏规则", "success",
-                  target_id=table_id, message=f"更新了 {len(body.rules)} 个字段的脱敏规则",
-                  operator=user.username)
+                  target_id=table_id, target_name=tc.table_name,
+                  message=f"更新了 {len(body.rules)} 个字段的脱敏规则",
+                  operator=user.username,
+                  project_id=tc.project_id)
+    db.commit()
     return {"success": True}
 
 
@@ -164,9 +179,10 @@ def export_masked(
     user: UserAccount = Depends(get_current_user),
 ):
     """Export table data with masking rules applied."""
-    tc = db.query(TableConfig).filter(TableConfig.id == table_id, TableConfig.is_deleted == 0).first()
-    if not tc:
-        raise HTTPException(404, "表配置不存在")
+    try:
+        tc = get_table_config(db, table_id, user, action="export")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == tc.datasource_id, DatasourceConfig.is_deleted == 0).first()
     if not ds:
         raise HTTPException(404, "数据源不存在")
@@ -195,7 +211,9 @@ def export_masked(
     try:
         cur = conn.cursor()
         col_names = [f.field_name for f in fields]
-        sql = f"SELECT {','.join(col_names)} FROM {tc.table_name}"
+        col_sql = ", ".join(quote_col(ds.db_type, name) for name in col_names)
+        table_sql = qualified_table(ds.db_type, tc.table_name, tc.schema_name)
+        sql = f"SELECT {col_sql} FROM {table_sql}"
         cur.execute(sql)
         rows = cur.fetchall()
     finally:
@@ -226,7 +244,9 @@ def export_masked(
     log_operation(db, "数据脱敏", "脱敏导出", "success",
                   target_id=table_id, target_name=tc.table_name,
                   message=f"脱敏导出 {len(rows)} 行",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=tc.project_id)
+    db.commit()
 
     from urllib.parse import quote
     raw_name = f"{tc.table_alias or tc.table_name}_masked.xlsx"

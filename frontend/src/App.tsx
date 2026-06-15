@@ -5,6 +5,8 @@ import enUS from 'antd/locale/en_US';
 import { useTranslation } from 'react-i18next';
 import { themeConfig } from './styles/theme';
 import { useAuth } from './context/AuthContext';
+import { ProjectProvider } from './context/ProjectContext';
+import { DatasourceOnlineProvider } from './context/DatasourceOnlineContext';
 import MainLayout from './layouts/MainLayout';
 import Loading from './pages/Loading';
 import Login from './pages/Login';
@@ -17,12 +19,15 @@ import TableConfigCreate from './pages/table-config/TableConfigCreate';
 import TableConfigDetail from './pages/table-config/TableConfigDetail';
 import FieldConfigPage from './pages/table-config/FieldConfigPage';
 import MaintenanceList from './pages/data-maintenance/MaintenanceList';
+import FormFillPage from './pages/form-fill/FormFillPage';
 import DataBrowse from './pages/data-maintenance/DataBrowse';
 import ImportPage from './pages/data-maintenance/ImportPage';
 import DiffPreview from './pages/data-maintenance/DiffPreview';
+import DataScenePage from './pages/data-scene/DataScenePage';
 import LogCenter from './pages/log-center/LogCenter';
 import VersionRollback from './pages/version-rollback/VersionRollback';
 import UserManagement from './pages/user-management/UserManagement';
+import ProjectPermissionsPage from './pages/project-permissions/ProjectPermissionsPage';
 import ApprovalCenter from './pages/approval-center/ApprovalCenter';
 import About from './pages/About';
 import AIConfigPage from './pages/ai-config/AIConfigPage';
@@ -32,11 +37,7 @@ import HealthCheckPage from './pages/health-check/HealthCheckPage';
 import SmartImportPage from './pages/smart-import/SmartImportPage';
 import SchedulerPage from './pages/scheduler/SchedulerPage';
 import DbManagerPage from './pages/db-manager/DbManagerPage';
-import NotifyPushConfig from './pages/notify-push/NotifyPushConfig';
-import DataTrendPage from './pages/data-trend/DataTrendPage';
 import DataComparePage from './pages/data-compare/DataComparePage';
-import TemplateMarketPage from './pages/template-market/TemplateMarketPage';
-import WebhookConfigPage from './pages/webhook-config/WebhookConfigPage';
 import NotificationPushPage from './pages/notification-push/NotificationPushPage';
 import SqlConsolePage from './pages/sql-console/SqlConsolePage';
 import PluginCenterPage from './pages/plugin-center/PluginCenterPage';
@@ -79,7 +80,11 @@ function App() {
         <Route
           element={
             <RequireAuth>
-              <MainLayout />
+              <ProjectProvider>
+                <DatasourceOnlineProvider>
+                  <MainLayout />
+                </DatasourceOnlineProvider>
+              </ProjectProvider>
             </RequireAuth>
           }
         >
@@ -92,6 +97,8 @@ function App() {
           <Route path="/table-config/detail/:id" element={<RequireRole roles={['admin']}><TableConfigDetail /></RequireRole>} />
           <Route path="/table-config/fields/:id" element={<RequireRole roles={['admin']}><FieldConfigPage /></RequireRole>} />
           <Route path="/data-maintenance" element={<MaintenanceList />} />
+          <Route path="/form-fill" element={<RequireRole roles={['admin', 'operator']}><FormFillPage /></RequireRole>} />
+          <Route path="/data-scene" element={<RequireRole roles={['admin']}><DataScenePage /></RequireRole>} />
           <Route path="/db-maintenance" element={<RequireRole roles={['admin', 'operator']}><DatabaseMaintenance /></RequireRole>} />
           <Route path="/data-maintenance/browse/:id" element={<DataBrowse />} />
           <Route path="/data-maintenance/import/:id" element={<RequireRole roles={['admin', 'operator']}><ImportPage /></RequireRole>} />
@@ -99,18 +106,19 @@ function App() {
           <Route path="/smart-import" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-smart-import"><SmartImportPage /></PluginGuard></RequireRole>} />
           <Route path="/log-center" element={<LogCenter />} />
           <Route path="/version-rollback" element={<RequireRole roles={['admin']}><VersionRollback /></RequireRole>} />
-          <Route path="/approval-center" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-approval"><ApprovalCenter /></PluginGuard></RequireRole>} />
+          <Route path="/approval-center" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-approval"><ApprovalCenter /></PluginGuard></RequireRole>} />
           <Route path="/user-management" element={<RequireRole roles={['admin']}><UserManagement /></RequireRole>} />
-          <Route path="/ai-config" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-ai-assistant"><AIConfigPage /></PluginGuard></RequireRole>} />
+          <Route path="/project-permissions" element={<RequireRole roles={['admin']}><ProjectPermissionsPage /></RequireRole>} />
+          <Route path="/ai-config" element={<RequireRole roles={['admin']}><AIConfigPage /></RequireRole>} />
           <Route path="/health-check" element={<RequireRole roles={['admin']}><HealthCheckPage /></RequireRole>} />
           <Route path="/platform-backup" element={<RequireRole roles={['admin']}><PlatformBackup /></RequireRole>} />
           <Route path="/scheduler" element={<RequireRole roles={['admin']}><SchedulerPage /></RequireRole>} />
           <Route path="/db-manager" element={<RequireRole roles={['admin']}><DbManagerPage /></RequireRole>} />
-          <Route path="/notify-push-config" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-notify-push"><NotifyPushConfig /></PluginGuard></RequireRole>} />
-          <Route path="/data-trend" element={<PluginGuard pluginId="plugin-data-trend"><DataTrendPage /></PluginGuard>} />
-          <Route path="/data-compare" element={<PluginGuard pluginId="plugin-data-compare"><DataComparePage /></PluginGuard>} />
-          <Route path="/template-market" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-template-market"><TemplateMarketPage /></PluginGuard></RequireRole>} />
-          <Route path="/webhook-config" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-webhook"><WebhookConfigPage /></PluginGuard></RequireRole>} />
+          <Route path="/notify-push-config" element={<Navigate to="/notification-push" replace />} />
+          <Route path="/data-trend" element={<Navigate to="/" replace />} />
+          <Route path="/data-compare" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-data-compare"><DataComparePage /></PluginGuard></RequireRole>} />
+          <Route path="/template-market" element={<Navigate to="/" replace />} />
+          <Route path="/webhook-config" element={<Navigate to="/notification-push" replace />} />
           <Route path="/notification-push" element={<RequireRole roles={['admin']}><PluginGuard pluginId="plugin-notification-push"><NotificationPushPage /></PluginGuard></RequireRole>} />
           <Route path="/sql-console" element={<RequireRole roles={['admin']}><SqlConsolePage /></RequireRole>} />
           <Route path="/plugin-center" element={<RequireRole roles={['superadmin']}><PluginCenterPage /></RequireRole>} />

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import type { ReactNode } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  Table, Card, Input, Button, Space, message, Select, Row, Col, Descriptions, Tag, Modal, Radio, Checkbox, Alert,
+  Table, Card, Input, Button, Space, message, Select, Descriptions, Tag, Modal, Radio, Checkbox, Alert,
 } from 'antd';
 import {
   SearchOutlined, DownloadOutlined, UploadOutlined, ReloadOutlined, ArrowLeftOutlined,
@@ -18,6 +19,11 @@ import type { ColumnMeta, InlineChange } from '../../api/dataMaintenance';
 import { getTableConfig, checkStructure } from '../../api/tableConfig';
 import { useAuth } from '../../context/AuthContext';
 import { useTranslation } from 'react-i18next';
+import PageToolbar from '../../components/PageToolbar';
+import BatchActionBar from '../../components/BatchActionBar';
+import DangerConfirmContent from '../../components/DangerConfirmContent';
+import ExecutionResultContent from '../../components/ExecutionResultContent';
+import { createStandardPagination, createTableLocale, tableScroll } from '../../utils/tableUi';
 
 export default function DataBrowse() {
   const { id } = useParams<{ id: string }>();
@@ -39,6 +45,11 @@ export default function DataBrowse() {
   const [tableInfo, setTableInfo] = useState<Record<string, unknown>>({});
   const [allowDelete, setAllowDelete] = useState(false);
   const [allowInsert, setAllowInsert] = useState(false);
+  const [effectiveActions, setEffectiveActions] = useState<string[]>([]);
+  const hasTableAction = (action: string) => effectiveActions.includes(action);
+  const canEditTable = canOperate && hasTableAction('edit');
+  const canExportTable = canOperate && hasTableAction('export');
+  const canImportTable = canOperate && hasTableAction('import');
 
   // Row selection for delete
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
@@ -123,6 +134,7 @@ export default function DataBrowse() {
       setRows(res.data.rows);
       setTotal(res.data.total);
       setAllowDelete(!!res.data.allow_delete_rows);
+      setEffectiveActions(res.data.effective_actions || []);
       const pks = res.data.columns.filter(c => c.is_primary_key).map(c => c.field_name);
       setPkFieldNames(pks);
       const origMap: Record<string, Record<string, string | null>> = {};
@@ -280,10 +292,33 @@ export default function DataBrowse() {
     setSaving(true);
     try {
       const res = await inlineUpdate(tableConfigId, changes);
-      if (res.data.status === 'success') {
-        message.success(t('dataBrowse.saveSuccess', { updated: res.data.updated, changes: res.data.change_count }));
+      const result = res.data;
+      if (result.status === 'success') {
+        openWritebackResult({
+          title: t('dataBrowse.saveSuccess', { updated: result.updated, changes: result.change_count }),
+          status: 'success',
+          resultMessage: `在线编辑已写回真实表 ${tableDisplayName}`,
+          writebackBatchNo: result.writeback_batch_no,
+          items: [
+            { label: '更新行数', value: `${result.updated} 行` },
+            { label: '变更字段数', value: `${result.change_count} 项` },
+            { label: '备份版本', value: result.backup_version_no },
+            { label: '备份表', value: result.backup_table },
+          ],
+        });
       } else {
-        message.warning(t('dataBrowse.savePartial', { success: res.data.success, failed: res.data.failed }));
+        openWritebackResult({
+          title: t('dataBrowse.savePartial', { success: result.success, failed: result.failed }),
+          status: 'warning',
+          resultMessage: `在线编辑部分写回：成功 ${result.success} 行，失败 ${result.failed} 行`,
+          description: result.failed_details?.[0]?.error,
+          writebackBatchNo: result.writeback_batch_no,
+          items: [
+            { label: '成功行数', value: `${result.success} 行` },
+            { label: '失败行数', value: `${result.failed} 行` },
+            { label: '备份版本', value: result.backup_version_no },
+          ],
+        });
       }
       setDiffModalOpen(false);
       setEditMode(false);
@@ -300,15 +335,23 @@ export default function DataBrowse() {
   // v2.1.2: Batch insert modal
   const handleAddRow = async () => {
     const pkCol = columns.find(c => c.is_primary_key);
+    const isIntPk = pkCol && /int|bigint|smallint|serial/i.test(pkCol.db_data_type);
+    let maxPk = 0;
     if (pkCol && /int|bigint|smallint|serial/i.test(pkCol.db_data_type)) {
       try {
         const res = await getMaxPk(tableConfigId);
-        setDbMaxPk(res.data.max_value ?? 0);
+        maxPk = res.data.max_value ?? 0;
       } catch {
-        setDbMaxPk(Math.max(0, ...rows.map(r => parseInt(r[pkCol.field_name] || '0', 10)).filter(n => !isNaN(n))));
+        maxPk = Math.max(0, ...rows.map(r => parseInt(r[pkCol.field_name] || '0', 10)).filter(n => !isNaN(n)));
       }
     }
-    setBatchRows([]);
+    setDbMaxPk(maxPk);
+    const firstRow: Record<string, string | null> = {};
+    columns.forEach(c => { firstRow[c.field_name] = null; });
+    if (isIntPk && pkCol) {
+      firstRow[pkCol.field_name] = String(maxPk + 1);
+    }
+    setBatchRows([firstRow]);
     setBatchInsertOpen(true);
   };
 
@@ -475,10 +518,32 @@ export default function DataBrowse() {
     setInsertSaving(true);
     try {
       const res = await batchInsert(tableConfigId, validRows);
-      if (res.data.status === 'success') {
-        message.success(t('dataBrowse.batchInsertSuccess', { count: res.data.success }));
+      const result = res.data;
+      if (result.status === 'success') {
+        openWritebackResult({
+          title: t('dataBrowse.batchInsertSuccess', { count: result.success }),
+          status: 'success',
+          resultMessage: `批量新增已写入真实表 ${tableDisplayName}`,
+          writebackBatchNo: result.writeback_batch_no,
+          items: [
+            { label: '新增行数', value: `${result.success} 行` },
+            { label: '备份版本', value: result.backup_version_no },
+            { label: '备份表', value: result.backup_table },
+          ],
+        });
       } else {
-        message.warning(t('dataBrowse.batchInsertPartial', { success: res.data.success, failed: res.data.failed }));
+        openWritebackResult({
+          title: t('dataBrowse.batchInsertPartial', { success: result.success, failed: result.failed }),
+          status: 'warning',
+          resultMessage: `批量新增部分完成：成功 ${result.success} 行，失败 ${result.failed} 行`,
+          description: result.failed_details?.[0]?.error,
+          writebackBatchNo: result.writeback_batch_no,
+          items: [
+            { label: '成功行数', value: `${result.success} 行` },
+            { label: '失败行数', value: `${result.failed} 行` },
+            { label: '备份版本', value: result.backup_version_no },
+          ],
+        });
       }
       setBatchInsertOpen(false);
       setBatchRows([]);
@@ -571,14 +636,19 @@ export default function DataBrowse() {
       if (filterField && filterValue) fieldFilters[filterField] = filterValue;
 
       if (estimatedRows > 5000) {
-        await asyncExport(tableConfigId, {
+        const res = await asyncExport(tableConfigId, {
           export_type: exportType,
           keyword: exportType === 'current' ? keyword || undefined : undefined,
           field_filters: exportType === 'current' && Object.keys(fieldFilters).length ? JSON.stringify(fieldFilters) : undefined,
           unlocked: exportLocked ? undefined : '1',
         });
-        message.success(t('dataBrowse.asyncExportCreated'));
         setExportModalOpen(false);
+        Modal.success({
+          title: t('dataBrowse.asyncExportCreatedTitle'),
+          content: t('dataBrowse.asyncExportCreated', { taskId: res.data.task_id }),
+          okText: t('dataBrowse.viewExportTasks'),
+          onOk: () => navigate('/log-center?tab=export-tasks'),
+        });
       } else {
         const res = await exportTemplate(tableConfigId, {
           export_type: exportType,
@@ -617,7 +687,20 @@ export default function DataBrowse() {
     Modal.confirm({
       title: t('dataBrowse.confirmDelete'),
       icon: <ExclamationCircleOutlined />,
-      content: t('dataBrowse.confirmDeleteContent', { count: selectedRowKeys.length }),
+      content: (
+        <DangerConfirmContent
+          message={t('dataBrowse.confirmDeleteContent', { count: selectedRowKeys.length })}
+          items={[
+            { label: t('common.datasource'), value: datasourceName },
+            { label: t('common.tableName'), value: tableDisplayName },
+            { label: '影响范围', value: `${selectedRowKeys.length} 行真实数据` },
+          ]}
+          warnings={[
+            '删除后会直接影响真实业务表，请确认当前筛选和选中行无误。',
+            '操作会写入日志审计，必要时请先确认已有可用备份。',
+          ]}
+        />
+      ),
       okText: t('dataBrowse.confirmDeleteOk'),
       okType: 'danger',
       cancelText: t('common.cancel'),
@@ -625,10 +708,32 @@ export default function DataBrowse() {
         setDeleting(true);
         try {
           const res = await deleteRows(tableConfigId, selectedRowKeys);
-          if (res.data.status === 'success') {
-            message.success(t('dataBrowse.deleteSuccess', { count: res.data.deleted }));
+          const result = res.data;
+          if (result.status === 'success') {
+            openWritebackResult({
+              title: t('dataBrowse.deleteSuccess', { count: result.deleted }),
+              status: 'success',
+              resultMessage: `已删除 ${result.deleted} 行真实数据`,
+              writebackBatchNo: result.writeback_batch_no,
+              items: [
+                { label: '删除行数', value: `${result.deleted} 行` },
+                { label: '备份版本', value: result.backup_version_no },
+                { label: '备份表', value: result.backup_table },
+              ],
+            });
           } else {
-            message.warning(t('dataBrowse.deletePartial', { deleted: res.data.deleted, failed: res.data.failed }));
+            openWritebackResult({
+              title: t('dataBrowse.deletePartial', { deleted: result.deleted, failed: result.failed }),
+              status: 'warning',
+              resultMessage: `删除部分完成：成功 ${result.deleted} 行，失败 ${result.failed} 行`,
+              description: result.failed_details?.[0]?.error,
+              writebackBatchNo: result.writeback_batch_no,
+              items: [
+                { label: '成功行数', value: `${result.deleted} 行` },
+                { label: '失败行数', value: `${result.failed} 行` },
+                { label: '备份版本', value: result.backup_version_no },
+              ],
+            });
           }
           setSelectedRowKeys([]);
           fetchData();
@@ -646,7 +751,18 @@ export default function DataBrowse() {
     setClearing(true);
     try {
       const res = await clearTable(tableConfigId);
-      message.success(t('dataBrowse.clearTableSuccess', { count: res.data.deleted_count }));
+      openWritebackResult({
+        title: t('dataBrowse.clearTableSuccess', { count: res.data.deleted_count }),
+        status: 'success',
+        resultMessage: `已清空真实表 ${tableDisplayName}`,
+        writebackBatchNo: res.data.writeback_batch_no,
+        items: [
+          { label: '删除行数', value: `${res.data.deleted_count} 行` },
+          { label: '备份版本', value: res.data.backup_version_no },
+          { label: '备份表', value: res.data.backup_table },
+          { label: '备份行数', value: `${res.data.backup_record_count} 行` },
+        ],
+      });
       setClearModalOpen(false);
       setClearConfirmInput('');
       fetchData();
@@ -658,10 +774,59 @@ export default function DataBrowse() {
     }
   };
 
-  const rowSelection = (canOperate && allowDelete) ? {
+  const rowSelection = (canEditTable && allowDelete) ? {
     selectedRowKeys,
     onChange: (keys: React.Key[]) => setSelectedRowKeys(keys as string[]),
   } : undefined;
+  const batchInsertDataCount = batchRows.filter(r =>
+    Object.values(r).some(v => v !== null && String(v).trim() !== '')
+  ).length;
+  const tableName = (tableInfo as { table_name?: string }).table_name || '';
+  const tableDisplayName = (tableInfo as { table_alias?: string; table_name?: string }).table_alias || tableName || '-';
+  const datasourceName = (tableInfo as { datasource_name?: string }).datasource_name || '-';
+  const openWritebackResult = ({
+    title,
+    status,
+    resultMessage,
+    description,
+    writebackBatchNo,
+    items,
+  }: {
+    title: string;
+    status: 'success' | 'warning' | 'error';
+    resultMessage: string;
+    description?: string;
+    writebackBatchNo?: string;
+    items: Array<{ label: string; value: ReactNode }>;
+  }) => {
+    const openModal = status === 'warning' ? Modal.warning : status === 'error' ? Modal.error : Modal.success;
+    const logUrl = writebackBatchNo
+      ? `/log-center?tab=writeback&writeback_batch_no=${encodeURIComponent(writebackBatchNo)}`
+      : '/log-center?tab=writeback';
+
+    openModal({
+      title,
+      width: 560,
+      okText: t('common.close'),
+      content: (
+        <ExecutionResultContent
+          status={status}
+          message={resultMessage}
+          description={description}
+          items={[
+            { label: t('common.datasource'), value: datasourceName },
+            { label: t('common.tableName'), value: tableDisplayName },
+            ...(writebackBatchNo ? [{ label: '回写批次', value: writebackBatchNo }] : []),
+            ...items,
+          ]}
+          onViewLog={() => {
+            Modal.destroyAll();
+            navigate(logUrl);
+          }}
+        />
+      ),
+    });
+  };
 
   return (
     <div>
@@ -710,8 +875,8 @@ export default function DataBrowse() {
       </Card>
 
       <Card>
-        <Row gutter={12} style={{ marginBottom: 16 }}>
-          <Col flex="auto">
+        <PageToolbar>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: '1 1 420px' }}>
             {!editMode ? (
               <Space wrap>
                 <Input
@@ -764,9 +929,9 @@ export default function DataBrowse() {
                 )}
               </Space>
             )}
-          </Col>
-          <Col>
-            <Space>
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Space wrap>
               {editMode ? (
                 <>
                   <Button
@@ -782,23 +947,13 @@ export default function DataBrowse() {
                 </>
               ) : (
                 <>
-                  {canOperate && (
+                  {canEditTable && (
                     <Button icon={<EditOutlined />} onClick={handleEnterEditMode}>{t('dataBrowse.enterEditMode')}</Button>
                   )}
-                  {canOperate && allowInsert && !editMode && (
+                  {canEditTable && allowInsert && !editMode && (
                     <Button icon={<PlusOutlined />} onClick={handleAddRow}>{t('dataBrowse.addRow')}</Button>
                   )}
-                  {canOperate && allowDelete && selectedRowKeys.length > 0 && (
-                    <Button
-                      icon={<DeleteOutlined />}
-                      danger
-                      loading={deleting}
-                      onClick={handleDeleteRows}
-                    >
-                      {t('dataBrowse.deleteSelectedRows', { count: selectedRowKeys.length })}
-                    </Button>
-                  )}
-                  {canOperate && allowDelete && !editMode && (
+                  {canEditTable && allowDelete && !editMode && (
                     <Button
                       icon={<DeleteOutlined />}
                       danger
@@ -808,9 +963,9 @@ export default function DataBrowse() {
                       {t('dataBrowse.clearTable')}
                     </Button>
                   )}
-                  {canOperate && <Button icon={<DownloadOutlined />} onClick={handleExportClick}>{t('dataBrowse.exportTemplate')}</Button>}
-                  {canOperate && <Button icon={<UploadOutlined />} onClick={() => navigate(`/data-maintenance/import/${tableConfigId}`)}>{t('dataBrowse.uploadTemplate')}</Button>}
-                  {canOperate && aiEnabled && (
+                  {canExportTable && <Button icon={<DownloadOutlined />} onClick={handleExportClick}>{t('dataBrowse.exportTemplate')}</Button>}
+                  {canImportTable && <Button icon={<UploadOutlined />} onClick={() => navigate(`/data-maintenance/import/${tableConfigId}`)}>{t('dataBrowse.uploadTemplate')}</Button>}
+                  {canEditTable && aiEnabled && (
                     <Button
                       icon={<RobotOutlined />}
                       onClick={() => setBatchFillOpen(true)}
@@ -819,7 +974,7 @@ export default function DataBrowse() {
                       🤖 AI 批量修改
                     </Button>
                   )}
-                  {canOperate && aiEnabled && (
+                  {canEditTable && aiEnabled && (
                     <Button
                       icon={<BulbOutlined />}
                       onClick={() => setSmartFillOpen(true)}
@@ -831,8 +986,27 @@ export default function DataBrowse() {
                 </>
               )}
             </Space>
-          </Col>
-        </Row>
+          </div>
+        </PageToolbar>
+        {canEditTable && allowDelete && !editMode && (
+          <BatchActionBar
+            selectedCount={selectedRowKeys.length}
+            label={t('common.selectedCount', { count: selectedRowKeys.length })}
+            clearText={t('common.clearSelection')}
+            onClear={() => setSelectedRowKeys([])}
+            actions={(
+              <Button
+                size="small"
+                icon={<DeleteOutlined />}
+                danger
+                loading={deleting}
+                onClick={handleDeleteRows}
+              >
+                {t('dataBrowse.deleteSelectedRows', { count: selectedRowKeys.length })}
+              </Button>
+            )}
+          />
+        )}
 
         {/* v3.0: AI Query Panel */}
         {aiQueryOpen && (
@@ -846,16 +1020,13 @@ export default function DataBrowse() {
 
         {/* v3.0: Active AI filters indicator */}
         {aiFilters.length > 0 && !aiQueryOpen && (
-          <div style={{
+          <PageToolbar style={{
             background: '#f0f7ff',
             border: '1px solid #91caff',
             borderRadius: 6,
             padding: '6px 12px',
             marginBottom: 12,
-            display: 'flex',
-            alignItems: 'center',
             gap: 8,
-            flexWrap: 'wrap',
           }}>
             <RobotOutlined style={{ color: '#1677ff' }} />
             <span style={{ fontSize: 13, color: '#333' }}>{t('dataBrowse.aiFilterActive')}</span>
@@ -863,7 +1034,7 @@ export default function DataBrowse() {
               <Tag key={i} color="blue" style={{ fontSize: 12 }}>{f.display}</Tag>
             ))}
             <Button type="link" size="small" onClick={handleClearAIFilters} danger>{t('dataBrowse.clearAIFilter')}</Button>
-          </div>
+          </PageToolbar>
         )}
 
         <Table
@@ -873,16 +1044,15 @@ export default function DataBrowse() {
           loading={loading}
           size="small"
           rowSelection={rowSelection}
-          scroll={{ x: Math.max(columns.reduce((sum, c) => sum + getColWidth(c), 0), 800) }}
-          pagination={{
+          scroll={tableScroll(Math.max(columns.reduce((sum, c) => sum + getColWidth(c), 0), 800))}
+          pagination={createStandardPagination({
             current: page,
             pageSize,
             total,
-            showSizeChanger: true,
-            pageSizeOptions: ['20', '50', '100'],
             onChange: (p, ps) => { setPage(p); setPageSize(ps); },
             showTotal: (total) => t('common.total', { count: total }),
-          }}
+          })}
+          locale={createTableLocale(t('common.noData'))}
         />
       </Card>
 
@@ -933,8 +1103,21 @@ export default function DataBrowse() {
         okType="danger"
         okButtonProps={{ disabled: clearConfirmInput !== ((tableInfo as { table_name?: string }).table_name || '') }}
       >
-        <p style={{ marginBottom: 12 }}>{t('dataBrowse.clearTableConfirm')}</p>
+        <DangerConfirmContent
+          message={t('dataBrowse.clearTableConfirm')}
+          items={[
+            { label: t('common.datasource'), value: datasourceName },
+            { label: t('common.tableName'), value: tableDisplayName },
+            { label: '当前总行数', value: `${total} 行` },
+          ]}
+          warnings={[
+            '清空表会删除当前真实表全部数据，影响范围大于当前分页。',
+            '操作会写入日志审计，执行前请确认备份和回退路径可用。',
+          ]}
+          confirmText={`请输入真实表名 ${tableName || '-'} 后再确认。`}
+        />
         <Input
+          style={{ marginTop: 12 }}
           placeholder={t('dataBrowse.clearTableInputPlaceholder')}
           value={clearConfirmInput}
           onChange={e => setClearConfirmInput(e.target.value)}
@@ -947,7 +1130,7 @@ export default function DataBrowse() {
           <Space>
             <PlusOutlined />
             <span>{t('dataBrowse.batchInsertTitle')}</span>
-            <Tag color="green">{t('dataBrowse.batchInsertDataCount', { count: batchRows.filter(r => Object.values(r).some(v => v !== null && String(v).trim() !== '')).length })}</Tag>
+            <Tag color="green">{t('dataBrowse.batchInsertDataCount', { count: batchInsertDataCount })}</Tag>
           </Space>
         }
         open={batchInsertOpen}
@@ -962,6 +1145,21 @@ export default function DataBrowse() {
         <div style={{ marginBottom: 12, color: '#666', fontSize: 13 }}>
           {t('dataBrowse.batchInsertHintSimple')}
         </div>
+        <BatchActionBar
+          visible={batchRows.length > 0}
+          selectedCount={batchInsertDataCount}
+          label={t('dataBrowse.batchInsertDataCount', { count: batchInsertDataCount })}
+          actions={(
+            <>
+              <Button size="small" type="dashed" onClick={() => handleAddMoreRows(1)} icon={<PlusOutlined />}>
+                {t('dataBrowse.addOneRow')}
+              </Button>
+              <Button size="small" type="dashed" onClick={() => handleAddMoreRows(5)} icon={<PlusOutlined />}>
+                {t('dataBrowse.addMoreRows')}
+              </Button>
+            </>
+          )}
+        />
         <div
           onPaste={handleBatchPaste}
           style={{ maxHeight: 480, overflow: 'auto', border: '1px solid #f0f0f0', borderRadius: 4 }}
@@ -972,7 +1170,8 @@ export default function DataBrowse() {
             pagination={false}
             dataSource={batchRows.map((r, i) => ({ ...r, __idx: i }))}
             rowKey="__idx"
-            scroll={{ x: Math.max(columns.filter(c => !c.is_system_field || c.is_primary_key).length * 150, 600) }}
+            scroll={tableScroll(Math.max(columns.filter(c => !c.is_system_field || c.is_primary_key).length * 150, 600))}
+            locale={createTableLocale(t('common.noData'))}
             columns={[
               {
                 title: '#',
@@ -1006,14 +1205,6 @@ export default function DataBrowse() {
             ]}
           />
         </div>
-        <div style={{ marginTop: 12, textAlign: 'center' }}>
-          <Button type="dashed" onClick={() => handleAddMoreRows(1)} icon={<PlusOutlined />} style={{ marginRight: 8 }}>
-            {t('dataBrowse.addOneRow')}
-          </Button>
-          <Button type="dashed" onClick={() => handleAddMoreRows(5)} icon={<PlusOutlined />}>
-            {t('dataBrowse.addMoreRows')}
-          </Button>
-        </div>
       </Modal>
 
       {/* Diff Preview Modal (v2.1) */}
@@ -1025,17 +1216,30 @@ export default function DataBrowse() {
         confirmLoading={saving}
         okText={t('dataBrowse.confirmSave')}
         cancelText={t('common.cancel')}
+        okButtonProps={{ danger: true }}
         width={700}
       >
-        <p style={{ marginBottom: 12 }}>
-          {t('dataBrowse.diffSummary', { count: diffData.length })}
-        </p>
+        <DangerConfirmContent
+          message={t('dataBrowse.diffSummary', { count: diffData.length })}
+          description="确认后会把当前编辑差异写回真实业务表。"
+          items={[
+            { label: t('common.datasource'), value: datasourceName },
+            { label: t('common.tableName'), value: tableDisplayName },
+            { label: '变更字段数', value: `${diffData.length} 项` },
+          ]}
+          warnings={[
+            '请重点核对主键、时间字段和系统字段相关变更。',
+            '写回结果会写入日志审计，失败或部分成功需要按审计记录追踪。',
+          ]}
+        />
         <Table
           size="small"
+          style={{ marginTop: 12 }}
           dataSource={diffData}
           rowKey={(r, i) => `${r.pk_key}_${r.field_name}_${i}`}
           pagination={false}
-          scroll={{ y: 400 }}
+          scroll={tableScroll('max-content', 400)}
+          locale={createTableLocale(t('common.noData'))}
           columns={[
             { title: t('dataBrowse.diffPkKey'), dataIndex: 'pk_key', width: 120, ellipsis: true },
             { title: t('dataBrowse.diffField'), dataIndex: 'field_alias', width: 120 },

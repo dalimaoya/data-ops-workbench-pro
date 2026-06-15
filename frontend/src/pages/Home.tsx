@@ -22,6 +22,7 @@ import type {
 } from '../api/dashboard';
 import { useTranslation } from 'react-i18next';
 import { useDatasourceOnline } from '../context/DatasourceOnlineContext';
+import { renderTableTime } from '../utils/tableUi';
 
 const { Text } = Typography;
 
@@ -277,7 +278,7 @@ export default function Home() {
                   <Text strong style={{ flexShrink: 0 }}>{item.operation_type}</Text>
                   <Text style={{ flex: 1 }}>{item.readable_desc || item.operation_message || item.target_name || '-'}</Text>
                   <Text type="secondary" style={{ flexShrink: 0, fontSize: 12 }}>{item.operator_user}</Text>
-                  <Text type="secondary" style={{ flexShrink: 0, fontSize: 12 }}>{item.created_at?.replace('T', ' ').slice(0, 19)}</Text>
+                  <Text type="secondary" style={{ flexShrink: 0, fontSize: 12 }}>{renderTableTime(item.created_at)}</Text>
                 </div>
               </List.Item>
             )}

@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { api } from '../api/request';
+import { useProjectContext } from './ProjectContext';
 
 interface DatasourceOnlineContextType {
   /** Map of datasource ID → online status */
@@ -19,24 +20,31 @@ const DatasourceOnlineContext = createContext<DatasourceOnlineContextType>({
 });
 
 export function DatasourceOnlineProvider({ children }: { children: ReactNode }) {
+  const { projectId } = useProjectContext();
   const [onlineStatus, setOnlineStatus] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(false);
 
   const fetchStatus = useCallback(async () => {
     const token = localStorage.getItem('token') || localStorage.getItem('access_token');
-    if (!token) return;
+    if (!token || !projectId) {
+      setOnlineStatus({});
+      return;
+    }
     setLoading(true);
     try {
-      const res = await api.get<{ status: Record<string, boolean> }>('/datasource/online-status');
+      const res = await api.get<{ status: Record<string, boolean> }>('/datasource/online-status', {
+        params: { project_id: projectId },
+      });
       setOnlineStatus(res.data.status || {});
     } catch {
       // ignore - keep existing status
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
+    setOnlineStatus({});
     fetchStatus();
     // Refresh every 60s
     const timer = setInterval(fetchStatus, 60000);

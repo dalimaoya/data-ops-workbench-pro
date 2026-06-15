@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class DatasourceCreate(BaseModel):
+    project_id: Optional[int] = None
     datasource_name: str = Field(..., max_length=128)
     db_type: str = Field(..., pattern=r"^(mysql|postgresql|sqlserver|oracle|dm|kingbase|sqlite)$")
     host: str = Field("", max_length=255)
@@ -22,6 +23,7 @@ class DatasourceCreate(BaseModel):
 
 
 class DatasourceUpdate(BaseModel):
+    project_id: Optional[int] = None
     datasource_name: Optional[str] = None
     db_type: Optional[str] = None
     host: Optional[str] = None
@@ -38,6 +40,7 @@ class DatasourceUpdate(BaseModel):
 
 class DatasourceOut(BaseModel):
     id: int
+    project_id: Optional[int] = None
     datasource_code: str
     datasource_name: str
     db_type: str

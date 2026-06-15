@@ -19,6 +19,7 @@ from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
+from app.services.project_context import infer_project_id_from_datasource
 
 logger = logging.getLogger("sql-console")
 _BJT = timezone(timedelta(hours=8))
@@ -52,6 +53,15 @@ def _validate_sql(sql: str):
     return cleaned
 
 
+def _get_datasource_or_404(db: Session, datasource_id: int) -> DatasourceConfig:
+    ds = db.query(DatasourceConfig).filter(
+        DatasourceConfig.id == datasource_id, DatasourceConfig.is_deleted == 0
+    ).first()
+    if not ds:
+        raise HTTPException(404, "数据源不存在")
+    return ds
+
+
 class ExecuteRequest(BaseModel):
     datasource_id: int
     sql: str
@@ -68,11 +78,7 @@ def execute_sql(
     """Execute a SELECT query on the specified datasource."""
     sql = _validate_sql(body.sql)
 
-    ds = db.query(DatasourceConfig).filter(
-        DatasourceConfig.id == body.datasource_id, DatasourceConfig.is_deleted == 0
-    ).first()
-    if not ds:
-        raise HTTPException(404, "数据源不存在")
+    ds = _get_datasource_or_404(db, body.datasource_id)
 
     pwd = decrypt_password(ds.password_encrypted)
     conn = _connect(ds.db_type, ds.host, ds.port, ds.username, pwd,
@@ -108,8 +114,11 @@ def execute_sql(
         conn.close()
 
     log_operation(db, "SQL控制台", "执行查询", "success",
+                  target_id=ds.id, target_name=ds.datasource_name,
                   message=f"查询返回 {len(data)} 行, SQL: {sql[:100]}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=infer_project_id_from_datasource(db, ds.id))
+    db.commit()
 
     return {
         "columns": columns,
@@ -135,11 +144,7 @@ def export_query_result(
     """Export query result as Excel."""
     sql = _validate_sql(body.sql)
 
-    ds = db.query(DatasourceConfig).filter(
-        DatasourceConfig.id == body.datasource_id, DatasourceConfig.is_deleted == 0
-    ).first()
-    if not ds:
-        raise HTTPException(404, "数据源不存在")
+    ds = _get_datasource_or_404(db, body.datasource_id)
 
     pwd = decrypt_password(ds.password_encrypted)
     conn = _connect(ds.db_type, ds.host, ds.port, ds.username, pwd,
@@ -171,8 +176,11 @@ def export_query_result(
     buf.seek(0)
 
     log_operation(db, "SQL控制台", "导出查询结果", "success",
+                  target_id=ds.id, target_name=ds.datasource_name,
                   message=f"导出 {len(rows)} 行",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=infer_project_id_from_datasource(db, ds.id))
+    db.commit()
 
     return StreamingResponse(
         buf,
@@ -211,11 +219,7 @@ def export_csv(
     """Export query result as CSV (UTF-8 with BOM)."""
     sql = _validate_sql(body.sql)
 
-    ds = db.query(DatasourceConfig).filter(
-        DatasourceConfig.id == body.datasource_id, DatasourceConfig.is_deleted == 0
-    ).first()
-    if not ds:
-        raise HTTPException(404, "数据源不存在")
+    ds = _get_datasource_or_404(db, body.datasource_id)
 
     pwd = decrypt_password(ds.password_encrypted)
     conn = _connect(ds.db_type, ds.host, ds.port, ds.username, pwd,
@@ -238,8 +242,11 @@ def export_csv(
         writer.writerow([str(v) if v is not None else "" for v in row])
 
     log_operation(db, "SQL控制台", "导出CSV", "success",
+                  target_id=ds.id, target_name=ds.datasource_name,
                   message=f"导出 {len(rows)} 行",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=infer_project_id_from_datasource(db, ds.id))
+    db.commit()
 
     content = buf.getvalue().encode("utf-8")
     return StreamingResponse(
@@ -275,11 +282,7 @@ async def ai_generate_sql(
     if not client:
         raise HTTPException(400, "LLM 客户端不可用，请检查 AI 配置")
 
-    ds = db.query(DatasourceConfig).filter(
-        DatasourceConfig.id == body.datasource_id, DatasourceConfig.is_deleted == 0
-    ).first()
-    if not ds:
-        raise HTTPException(404, "数据源不存在")
+    ds = _get_datasource_or_404(db, body.datasource_id)
 
     # Get table structure for context
     pwd = decrypt_password(ds.password_encrypted)
@@ -370,8 +373,11 @@ async def ai_generate_sql(
             raise HTTPException(400, f"AI 生成的 SQL 不安全，已被拦截: {generated_sql[:200]}")
 
         log_operation(db, "SQL控制台", "AI生成SQL", "success",
+                      target_id=ds.id, target_name=ds.datasource_name,
                       message=f"查询: {body.query_text[:100]}, SQL: {generated_sql[:100]}",
-                      operator=user.username)
+                      operator=user.username,
+                      project_id=infer_project_id_from_datasource(db, ds.id))
+        db.commit()
 
         return {
             "sql": generated_sql,

@@ -15,6 +15,7 @@ from app.utils.sql_security import check_sql_injection
 from app.ai.ai_engine import AIEngine
 from app.ai.nl_query_engine import parse_nl_query_rules, parse_nl_query_llm
 from app.i18n import t
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 
 router = APIRouter(prefix="/api/ai", tags=["AI NL Query"])
 
@@ -143,13 +144,15 @@ def _build_sql_preview(table_name: str, filters: list[dict]) -> str:
     return f"SELECT * FROM {table_name} WHERE {where_str}"
 
 
-def _get_table_and_ds(db: Session, table_id: int):
+def _get_table_and_ds(db: Session, table_id: int, user):
     """Get table config and datasource, raise 404 if missing."""
-    tc = db.query(TableConfig).filter(
-        TableConfig.id == table_id,
-        TableConfig.is_deleted == 0,
-        TableConfig.status == "enabled",
-    ).first()
+    try:
+        tc = get_table_config(db, table_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, t("ai_nl_query.table_not_found")) from exc
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
     if not tc:
         raise HTTPException(404, t("ai_nl_query.table_not_found"))
     ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == tc.datasource_id).first()
@@ -167,7 +170,7 @@ async def nl_query(
     user=Depends(get_current_user),
 ):
     """Parse natural language query into structured filter conditions + SQL preview."""
-    tc, ds = _get_table_and_ds(db, body.table_id)
+    tc, ds = _get_table_and_ds(db, body.table_id, user)
 
     query_text = (body.query_text or "").strip()
     if not query_text:
@@ -214,7 +217,7 @@ async def nl_query_execute(
     user=Depends(get_current_user),
 ):
     """Execute a confirmed NL query — read-only SELECT with structured filters."""
-    tc, ds = _get_table_and_ds(db, body.table_id)
+    tc, ds = _get_table_and_ds(db, body.table_id, user)
     pwd = decrypt_password(ds.password_encrypted)
 
     # Get displayed fields

@@ -15,6 +15,7 @@ import { batchFillMultiPreview, multiConfirm } from '../../api/aiBatchFillMulti'
 import type { MultiPreviewData, MultiConfirmResultItem } from '../../api/aiBatchFillMulti';
 import MultiTableDiffNavigator from '../../components/MultiTableDiffNavigator';
 import type { TableDiffData } from '../../components/MultiTableDiffNavigator';
+import BatchActionBar from '../../components/BatchActionBar';
 import { api } from '../../api/request';
 
 const { TextArea } = Input;
@@ -289,26 +290,34 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                   <Spin size="small" />
                 ) : (
                   <>
-                    <Space style={{ marginBottom: 8 }}>
-                      <Button
-                        size="small"
-                        onClick={() => setSelectedTableIds(managedTables.map(t => t.id))}
-                      >
-                        全选
-                      </Button>
-                      <Button
-                        size="small"
-                        onClick={() => {
-                            const inverted = managedTables
-                            .filter(t => !selectedTableIds.includes(t.id))
-                            .map(t => t.id);
-                          setSelectedTableIds(inverted);
-                        }}
-                      >
-                        反选
-                      </Button>
-                      <Text type="secondary">已选 {selectedTableIds.length} 张表</Text>
-                    </Space>
+                    <BatchActionBar
+                      visible={managedTables.length > 0}
+                      selectedCount={selectedTableIds.length}
+                      label={`已选 ${selectedTableIds.length} 张表`}
+                      clearText="取消选择"
+                      onClear={() => setSelectedTableIds([])}
+                      actions={(
+                        <>
+                          <Button
+                            size="small"
+                            onClick={() => setSelectedTableIds(managedTables.map(t => t.id))}
+                          >
+                            全选
+                          </Button>
+                          <Button
+                            size="small"
+                            onClick={() => {
+                                const inverted = managedTables
+                                .filter(t => !selectedTableIds.includes(t.id))
+                                .map(t => t.id);
+                              setSelectedTableIds(inverted);
+                            }}
+                          >
+                            反选
+                          </Button>
+                        </>
+                      )}
+                    />
                     <Checkbox.Group
                       value={selectedTableIds}
                       onChange={(vals) => setSelectedTableIds(vals as number[])}

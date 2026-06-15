@@ -12,8 +12,48 @@ from app.models import FieldConfig, TableConfig, UserAccount, _now_bjt
 from app.schemas.table_config import FieldConfigOut, FieldConfigUpdate, FieldConfigBatchUpdate
 from app.utils.auth import get_current_user, require_role
 from app.i18n import t
+from app.services.maintenance_lookup import (
+    MaintenanceLookupError,
+    ensure_table_config_permission,
+    get_table_config,
+)
 
 router = APIRouter(prefix="/api/field-config", tags=["字段配置"])
+
+
+def _ensure_field_table_permission(
+    db: Session,
+    *,
+    field: FieldConfig,
+    user: UserAccount,
+    action: str,
+) -> None:
+    table_config = db.query(TableConfig).filter(
+        TableConfig.id == field.table_config_id,
+        TableConfig.is_deleted == 0,
+    ).first()
+    if not table_config:
+        raise HTTPException(404, t("field_config.table_not_found"))
+    try:
+        ensure_table_config_permission(db, table_config, user, action=action)
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+def _get_field_with_table_permission(
+    db: Session,
+    *,
+    field_id: int,
+    user: UserAccount,
+    action: str,
+) -> FieldConfig:
+    row = db.query(FieldConfig).filter(
+        FieldConfig.id == field_id, FieldConfig.is_deleted == 0
+    ).first()
+    if not row:
+        raise HTTPException(404, t("field_config.not_found"))
+    _ensure_field_table_permission(db, field=row, user=user, action=action)
+    return row
 
 
 # ── List fields for a table config ──
@@ -23,11 +63,12 @@ def list_fields(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(get_current_user),
 ):
-    tc = db.query(TableConfig).filter(
-        TableConfig.id == table_config_id, TableConfig.is_deleted == 0
-    ).first()
-    if not tc:
-        raise HTTPException(404, t("field_config.table_not_found"))
+    try:
+        get_table_config(db, table_config_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, t("field_config.table_not_found")) from exc
+        raise HTTPException(exc.status_code, str(exc)) from exc
     fields = (
         db.query(FieldConfig)
         .filter(FieldConfig.table_config_id == table_config_id, FieldConfig.is_deleted == 0)
@@ -49,6 +90,10 @@ def get_field(
     ).first()
     if not row:
         raise HTTPException(404, t("field_config.not_found"))
+    try:
+        get_table_config(db, row.table_config_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     return row
 
 
@@ -60,11 +105,7 @@ def update_field(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_role("admin")),
 ):
-    row = db.query(FieldConfig).filter(
-        FieldConfig.id == field_id, FieldConfig.is_deleted == 0
-    ).first()
-    if not row:
-        raise HTTPException(404, t("field_config.not_found"))
+    row = _get_field_with_table_permission(db, field_id=field_id, user=user, action="edit")
     updates = body.model_dump(exclude_unset=True)
     for k, v in updates.items():
         setattr(row, k, v)
@@ -85,19 +126,21 @@ def batch_update_fields(
     updates = body.updates.model_dump(exclude_unset=True)
     if not updates:
         raise HTTPException(400, t("field_config.no_fields_to_update"))
-    count = 0
+    rows = []
     for fid in body.field_ids:
         row = db.query(FieldConfig).filter(
             FieldConfig.id == fid, FieldConfig.is_deleted == 0
         ).first()
         if row:
-            for k, v in updates.items():
-                setattr(row, k, v)
-            row.updated_by = user.username
-            row.updated_at = _now_bjt()
-            count += 1
+            _ensure_field_table_permission(db, field=row, user=user, action="edit")
+            rows.append(row)
+    for row in rows:
+        for k, v in updates.items():
+            setattr(row, k, v)
+        row.updated_by = user.username
+        row.updated_at = _now_bjt()
     db.commit()
-    return {"detail": t("field_config.updated_count", count=count)}
+    return {"detail": t("field_config.updated_count", count=len(rows))}
 
 
 # ── Delete field ──
@@ -107,11 +150,7 @@ def delete_field(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_role("admin")),
 ):
-    row = db.query(FieldConfig).filter(
-        FieldConfig.id == field_id, FieldConfig.is_deleted == 0
-    ).first()
-    if not row:
-        raise HTTPException(404, t("field_config.not_found"))
+    row = _get_field_with_table_permission(db, field_id=field_id, user=user, action="edit")
     row.is_deleted = 1
     row.updated_at = _now_bjt()
     db.commit()

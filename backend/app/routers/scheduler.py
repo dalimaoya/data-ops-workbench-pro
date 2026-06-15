@@ -11,12 +11,15 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ScheduledTask, TaskExecutionLog, UserAccount, _now_bjt
+from app.models import ProjectFolder, ProjectSpace, ScheduledTask, TableConfig, TaskExecutionLog, UserAccount, _now_bjt
 from app.utils.auth import get_current_user, require_role
 from app.utils.audit import log_operation
 from app.i18n import t
 
 router = APIRouter(prefix="/api/scheduler", tags=["定时任务"])
+
+
+VALID_TASK_TYPES = ("health_check", "platform_backup", "data_export", "form_fill_reminder")
 
 
 # ── Schemas ──
@@ -101,12 +104,12 @@ def create_task(
     user: UserAccount = Depends(require_role("admin")),
 ):
     """Create a new scheduled task."""
-    valid_types = ("health_check", "platform_backup", "data_export")
-    if body.type not in valid_types:
+    if body.type not in VALID_TASK_TYPES:
         raise HTTPException(400, t("scheduler.invalid_type"))
 
     schedule_dict = body.schedule.model_dump(exclude_none=True)
     config_dict = body.config or {}
+    _validate_task_config(db, body.type, config_dict)
 
     task = ScheduledTask(
         name=body.name,
@@ -121,7 +124,8 @@ def create_task(
     log_operation(db, "定时任务", "创建任务", "success",
                   target_id=task.id, target_name=task.name,
                   message=f"创建定时任务: {task.name} ({task.type})",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=_task_project_id(db, task.type, config_dict))
     db.commit()
 
     # Add to scheduler and retrieve next_run_time
@@ -160,8 +164,7 @@ def update_task(
     if body.name is not None:
         task.name = body.name
     if body.type is not None:
-        valid_types = ("health_check", "platform_backup", "data_export")
-        if body.type not in valid_types:
+        if body.type not in VALID_TASK_TYPES:
             raise HTTPException(400, t("scheduler.invalid_type"))
         task.type = body.type
     if body.schedule is not None:
@@ -171,10 +174,19 @@ def update_task(
     if body.config is not None:
         task.config_json = json.dumps(body.config, ensure_ascii=False) if body.config else None
 
+    config_dict = {}
+    if task.config_json:
+        try:
+            config_dict = json.loads(task.config_json)
+        except Exception:
+            config_dict = {}
+    _validate_task_config(db, task.type, config_dict)
+
     log_operation(db, "定时任务", "编辑任务", "success",
                   target_id=task.id, target_name=task.name,
                   message=f"编辑定时任务: {task.name}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=_task_project_id(db, task.type, config_dict))
     db.commit()
 
     # Update scheduler
@@ -188,6 +200,98 @@ def update_task(
         pass
 
     return {"id": task.id, "message": t("scheduler.updated")}
+
+
+def _validate_task_config(db: Session, task_type: str, config: Dict[str, Any]) -> None:
+    if task_type == "form_fill_reminder":
+        try:
+            due_within_hours = int(config.get("due_within_hours", 24))
+        except Exception:
+            raise HTTPException(400, "填报提醒窗口需在 1 到 720 小时之间")
+        if due_within_hours < 1 or due_within_hours > 720:
+            raise HTTPException(400, "填报提醒窗口需在 1 到 720 小时之间")
+        try:
+            suppress_within_hours = int(config.get("suppress_within_hours", 12))
+        except Exception:
+            raise HTTPException(400, "填报提醒去重窗口需在 1 到 720 小时之间")
+        if suppress_within_hours < 1 or suppress_within_hours > 720:
+            raise HTTPException(400, "填报提醒去重窗口需在 1 到 720 小时之间")
+        project_id = config.get("project_id")
+        if project_id is not None:
+            try:
+                project_id = int(project_id)
+            except Exception:
+                raise HTTPException(400, "填报提醒关联的项目不存在")
+            project = db.query(ProjectSpace.id).filter(
+                ProjectSpace.id == project_id,
+                ProjectSpace.is_deleted == 0,
+            ).first()
+            if project is None:
+                raise HTTPException(400, "填报提醒关联的项目不存在")
+        folder_id = config.get("folder_id")
+        if folder_id is not None:
+            try:
+                folder_id = int(folder_id)
+            except Exception:
+                raise HTTPException(400, "填报提醒关联的目录不存在")
+            folder_query = db.query(ProjectFolder.id).filter(
+                ProjectFolder.id == folder_id,
+                ProjectFolder.is_deleted == 0,
+            )
+            if project_id is not None:
+                folder_query = folder_query.filter(ProjectFolder.project_id == project_id)
+            if folder_query.first() is None:
+                raise HTTPException(400, "填报提醒关联的目录不存在")
+        return
+    if task_type != "data_export":
+        return
+    table_config_id = config.get("table_config_id")
+    if not table_config_id:
+        raise HTTPException(400, "数据导出任务需要配置纳管表 ID")
+    try:
+        table_config_id = int(table_config_id)
+    except Exception:
+        raise HTTPException(400, "数据导出任务关联的纳管表不存在或未启用")
+    table_config = db.query(TableConfig).filter(
+        TableConfig.id == table_config_id,
+        TableConfig.is_deleted == 0,
+        TableConfig.status == "enabled",
+    ).first()
+    if not table_config:
+        raise HTTPException(400, "数据导出任务关联的纳管表不存在或未启用")
+    config["table_config_id"] = table_config_id
+
+
+def _task_config(task: ScheduledTask) -> Dict[str, Any]:
+    if not task.config_json:
+        return {}
+    try:
+        value = json.loads(task.config_json)
+    except Exception:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _task_project_id(db: Session, task_type: str, config: Dict[str, Any]) -> int:
+    if task_type == "data_export":
+        table_config_id = config.get("table_config_id")
+        if table_config_id:
+            try:
+                table_config_id = int(table_config_id)
+            except Exception:
+                return 1
+            row = db.query(TableConfig.project_id).filter(
+                TableConfig.id == table_config_id,
+                TableConfig.is_deleted == 0,
+            ).first()
+            if row and row[0]:
+                return int(row[0])
+    if task_type == "form_fill_reminder" and config.get("project_id"):
+        try:
+            return int(config["project_id"])
+        except Exception:
+            return 1
+    return 1
 
 
 @router.delete("/tasks/{task_id}")
@@ -217,7 +321,8 @@ def delete_task(
     log_operation(db, "定时任务", "删除任务", "success",
                   target_id=task_id, target_name=task_name,
                   message=f"删除定时任务: {task_name}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=_task_project_id(db, task.type, _task_config(task)))
     db.commit()
 
     return {"message": t("scheduler.deleted")}
@@ -237,7 +342,8 @@ def run_task_now(
     log_operation(db, "定时任务", "立即执行", "success",
                   target_id=task.id, target_name=task.name,
                   message=f"手动执行定时任务: {task.name}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=_task_project_id(db, task.type, _task_config(task)))
     db.commit()
 
     # Run in background thread

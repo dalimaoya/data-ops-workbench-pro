@@ -207,16 +207,13 @@ interface ActivationRecordItem {
 const PLUGIN_LABELS: Record<string, string> = {
   plugin_ai_assistant: 'AI 智能助手',
   plugin_ai_predict: 'AI 数据预填',
-  plugin_approval: '审批流',
+  plugin_approval: '审批中心',
   plugin_audit_export: '审计报告导出',
-  plugin_data_compare: '跨库数据对比',
+  plugin_data_compare: '数据对比',
   plugin_data_mask: '数据脱敏导出',
-  plugin_data_trend: '数据变更趋势',
-  plugin_notify_push: '外部通知推送',
+  plugin_notification_push: '通知推送',
   plugin_report: '数据对比报告',
-  plugin_smart_import: '智能数据导入',
-  plugin_template_market: '模板市场',
-  plugin_webhook: 'Webhook 集成',
+  plugin_smart_import: '智能导入',
 };
 
 function ActivationTab() {

@@ -12,6 +12,15 @@ import {
 import type { ApprovalItem, ApprovalDetail } from '../../api/approvals';
 import { formatBeijingTime } from '../../utils/formatTime';
 import { useTranslation } from 'react-i18next';
+import PageHeader from '../../components/PageHeader';
+import { useAuth } from '../../context/AuthContext';
+import {
+  ACTION_COLUMN_WIDTH,
+  MULTI_ACTION_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const statusColors: Record<string, string> = {
   pending: 'orange',
@@ -21,6 +30,8 @@ const statusColors: Record<string, string> = {
 
 export default function ApprovalCenter() {
   const { t } = useTranslation();
+  const { user } = useAuth();
+  const isAdminScope = user?.role === 'superadmin' || user?.role === 'admin';
 
   const requestTypeLabels: Record<string, string> = {
     writeback: t('approval.requestTypeWriteback'),
@@ -72,6 +83,7 @@ export default function ApprovalCenter() {
   };
 
   const fetchSwitch = async () => {
+    if (!isAdminScope) return;
     try {
       const res = await getApprovalEnabled();
       setApprovalEnabledState(res.data.approval_enabled);
@@ -81,7 +93,7 @@ export default function ApprovalCenter() {
   };
 
   useEffect(() => { fetchData(); }, [activeTab, page]);
-  useEffect(() => { fetchSwitch(); }, []);
+  useEffect(() => { fetchSwitch(); }, [isAdminScope]);
 
   const handleApprove = async (id: number) => {
     Modal.confirm({
@@ -172,7 +184,7 @@ export default function ApprovalCenter() {
       { title: t('approval.rejectReason'), dataIndex: 'reject_reason', key: 'reject_reason', width: 200 },
     ] : []),
     {
-      title: t('common.operation'), key: 'action', width: activeTab === 'pending' ? 220 : 80,
+      title: t('common.operation'), key: 'action', width: activeTab === 'pending' ? MULTI_ACTION_COLUMN_WIDTH : ACTION_COLUMN_WIDTH, fixed: 'right' as const,
       render: (_: unknown, record: ApprovalItem) => (
         <Space size="small">
           <Tooltip title={t('common.detail')}>
@@ -180,7 +192,7 @@ export default function ApprovalCenter() {
               {t('common.detail')}
             </Button>
           </Tooltip>
-          {activeTab === 'pending' && (
+          {activeTab === 'pending' && record.can_review && (
             <>
               <Button
                 size="small"
@@ -207,10 +219,11 @@ export default function ApprovalCenter() {
 
   return (
     <div>
-      <Card
+      <PageHeader
         title={t('approval.title')}
-        extra={
-          <Space>
+        description={t('pageIntro.approvalCenter', '对高风险导入回写、在线编辑、删除和新增申请进行审批留痕。')}
+        actions={
+          isAdminScope ? <Space>
             <SettingOutlined />
             <span>{t('approval.approvalFlow')}</span>
             <Switch
@@ -220,9 +233,10 @@ export default function ApprovalCenter() {
               checkedChildren={t('common.enable')}
               unCheckedChildren={t('common.close')}
             />
-          </Space>
+          </Space> : undefined
         }
-      >
+      />
+      <Card>
         <Tabs
           activeKey={activeTab}
           onChange={(k) => { setActiveTab(k); setPage(1); }}
@@ -237,13 +251,15 @@ export default function ApprovalCenter() {
           columns={columns}
           rowKey="id"
           loading={loading}
-          pagination={{
+          pagination={createStandardPagination({
             current: page,
             pageSize,
             total,
             onChange: (p) => setPage(p),
             showTotal: (total) => t('common.total', { count: total }),
-          }}
+          })}
+          scroll={tableScroll(1200)}
+          locale={createTableLocale(t('common.noData'))}
           size="middle"
         />
       </Card>

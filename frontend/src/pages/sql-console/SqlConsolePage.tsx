@@ -19,6 +19,9 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/themes/prism-tomorrow.css';
 import { api } from '../../api/request';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import { createStandardPagination, createTableLocale, renderTableTime, tableScroll } from '../../utils/tableUi';
 
 const { TextArea } = Input;
 
@@ -410,11 +413,12 @@ export default function SqlConsolePage() {
 
   return (
     <div onKeyDown={handleKeyDown}>
-      <Card title={t('sqlConsole.title')}>
+      <PageHeader title={t('sqlConsole.title')} description={t('pageIntro.sqlConsole')} />
+      <Card>
         <Alert message={t('sqlConsole.selectOnly')} type="info" showIcon style={{ marginBottom: 12 }} />
 
         {/* Datasource selector + execute + export */}
-        <Space style={{ marginBottom: 12 }} wrap>
+        <PageToolbar style={{ marginBottom: 12 }}>
           <Select
             style={{ width: 300 }}
             value={selectedDs}
@@ -442,7 +446,7 @@ export default function SqlConsolePage() {
               </Button>
             </Dropdown>
           )}
-        </Space>
+        </PageToolbar>
 
         {/* Mode switch */}
         <div style={{ marginBottom: 12 }}>
@@ -486,7 +490,7 @@ export default function SqlConsolePage() {
         {mode === 'visual' && (
           <div style={{ background: '#fafafa', border: '1px solid #e8e8e8', borderRadius: 8, padding: 16 }}>
             {/* Table selector */}
-            <Space style={{ marginBottom: 12 }} wrap>
+            <PageToolbar style={{ marginBottom: 12 }}>
               <Select
                 style={{ width: 260 }}
                 value={selectedTable}
@@ -497,7 +501,7 @@ export default function SqlConsolePage() {
                 options={tables.map(tb => ({ value: tb, label: tb }))}
                 allowClear
               />
-            </Space>
+            </PageToolbar>
 
             {selectedTable && tableColumns.length > 0 && (
               <>
@@ -505,7 +509,7 @@ export default function SqlConsolePage() {
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('sqlConsole.selectFields')}</div>
                   <Spin spinning={columnsLoading}>
-                    <Space wrap>
+                    <PageToolbar style={{ marginBottom: 0, gap: 8 }}>
                       <Checkbox
                         indeterminate={selectedFields.length > 0 && selectedFields.length < tableColumns.length}
                         checked={selectedFields.length === tableColumns.length}
@@ -523,7 +527,7 @@ export default function SqlConsolePage() {
                           <Tooltip title={col.type}>{col.name}</Tooltip>
                         </Checkbox>
                       ))}
-                    </Space>
+                    </PageToolbar>
                   </Spin>
                 </div>
 
@@ -531,7 +535,7 @@ export default function SqlConsolePage() {
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('sqlConsole.conditions')}</div>
                   {conditions.map((cond, i) => (
-                    <Space key={i} style={{ marginBottom: 4 }} wrap>
+                    <PageToolbar key={i} style={{ marginBottom: 4, gap: 8 }}>
                       <Select
                         style={{ width: 160 }}
                         value={cond.field || undefined}
@@ -562,7 +566,7 @@ export default function SqlConsolePage() {
                         />
                       )}
                       <Button type="text" danger icon={<CloseOutlined />} onClick={() => setConditions(conditions.filter((_, j) => j !== i))} />
-                    </Space>
+                    </PageToolbar>
                   ))}
                   <Button
                     type="dashed" size="small" icon={<PlusOutlined />}
@@ -574,7 +578,7 @@ export default function SqlConsolePage() {
                 <div style={{ marginBottom: 12 }}>
                   <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('sqlConsole.sortBy')}</div>
                   {sorts.map((s, i) => (
-                    <Space key={i} style={{ marginBottom: 4 }}>
+                    <PageToolbar key={i} style={{ marginBottom: 4, gap: 8 }}>
                       <Select
                         style={{ width: 160 }}
                         value={s.field || undefined}
@@ -591,7 +595,7 @@ export default function SqlConsolePage() {
                         ]}
                       />
                       <Button type="text" danger icon={<CloseOutlined />} onClick={() => setSorts(sorts.filter((_, j) => j !== i))} />
-                    </Space>
+                    </PageToolbar>
                   ))}
                   <Button
                     type="dashed" size="small" icon={<PlusOutlined />}
@@ -600,18 +604,16 @@ export default function SqlConsolePage() {
                 </div>
 
                 {/* Limit */}
-                <Space style={{ marginBottom: 12 }}>
+                <PageToolbar style={{ marginBottom: 12 }}>
                   <span style={{ fontWeight: 600 }}>{t('sqlConsole.limitRows')}:</span>
                   <InputNumber min={1} max={50000} value={limitRows} onChange={v => setLimitRows(v || 1000)} />
-                </Space>
+                </PageToolbar>
 
                 {/* Generate / Execute */}
-                <div>
-                  <Space>
-                    <Button icon={<CopyOutlined />} onClick={handleGenerateAndFill}>{t('sqlConsole.generateSql')}</Button>
-                    <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleGenerateAndExecute}>{t('sqlConsole.execute')}</Button>
-                  </Space>
-                </div>
+                <PageToolbar style={{ marginBottom: 0 }}>
+                  <Button icon={<CopyOutlined />} onClick={handleGenerateAndFill}>{t('sqlConsole.generateSql')}</Button>
+                  <Button type="primary" icon={<PlayCircleOutlined />} onClick={handleGenerateAndExecute}>{t('sqlConsole.execute')}</Button>
+                </PageToolbar>
               </>
             )}
           </div>
@@ -620,7 +622,7 @@ export default function SqlConsolePage() {
         {/* ── AI mode ── */}
         {mode === 'ai' && (
           <div style={{ background: '#fafafa', border: '1px solid #e8e8e8', borderRadius: 8, padding: 16 }}>
-            <Space style={{ marginBottom: 12 }} wrap>
+            <PageToolbar style={{ marginBottom: 12 }}>
               <Select
                 style={{ width: 260 }}
                 value={aiTable}
@@ -631,7 +633,7 @@ export default function SqlConsolePage() {
                 options={tables.map(tb => ({ value: tb, label: tb }))}
                 allowClear
               />
-            </Space>
+            </PageToolbar>
             <TextArea
               rows={3}
               value={aiQuery}
@@ -676,17 +678,18 @@ export default function SqlConsolePage() {
         {/* ── Result table ── */}
         {result && (
           <div style={{ marginTop: 16 }}>
-            <Space style={{ marginBottom: 8 }}>
+            <PageToolbar style={{ marginBottom: 8 }}>
               <Tag color="blue">{t('sqlConsole.rowCount')}: {result.row_count}</Tag>
               {result.truncated && <Tag color="orange">{t('sqlConsole.truncated')}</Tag>}
-            </Space>
+            </PageToolbar>
             <Table
               columns={resultColumns}
               dataSource={resultData}
               rowKey="_key"
               size="small"
-              scroll={{ x: 'max-content' }}
-              pagination={{ pageSize: 50, showSizeChanger: true }}
+              scroll={tableScroll()}
+              pagination={createStandardPagination({ pageSize: 50 })}
+              locale={createTableLocale(t('common.noData'))}
             />
           </div>
         )}
@@ -732,7 +735,7 @@ export default function SqlConsolePage() {
                         <span style={{ color: '#999', fontSize: 12 }}>{item.datasource_name}</span>
                       </Space>
                       <span style={{ color: '#bbb', fontSize: 11 }}>
-                        {new Date(item.executed_at).toLocaleString()}
+                        {renderTableTime(item.executed_at)}
                       </span>
                     </div>
                     <div style={{

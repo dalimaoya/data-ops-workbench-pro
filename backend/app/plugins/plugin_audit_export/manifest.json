@@ -3,7 +3,7 @@
   "version": "3.3.0",
   "display_name": "审计报告导出",
   "display_name_en": "Audit Report Export",
-  "description": "生成 PDF 审计报告，含操作统计、回写明细、登录记录",
+  "description": "日志审计增强能力，基于操作、回写、登录记录生成审计报告，不单独显示导航入口",
   "author": "dalimaoya",
   "license": "proprietary",
   "requires_core": ">=3.2.0",

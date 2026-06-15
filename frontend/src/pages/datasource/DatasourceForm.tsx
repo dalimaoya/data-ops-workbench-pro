@@ -8,6 +8,7 @@ import {
 } from '../../api/datasource';
 import { api } from '../../api/request';
 import { useTranslation } from 'react-i18next';
+import { useProjectContext } from '../../context/ProjectContext';
 
 const dbTypeKeys: { key: string; value: string }[] = [
   { key: 'dbTypeMySQL', value: 'mysql' },
@@ -30,6 +31,7 @@ export default function DatasourceForm() {
   const { id } = useParams<{ id: string }>();
   const isEdit = !!id;
   const navigate = useNavigate();
+  const { projectId } = useProjectContext();
   const [form] = Form.useForm();
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -87,8 +89,13 @@ export default function DatasourceForm() {
   const handleSubmit = async () => {
     try {
       const vals = await form.validateFields();
+      if (!projectId) {
+        message.warning('请先选择项目');
+        return;
+      }
       setLoading(true);
       const payload: any = {
+        project_id: projectId,
         datasource_name: vals.datasource_name,
         db_type: vals.db_type,
         host: vals.host,

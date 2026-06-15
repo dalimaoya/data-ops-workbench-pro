@@ -15,7 +15,6 @@ from app.models import (
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.auth import get_current_user, require_role
-from app.utils.permissions import get_permitted_datasource_ids
 from app.utils.audit import log_operation
 from app.ai.ai_engine import AIEngine
 from app.ai.batch_fill_engine import (
@@ -24,6 +23,9 @@ from app.ai.batch_fill_engine import (
 )
 from app.models import UserAccount
 from app.i18n import t
+from app.services.db_ops import qualified_table as _qualified_table, quote_col as _quote_col
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
+from app.services.project_permissions import apply_table_config_resource_permission_filter
 
 router = APIRouter(prefix="/api/ai", tags=["AI Batch Fill Multi"])
 
@@ -41,17 +43,10 @@ class BatchFillMultiRequest(BaseModel):
 
 # ── Helpers (reused from ai_batch_fill) ──
 
-def _get_table_and_ds(db: Session, table_id: int, user):
-    tc = db.query(TableConfig).filter(
-        TableConfig.id == table_id,
-        TableConfig.is_deleted == 0,
-        TableConfig.status == "enabled",
-    ).first()
-    if not tc:
-        return None, None
-
-    permitted_ids = get_permitted_datasource_ids(db, user)
-    if permitted_ids is not None and tc.datasource_id not in permitted_ids:
+def _get_table_and_ds(db: Session, table_id: int, user, *, action: str = "view"):
+    try:
+        tc = get_table_config(db, table_id, user, action=action)
+    except MaintenanceLookupError:
         return None, None
 
     ds = db.query(DatasourceConfig).filter(
@@ -84,28 +79,6 @@ def _get_fields_list(db: Session, table_id: int) -> list[dict]:
         }
         for f in fields
     ]
-
-
-def _qualified_table(db_type: str, table_name: str, schema: Optional[str]) -> str:
-    if db_type in ("postgresql", "kingbase"):
-        sch = schema or "public"
-        return f'"{sch}"."{table_name}"'
-    elif db_type == "sqlserver":
-        sch = schema or "dbo"
-        return f"[{sch}].[{table_name}]"
-    elif db_type in ("oracle", "dm"):
-        return f'"{table_name.upper()}"'
-    return f"`{table_name}`"
-
-
-def _quote_col(db_type: str, col: str) -> str:
-    if db_type == "sqlserver":
-        return f"[{col}]"
-    elif db_type in ("mysql", "sqlite"):
-        return f"`{col}`"
-    elif db_type in ("oracle", "dm"):
-        return f'"{col.upper()}"'
-    return f'"{col}"'
 
 
 def _fetch_all_data(ds, tc, fields_list: list[dict]) -> list[dict]:
@@ -141,7 +114,7 @@ async def _process_single_table(
     db: Session, table_id: int, rule_text: str, user, ai_engine: AIEngine,
 ) -> dict:
     """Process batch fill for a single table, return result dict."""
-    tc, ds = _get_table_and_ds(db, table_id, user)
+    tc, ds = _get_table_and_ds(db, table_id, user, action="view")
     if not tc or not ds:
         return {
             "table_id": table_id,
@@ -328,13 +301,18 @@ async def batch_fill_multi_preview(
 
     # If scope is "global", fetch all enabled tables
     if body.scope == "global":
-        all_tables = db.query(TableConfig).filter(
+        query = db.query(TableConfig).filter(
             TableConfig.is_deleted == 0,
             TableConfig.status == "enabled",
-        ).all()
-        permitted_ids = get_permitted_datasource_ids(db, user)
-        if permitted_ids is not None:
-            all_tables = [t for t in all_tables if t.datasource_id in permitted_ids]
+        )
+        query = apply_table_config_resource_permission_filter(
+            db,
+            query,
+            user=user,
+            project_id=None,
+            action="view",
+        )
+        all_tables = query.all()
         table_ids = [t.id for t in all_tables]
     else:
         table_ids = body.table_ids

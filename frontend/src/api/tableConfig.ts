@@ -15,6 +15,7 @@ export interface RemoteTablesResponse {
 
 export interface TableConfig {
   id: number;
+  project_id?: number;
   table_config_code: string;
   datasource_id: number;
   db_name?: string;
@@ -50,6 +51,8 @@ export interface TableConfig {
 }
 
 export interface TableConfigCreate {
+  project_id?: number;
+  folder_id?: number;
   datasource_id: number;
   db_name?: string;
   schema_name?: string;

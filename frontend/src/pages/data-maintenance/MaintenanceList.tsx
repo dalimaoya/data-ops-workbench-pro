@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Table, Card, Input, Button, Tag, Space, Select, message } from 'antd';
+import { Table, Card, Input, Button, Tag, Select, message } from 'antd';
 import { SearchOutlined, ReloadOutlined, DownloadOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { listMaintenanceTables, batchExportTables } from '../../api/dataMaintenance';
@@ -8,13 +8,34 @@ import { listDatasources, getDatasourceDatabases } from '../../api/datasource';
 import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import type { Datasource } from '../../api/datasource';
-import { formatBeijingTime } from '../../utils/formatTime';
 import { useTranslation } from 'react-i18next';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import { getPreferredDatabase } from '../../utils/databaseOptions';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import BatchActionBar from '../../components/BatchActionBar';
+import { useProjectContext } from '../../context/ProjectContext';
+import { buildProjectScopedEmptyText } from '../../utils/projectScopeFeedback';
+import {
+  ACTION_COLUMN_WIDTH,
+  TIME_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 export default function MaintenanceList() {
   const { t } = useTranslation();
   const { onlineStatus } = useDatasourceOnline();
+  const {
+    projectId,
+    folderId,
+    currentProject,
+    currentFolder,
+    permissionLoading,
+    effectiveActions,
+  } = useProjectContext();
   const [data, setData] = useState<MaintenanceTable[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -26,36 +47,77 @@ export default function MaintenanceList() {
   const [selectedRowKeys, setSelectedRowKeys] = useState<number[]>([]);
   const [batchExporting, setBatchExporting] = useState(false);
   const [databases, setDatabases] = useState<string[]>([]);
+  const [databaseLoading, setDatabaseLoading] = useState(false);
   const [dbName, setDbName] = useState<string | undefined>(undefined);
   const navigate = useNavigate();
+  const canExportTable = (record: MaintenanceTable) => Boolean(record.effective_actions?.includes('export'));
+  const emptyText = buildProjectScopedEmptyText({
+    projectId,
+    folderId,
+    currentProject,
+    currentFolder,
+    permissionLoading,
+    effectiveActions,
+    fallbackText: t('common.noData'),
+    noPermissionText: '当前账号在此项目/目录暂无数据维护可见授权，可联系管理员在“项目权限”中授予查看、导入、导出、编辑或回写等动作。',
+  });
 
   useEffect(() => {
-    listDatasources({ page_size: 100 }).then(r => {
+    if (!projectId) return;
+    setDatasourceId(undefined);
+    setDbName(undefined);
+    setDatabases([]);
+    setDatasources([]);
+    setSelectedRowKeys([]);
+    setPage(1);
+    listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = r.data || [];
       setDatasources(list);
       // 默认选中第1个连接正常的数据源
-      if (list.length > 0 && !datasourceId) {
+      if (list.length > 0) {
         const healthy = findFirstHealthyDs(list, onlineStatus);
-        if (healthy) setDatasourceId(healthy.id);
+        if (healthy) {
+          setDatabaseLoading(true);
+          setDatasourceId(healthy.id);
+        }
       }
     }).catch(() => {});
-  }, []);
+  }, [projectId]);
 
   // Fetch databases when datasource changes
   useEffect(() => {
     setDatabases([]);
     setDbName(undefined);
-    if (datasourceId) {
-      getDatasourceDatabases(datasourceId)
-        .then(res => setDatabases(res.data.databases || []))
-        .catch(() => {});
+    if (!datasourceId) {
+      setDatabaseLoading(false);
+      return;
     }
-  }, [datasourceId]);
+
+    const selectedDatasource = datasources.find(ds => ds.id === datasourceId);
+    setDatabaseLoading(true);
+    getDatasourceDatabases(datasourceId)
+      .then(res => {
+        const dbs = res.data.databases || [];
+        setDatabases(dbs);
+        setDbName(getPreferredDatabase(dbs, selectedDatasource?.database_name));
+      })
+      .catch(() => {
+        setDatabases([]);
+        setDbName(selectedDatasource?.database_name);
+      })
+      .finally(() => setDatabaseLoading(false));
+  }, [datasourceId, datasources]);
 
   const fetchData = async () => {
+    if (!projectId) {
+      setData([]);
+      setTotal(0);
+      return;
+    }
     setLoading(true);
     try {
       const res = await listMaintenanceTables({
+        project_id: projectId,
         keyword: keyword || undefined,
         datasource_id: datasourceId,
         db_name: dbName || undefined,
@@ -72,8 +134,8 @@ export default function MaintenanceList() {
   };
 
   useEffect(() => {
-    if (datasourceId) fetchData();
-  }, [page, pageSize, datasourceId, dbName]);
+    if (projectId && datasourceId && !databaseLoading) fetchData();
+  }, [page, pageSize, projectId, datasourceId, dbName, databaseLoading]);
 
   const handleSearch = () => { setPage(1); fetchData(); };
 
@@ -88,6 +150,11 @@ export default function MaintenanceList() {
   const handleBatchExport = async () => {
     if (selectedRowKeys.length === 0) {
       message.warning(t('maintenance.batchExportEmpty'));
+      return;
+    }
+    const selectedRows = data.filter(item => selectedRowKeys.includes(item.id));
+    if (selectedRows.some(item => !canExportTable(item))) {
+      message.warning('已选择的表中包含无导出权限的表');
       return;
     }
     setBatchExporting(true);
@@ -105,13 +172,24 @@ export default function MaintenanceList() {
       a.download = filename;
       a.click();
       window.URL.revokeObjectURL(url);
-      message.success(t('maintenance.batchExportSuccess', { count: selectedRowKeys.length }));
+      showBatchExportMessage(res.headers, selectedRowKeys.length);
       setSelectedRowKeys([]);
     } catch {
       message.error(t('maintenance.batchExportFailed'));
     } finally {
       setBatchExporting(false);
     }
+  };
+
+  const showBatchExportMessage = (headers: Record<string, any>, selectedCount: number) => {
+    const status = headers?.['x-batch-export-status'];
+    const success = Number(headers?.['x-batch-export-success-count'] ?? selectedCount);
+    const failed = Number(headers?.['x-batch-export-error-count'] ?? 0);
+    if (status === 'partial' || status === 'failed') {
+      message.warning(t('maintenance.batchExportPartial', { success, failed }));
+      return;
+    }
+    message.success(t('maintenance.batchExportSuccess', { count: selectedCount }));
   };
 
   const columns = [
@@ -144,11 +222,12 @@ export default function MaintenanceList() {
       },
     },
     { title: t('maintenance.updatedBy'), dataIndex: 'updated_by', key: 'updated_by', width: 80 },
-    { title: t('maintenance.updatedAt'), dataIndex: 'updated_at', key: 'updated_at', width: 180, render: (v: string) => formatBeijingTime(v) },
+    { title: t('maintenance.updatedAt'), dataIndex: 'updated_at', key: 'updated_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
     {
       title: t('common.operation'),
       key: 'action',
-      width: 120,
+      fixed: 'right' as const,
+      width: ACTION_COLUMN_WIDTH,
       render: (_: unknown, r: MaintenanceTable) => (
         <Button type="link" onClick={() => navigate(`/data-maintenance/browse/${r.id}`)}>
           {t('maintenance.enterMaintenance')}
@@ -158,13 +237,20 @@ export default function MaintenanceList() {
   ];
 
   return (
-    <Card title={t('maintenance.title')}>
-      <Space style={{ marginBottom: 16 }} wrap>
+    <>
+      <PageHeader title={t('maintenance.title')} description={t('pageIntro.dataMaintenance')} />
+      <Card>
+      <PageToolbar>
         <Select
           placeholder={t('maintenance.selectDatasource')}
           allowClear
           value={datasourceId}
-          onChange={(v) => { setDatasourceId(v); setDbName(undefined); setDatabases([]); }}
+          onChange={(v) => {
+            setDatabaseLoading(!!v);
+            setDatasourceId(v);
+            setDbName(undefined);
+            setDatabases([]);
+          }}
           style={{ width: 200 }}
           options={buildDatasourceOptions(datasources, onlineStatus)}
         />
@@ -194,8 +280,15 @@ export default function MaintenanceList() {
         <Button icon={<ReloadOutlined />} onClick={handleReset}>
           {t('common.reset')}
         </Button>
-        {selectedRowKeys.length > 0 && (
+      </PageToolbar>
+      <BatchActionBar
+        selectedCount={selectedRowKeys.length}
+        label={t('common.selectedCount', { count: selectedRowKeys.length })}
+        clearText={t('common.clearSelection')}
+        onClear={() => setSelectedRowKeys([])}
+        actions={(
           <Button
+            size="small"
             icon={<DownloadOutlined />}
             type="primary"
             loading={batchExporting}
@@ -204,7 +297,7 @@ export default function MaintenanceList() {
             {t('maintenance.batchExport', { count: selectedRowKeys.length })}
           </Button>
         )}
-      </Space>
+      />
       <Table
         rowKey="id"
         columns={columns}
@@ -213,18 +306,22 @@ export default function MaintenanceList() {
         rowSelection={{
           selectedRowKeys,
           onChange: (keys) => setSelectedRowKeys(keys as number[]),
+          getCheckboxProps: (record) => ({
+            disabled: !canExportTable(record),
+            title: !canExportTable(record) ? '无导出权限' : undefined,
+          }),
         }}
-        pagination={{
+        pagination={createStandardPagination({
           current: page,
           pageSize,
           total,
-          showSizeChanger: true,
-          pageSizeOptions: ['20', '50', '100'],
           onChange: (p, ps) => { setPage(p); setPageSize(ps); },
           showTotal: (t_count) => t('common.total', { count: t_count }),
-        }}
-        scroll={{ x: 'max-content' }}
+        })}
+        scroll={tableScroll()}
+        locale={createTableLocale(emptyText)}
       />
-    </Card>
+      </Card>
+    </>
   );
 }

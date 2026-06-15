@@ -1,9 +1,9 @@
 {
   "name": "plugin-approval",
   "version": "3.2.0",
-  "display_name": "审批流",
-  "display_name_en": "Approval Workflow",
-  "description": "审批中心、审批开关、审批执行",
+  "display_name": "审批中心",
+  "display_name_en": "Approval Center",
+  "description": "高风险数据变更审批扩展，围绕导入回写、在线编辑、删除和新增申请做审批留痕",
   "author": "dalimaoya",
   "license": "proprietary",
   "requires_core": ">=3.0.0",

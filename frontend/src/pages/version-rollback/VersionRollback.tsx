@@ -1,27 +1,46 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Card, Table, Space, Button, Input, Select, DatePicker, Modal, Tag,
-  Descriptions, message, Typography, Row, Col,
+  Alert, Card, Table, Space, Button, Input, Select, DatePicker, Modal, Tag,
+  Descriptions, message,
 } from 'antd';
 import { ExclamationCircleOutlined, RollbackOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   listBackupVersions,
   getBackupVersionDetail,
+  previewRollbackVersion,
   rollbackVersion,
   type BackupVersion,
   type BackupVersionDetail,
+  type RollbackPreview,
 } from '../../api/backupVersion';
 import { listDatasources } from '../../api/datasource';
 import { formatBeijingTime } from '../../utils/formatTime';
 import { useTranslation } from 'react-i18next';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import DetailDrawer, { DETAIL_DRAWER_WIDTH } from '../../components/DetailDrawer';
+import DangerConfirmContent from '../../components/DangerConfirmContent';
+import ExecutionResultContent from '../../components/ExecutionResultContent';
+import { useProjectContext } from '../../context/ProjectContext';
+import {
+  TIME_COLUMN_WIDTH,
+  WIDE_ACTION_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const { RangePicker } = DatePicker;
-const { Text } = Typography;
-
 export default function VersionRollback() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { projectId } = useProjectContext();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const backupVersionParam = searchParams.get('backup_version_no') || '';
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<BackupVersion[]>([]);
   const [total, setTotal] = useState(0);
@@ -31,6 +50,7 @@ export default function VersionRollback() {
   // Filters
   const [datasourceId, setDatasourceId] = useState<number | undefined>();
   const [tableName, setTableName] = useState('');
+  const [backupVersionNo, setBackupVersionNo] = useState(backupVersionParam);
   const [operatorUser, setOperatorUser] = useState('');
   const [timeRange, setTimeRange] = useState<[dayjs.Dayjs, dayjs.Dayjs] | null>(null);
 
@@ -45,20 +65,36 @@ export default function VersionRollback() {
   // Rollback modal
   const [rollbackTarget, setRollbackTarget] = useState<BackupVersion | null>(null);
   const [rollbackLoading, setRollbackLoading] = useState(false);
+  const [rollbackPreview, setRollbackPreview] = useState<RollbackPreview | null>(null);
+  const [rollbackPreviewLoading, setRollbackPreviewLoading] = useState(false);
 
   useEffect(() => {
-    listDatasources().then(res => {
+    if (!projectId) return;
+    setDatasourceId(undefined);
+    setPage(1);
+    listDatasources({ project_id: projectId }).then(res => {
       const list = Array.isArray(res.data) ? res.data : [];
       setDsOptions(list.map((d: any) => ({ value: d.id, label: d.datasource_name })));
     });
-  }, []);
+  }, [projectId]);
+
+  useEffect(() => {
+    setBackupVersionNo(backupVersionParam);
+    setPage(1);
+  }, [backupVersionParam]);
 
   const fetchData = useCallback(async () => {
+    if (!projectId) {
+      setData([]);
+      setTotal(0);
+      return;
+    }
     setLoading(true);
     try {
-      const params: Record<string, unknown> = { page, page_size: pageSize };
+      const params: Record<string, unknown> = { project_id: projectId, page, page_size: pageSize };
       if (datasourceId) params.datasource_id = datasourceId;
       if (tableName) params.table_name = tableName;
+      if (backupVersionNo.trim()) params.backup_version_no = backupVersionNo.trim();
       if (operatorUser) params.operator_user = operatorUser;
       if (timeRange) {
         params.start_time = timeRange[0].format('YYYY-MM-DDTHH:mm:ss');
@@ -72,9 +108,19 @@ export default function VersionRollback() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, datasourceId, tableName, operatorUser, timeRange]);
+  }, [page, pageSize, projectId, datasourceId, tableName, backupVersionNo, operatorUser, timeRange]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  const syncBackupVersionParam = (value: string) => {
+    const nextParams = new URLSearchParams(searchParams);
+    if (value.trim()) {
+      nextParams.set('backup_version_no', value.trim());
+    } else {
+      nextParams.delete('backup_version_no');
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const handleViewDetail = async (record: BackupVersion) => {
     setDetailLoading(true);
@@ -89,8 +135,18 @@ export default function VersionRollback() {
     }
   };
 
-  const handleRollback = (record: BackupVersion) => {
+  const handleRollback = async (record: BackupVersion) => {
     setRollbackTarget(record);
+    setRollbackPreview(null);
+    setRollbackPreviewLoading(true);
+    try {
+      const res = await previewRollbackVersion(record.id);
+      setRollbackPreview(res.data);
+    } catch (err: any) {
+      message.error(err?.response?.data?.detail || '回退预演失败');
+    } finally {
+      setRollbackPreviewLoading(false);
+    }
   };
 
   const confirmRollback = async () => {
@@ -98,7 +154,27 @@ export default function VersionRollback() {
     setRollbackLoading(true);
     try {
       const res = await rollbackVersion(rollbackTarget.id);
-      message.success(res.data.message || t('versionRollback.rollbackSuccess'));
+      Modal.success({
+        title: res.data.message || t('versionRollback.rollbackSuccess'),
+        width: 560,
+        okText: t('common.close'),
+        content: (
+          <ExecutionResultContent
+            message="备份版本已回退到真实业务表"
+            items={[
+              { label: t('versionRollback.targetTable'), value: rollbackTarget.table_alias || rollbackTarget.table_name },
+              { label: '回退批次', value: res.data.rollback_batch_no },
+              { label: t('versionRollback.versionNo'), value: res.data.backup_version_no },
+              { label: '回退前备份', value: res.data.pre_rollback_backup_no },
+              { label: '恢复行数', value: t('versionRollback.records', { count: res.data.restored_record_count }) },
+            ]}
+            onViewLog={() => {
+              Modal.destroyAll();
+              navigate(`/log-center?tab=writeback&writeback_batch_no=${encodeURIComponent(res.data.rollback_batch_no)}`);
+            }}
+          />
+        ),
+      });
       setRollbackTarget(null);
       fetchData();
     } catch (err: any) {
@@ -108,17 +184,23 @@ export default function VersionRollback() {
     }
   };
 
-  const columns: ColumnsType<BackupVersion> = [
+	  const columns: ColumnsType<BackupVersion> = [
     { title: t('versionRollback.versionNo'), dataIndex: 'backup_version_no', width: 200 },
     { title: t('common.datasource'), dataIndex: 'datasource_name', width: 150 },
     { title: t('common.tableName'), dataIndex: 'table_name', width: 150,
       render: (v, r) => r.table_alias ? `${r.table_alias}（${v}）` : v },
-    { title: t('versionRollback.backupTime'), dataIndex: 'backup_time', width: 180, render: (v: string) => formatBeijingTime(v) },
+    { title: t('versionRollback.backupTime'), dataIndex: 'backup_time', width: TIME_COLUMN_WIDTH, render: renderTableTime },
     { title: t('versionRollback.triggerType'), dataIndex: 'trigger_type', width: 140,
       render: v => {
         const map: Record<string, string> = {
           'triggered_by_writeback': t('versionRollback.triggerWriteback'),
           'triggered_by_rollback': t('versionRollback.triggerRollback'),
+          'triggered_by_import': '导入回写前备份',
+          'triggered_by_inline_update': '在线编辑前备份',
+          'triggered_by_batch_insert': '批量新增前备份',
+          'triggered_by_delete': '删除前备份',
+          'triggered_by_clear': '清空前备份',
+          'triggered_by_scene_restore': '场景恢复前备份',
         };
         return map[v] || v;
       },
@@ -131,18 +213,19 @@ export default function VersionRollback() {
       render: v => v ? <Tag color="green">{t('common.yes')}</Tag> : <Tag color="default">{t('common.no')}</Tag>,
     },
     {
-      title: t('common.operation'), fixed: 'right', width: 160,
+      title: t('common.operation'), fixed: 'right', width: WIDE_ACTION_COLUMN_WIDTH,
       render: (_, record) => (
         <Space>
           <Button type="link" size="small" onClick={() => handleViewDetail(record)}>
             {t('common.detail')}
           </Button>
-          <Button
-            type="link" size="small"
-            disabled={!record.can_rollback || record.storage_status !== 'valid'}
-            onClick={() => handleRollback(record)}
-            icon={<RollbackOutlined />}
-          >
+	          <Button
+	            type="link" size="small"
+	            disabled={!record.can_rollback || record.storage_status !== 'valid' || !record.effective_actions?.includes('rollback')}
+	            title={!record.effective_actions?.includes('rollback') ? '无回退权限' : undefined}
+	            onClick={() => handleRollback(record)}
+	            icon={<RollbackOutlined />}
+	          >
             {t('versionRollback.rollback')}
           </Button>
         </Space>
@@ -152,43 +235,36 @@ export default function VersionRollback() {
 
   return (
     <>
-      <Card title={t('versionRollback.title')} style={{ marginBottom: 16 }}>
-        <Row gutter={[16, 12]}>
-          <Col>
+      <PageHeader title={t('versionRollback.title')} description={t('pageIntro.versionRollback')} />
+      <Card style={{ marginBottom: 16 }}>
+        <PageToolbar style={{ marginBottom: 0 }}>
             <Select
               placeholder={t('common.datasource')} allowClear style={{ width: 180 }}
               options={dsOptions}
               value={datasourceId}
               onChange={v => { setDatasourceId(v); setPage(1); }}
             />
-          </Col>
-          <Col>
             <Input placeholder={t('common.tableName')} allowClear style={{ width: 160 }}
               value={tableName}
               onChange={e => { setTableName(e.target.value); setPage(1); }}
             />
-          </Col>
-          <Col>
+            <Input placeholder={t('versionRollback.versionNo')} allowClear style={{ width: 190 }}
+              value={backupVersionNo}
+              onChange={e => { setBackupVersionNo(e.target.value); setPage(1); }}
+            />
             <Input placeholder={t('common.operator')} allowClear style={{ width: 120 }}
               value={operatorUser}
               onChange={e => { setOperatorUser(e.target.value); setPage(1); }}
             />
-          </Col>
-          <Col>
             <RangePicker showTime
               value={timeRange}
               onChange={v => { setTimeRange(v as any); setPage(1); }}
             />
-          </Col>
-          <Col>
-            <Button type="primary" onClick={() => { setPage(1); fetchData(); }}>{t('common.search')}</Button>
-          </Col>
-          <Col>
+            <Button type="primary" onClick={() => { syncBackupVersionParam(backupVersionNo); setPage(1); fetchData(); }}>{t('common.search')}</Button>
             <Button onClick={() => {
-              setDatasourceId(undefined); setTableName(''); setOperatorUser(''); setTimeRange(null); setPage(1);
+              setDatasourceId(undefined); setTableName(''); setBackupVersionNo(''); setOperatorUser(''); setTimeRange(null); syncBackupVersionParam(''); setPage(1);
             }}>{t('common.reset')}</Button>
-          </Col>
-        </Row>
+        </PageToolbar>
       </Card>
 
       <Card>
@@ -197,20 +273,23 @@ export default function VersionRollback() {
           columns={columns}
           dataSource={data}
           loading={loading}
-          scroll={{ x: 1400 }}
-          pagination={{
+          scroll={tableScroll(1400)}
+          pagination={createStandardPagination({
             current: page, pageSize, total,
-            showSizeChanger: true, pageSizeOptions: ['20', '50', '100'],
             showTotal: (total) => t('common.total', { count: total }),
             onChange: (p, ps) => { setPage(p); setPageSize(ps); },
-          }}
+          })}
+          locale={createTableLocale(t('common.noData'))}
         />
       </Card>
 
-      {/* Detail Modal */}
-      <Modal
-        title={t('versionRollback.detailTitle')} open={detailVisible} width={700}
-        onCancel={() => setDetailVisible(false)} footer={null}
+      {/* Detail Drawer */}
+      <DetailDrawer
+        title={t('versionRollback.detailTitle')}
+        subtitle={detail?.backup_version_no}
+        open={detailVisible}
+        width={DETAIL_DRAWER_WIDTH}
+        onClose={() => setDetailVisible(false)}
         loading={detailLoading}
       >
         {detail && (
@@ -249,7 +328,7 @@ export default function VersionRollback() {
             )}
           </Descriptions>
         )}
-      </Modal>
+      </DetailDrawer>
 
       {/* Rollback Confirmation Modal */}
       <Modal
@@ -264,28 +343,40 @@ export default function VersionRollback() {
         onOk={confirmRollback}
         confirmLoading={rollbackLoading}
         okText={t('versionRollback.confirmRollback')}
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger: true, disabled: rollbackPreviewLoading || rollbackPreview?.can_rollback === false }}
       >
         {rollbackTarget && (
-          <>
-            <Descriptions column={1} size="small" style={{ marginBottom: 16 }}>
-              <Descriptions.Item label={t('versionRollback.targetTable')}>{rollbackTarget.table_alias || rollbackTarget.table_name}</Descriptions.Item>
-              <Descriptions.Item label={t('versionRollback.versionNo')}>{rollbackTarget.backup_version_no}</Descriptions.Item>
-              <Descriptions.Item label={t('versionRollback.backupTime')}>{formatBeijingTime(rollbackTarget.backup_time)}</Descriptions.Item>
-              <Descriptions.Item label={t('versionRollback.backupRecordCount')}>{t('versionRollback.records', { count: rollbackTarget.record_count })}</Descriptions.Item>
-            </Descriptions>
-            <div style={{
-              padding: '12px 16px', background: '#fff7e6', border: '1px solid #ffd591',
-              borderRadius: 6, marginTop: 8,
-            }}>
-              <Text type="warning" strong>{t('versionRollback.riskWarning')}</Text>
-              <ul style={{ margin: '8px 0 0', paddingLeft: 20 }}>
-                <li>{t('versionRollback.riskTip1')}</li>
-                <li>{t('versionRollback.riskTip2')}</li>
-                <li>{t('versionRollback.riskTip3')}</li>
-              </ul>
-            </div>
-          </>
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            {rollbackPreviewLoading && <Alert type="info" showIcon message="正在预演回退影响范围..." />}
+            {rollbackPreview?.blocking_warnings?.map((warning) => (
+              <Alert key={warning} type="error" showIcon message={warning} />
+            ))}
+            {rollbackPreview?.warnings?.map((warning) => (
+              <Alert key={warning} type="warning" showIcon message={warning} />
+            ))}
+            <DangerConfirmContent
+              message={t('versionRollback.riskWarning')}
+              description={t('versionRollback.confirmRollback')}
+              items={[
+                { label: t('versionRollback.targetTable'), value: rollbackTarget.table_alias || rollbackTarget.table_name },
+                { label: t('versionRollback.versionNo'), value: rollbackTarget.backup_version_no },
+                { label: t('versionRollback.backupTime'), value: formatBeijingTime(rollbackTarget.backup_time) },
+                {
+                  label: '当前表记录数',
+                  value: rollbackPreview ? t('versionRollback.records', { count: rollbackPreview.current_record_count }) : '-',
+                },
+                {
+                  label: t('versionRollback.backupRecordCount'),
+                  value: rollbackPreview ? t('versionRollback.records', { count: rollbackPreview.backup_record_count }) : t('versionRollback.records', { count: rollbackTarget.record_count }),
+                },
+              ]}
+              warnings={[
+                t('versionRollback.riskTip1'),
+                t('versionRollback.riskTip2'),
+                t('versionRollback.riskTip3'),
+              ]}
+            />
+          </Space>
         )}
       </Modal>
     </>

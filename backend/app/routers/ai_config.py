@@ -3,7 +3,7 @@
 import json
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Optional, List
 
 from app.database import get_db
@@ -13,6 +13,7 @@ from app.ai.ai_client import AIClient
 from app.utils.crypto import decrypt_password
 from app.models import AIConfig, SystemSetting
 from app.i18n import t
+from app.utils.audit import log_operation
 
 router = APIRouter(prefix="/api/ai", tags=["AI Configuration"])
 
@@ -44,6 +45,8 @@ class AIConfigUpdate(BaseModel):
 
 
 class AITestRequest(BaseModel):
+    model_config = ConfigDict(protected_namespaces=())
+
     api_protocol: Optional[str] = None
     api_url: Optional[str] = None
     api_key: Optional[str] = None
@@ -79,6 +82,51 @@ DEFAULT_CLEANING_RULES = {
 }
 
 
+def _safe_ai_update_summary(data: dict) -> str:
+    parts = []
+    if "ai_enabled" in data:
+        parts.append(f"总开关={'开启' if data.get('ai_enabled') else '关闭'}")
+    if "engine_mode" in data:
+        parts.append(f"模式={data.get('engine_mode')}")
+    if data.get("local_model_name"):
+        parts.append(f"本地模型={data.get('local_model_name')}")
+    if data.get("cloud_platform_name"):
+        parts.append(f"云平台={data.get('cloud_platform_name')}")
+    if data.get("cloud_model_name"):
+        parts.append(f"云模型={data.get('cloud_model_name')}")
+    if "local_api_key" in data and data.get("local_api_key"):
+        parts.append("本地密钥=已更新")
+    if "cloud_api_key" in data and data.get("cloud_api_key"):
+        parts.append("云端密钥=已更新")
+    if isinstance(data.get("feature_flags"), dict):
+        enabled_count = sum(1 for enabled in data["feature_flags"].values() if enabled)
+        parts.append(f"功能开关={enabled_count}/{len(data['feature_flags'])}")
+    return "，".join(parts) or "更新 AI 配置"
+
+
+def _log_ai_operation(
+    db: Session,
+    op_type: str,
+    status: str,
+    operator: str,
+    message: str,
+    target_name: str | None = None,
+) -> None:
+    try:
+        log_operation(
+            db,
+            "AI配置",
+            op_type,
+            status,
+            target_name=target_name,
+            message=message,
+            operator=operator,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 # ── Endpoints ──
 
 @router.get("/config")
@@ -101,7 +149,27 @@ def put_config(
     # Convert bool → int for ai_enabled
     if "ai_enabled" in data:
         data["ai_enabled"] = 1 if data["ai_enabled"] else 0
-    return update_ai_config(db, data, operator=current_user.username)
+    try:
+        result = update_ai_config(db, data, operator=current_user.username)
+        _log_ai_operation(
+            db,
+            "更新AI配置",
+            "success",
+            current_user.username,
+            _safe_ai_update_summary(data),
+            target_name=result.get("engine_mode"),
+        )
+        return result
+    except Exception as exc:
+        db.rollback()
+        _log_ai_operation(
+            db,
+            "更新AI配置",
+            "failed",
+            current_user.username,
+            f"更新 AI 配置失败：{str(exc)[:300]}",
+        )
+        raise
 
 
 @router.post("/config/test")
@@ -147,6 +215,14 @@ async def test_connection(
                     api_protocol = row.cloud_api_protocol or "openai"
 
     if not api_url or not model_name:
+        _log_ai_operation(
+            db,
+            "测试AI连接",
+            "failed",
+            current_user.username,
+            "测试 AI 连接失败：缺少 API 地址或模型名",
+            target_name=body.test_mode or "cloud",
+        )
         raise HTTPException(status_code=400, detail=t("ai.config_provide_url_model"))
 
     client = AIClient(
@@ -159,6 +235,14 @@ async def test_connection(
         timeout=15.0,
     )
     result = await client.test_connection()
+    _log_ai_operation(
+        db,
+        "测试AI连接",
+        "success" if result.get("ok") else "failed",
+        current_user.username,
+        f"测试 AI 连接：模式 {body.test_mode or 'stored'}，协议 {api_protocol}，模型 {model_name}，结果 {result.get('message', '')[:200]}",
+        target_name=model_name,
+    )
     return result
 
 
@@ -242,6 +326,13 @@ def put_cleaning_rules(
         db.add(row)
 
     db.commit()
+    _log_ai_operation(
+        db,
+        "更新导入清洗规则",
+        "success",
+        current_user.username,
+        f"更新导入清洗规则：{len(updates)} 项",
+    )
     return rules
 
 
@@ -274,4 +365,11 @@ def put_validate_config(
             db.add(row)
 
     db.commit()
+    _log_ai_operation(
+        db,
+        "更新智能校验配置",
+        "success",
+        current_user.username,
+        f"更新智能校验配置：{', '.join(updates.keys()) or '无变更'}",
+    )
     return get_validate_config(db=db, current_user=current_user)

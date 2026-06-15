@@ -13,11 +13,19 @@ import {
 import type { Datasource } from '../../api/datasource';
 import { useTranslation } from 'react-i18next';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
+import { useProjectContext } from '../../context/ProjectContext';
+import {
+  MULTI_ACTION_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  tableScroll,
+} from '../../utils/tableUi';
 
 export default function DatasourceList() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
+  const { projectId } = useProjectContext();
   const [data, setData] = useState<Datasource[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -45,9 +53,14 @@ export default function DatasourceList() {
   ];
 
   const fetchData = async () => {
+    if (!projectId) {
+      setData([]);
+      setTotal(0);
+      return;
+    }
     setLoading(true);
     try {
-      const params: Record<string, unknown> = { page, page_size: pageSize };
+      const params: Record<string, unknown> = { project_id: projectId, page, page_size: pageSize };
       if (keyword) params.keyword = keyword;
       if (dbType) params.db_type = dbType;
       if (status) params.status = status;
@@ -64,7 +77,7 @@ export default function DatasourceList() {
     }
   };
 
-  useEffect(() => { fetchData(); }, [page, pageSize]);
+  useEffect(() => { fetchData(); }, [page, pageSize, projectId]);
 
   const handleSearch = () => { setPage(1); fetchData(); };
 
@@ -126,7 +139,7 @@ export default function DatasourceList() {
     },
     { title: t('common.remark'), dataIndex: 'remark', width: 150, ellipsis: true },
     {
-      title: t('common.operation'), width: 240, fixed: 'right',
+      title: t('common.operation'), width: MULTI_ACTION_COLUMN_WIDTH, fixed: 'right',
       render: (_, record) => (
         <Space>
           <Button size="small" onClick={() => navigate(`/datasource/edit/${record.id}`)}>{t('common.edit')}</Button>
@@ -162,15 +175,15 @@ export default function DatasourceList() {
         columns={columns}
         dataSource={data}
         loading={loading}
-        scroll={{ x: 1200 }}
-        pagination={{
+        scroll={tableScroll(1200)}
+        pagination={createStandardPagination({
           current: page,
           pageSize,
           total,
-          showSizeChanger: true,
           showTotal: t_count => t('common.total', { count: t_count }),
           onChange: (p, ps) => { setPage(p); setPageSize(ps); },
-        }}
+        })}
+        locale={createTableLocale(t('common.noData'))}
       />
     </Card>
   );

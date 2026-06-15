@@ -10,6 +10,8 @@ from app.database import get_db
 
 from app.plugin_loader import get_all_plugins_full, toggle_plugin
 from app.i18n import t
+from app.utils.audit import log_operation
+from app.utils.plugin_guard import is_plugin_authorized_for_user
 
 router = APIRouter(prefix="/api/plugins", tags=["plugins"])
 
@@ -27,26 +29,13 @@ class ToggleResponse(BaseModel):
 @router.get("/all")
 def list_all_plugins(current_user=Depends(get_current_user), db: Session = Depends(get_db)):
     """Return all plugins with layer/category/enabled status (for plugin center)."""
-    from app.models import TrialActivation, _now_bjt
-
     plugins = get_all_plugins_full()
-
-    # Check trial activation for extension authorization
-    has_active_trial = False
-    try:
-        now = _now_bjt()
-        trial = db.query(TrialActivation).filter(
-            TrialActivation.expires_at > now.replace(tzinfo=None)
-        ).first()
-        has_active_trial = trial is not None
-    except Exception:
-        pass
 
     for p in plugins:
         if p.get("layer") == "builtin":
             p["authorized"] = True
         else:
-            p["authorized"] = has_active_trial
+            p["authorized"] = is_plugin_authorized_for_user(p.get("name"), current_user, db)
 
     return {"plugins": plugins}
 
@@ -55,9 +44,10 @@ def list_all_plugins(current_user=Depends(get_current_user), db: Session = Depen
 def toggle_plugin_status(
     plugin_id: str,
     body: ToggleRequest,
-    current_user=Depends(require_role("admin")),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_role("superadmin")),
 ):
-    """Enable or disable an extension plugin (admin only)."""
+    """Enable or disable an extension plugin (superadmin only)."""
     try:
         new_state = toggle_plugin(
             plugin_id,
@@ -65,12 +55,35 @@ def toggle_plugin_status(
             operator=current_user.username,
         )
         action = t("user.enable") if new_state else t("user.disable")
+        log_operation(
+            db,
+            "插件管理",
+            action,
+            "success",
+            target_code=plugin_id,
+            target_name=plugin_id,
+            message=f"{action}插件 {plugin_id}",
+            operator=current_user.username,
+        )
+        db.commit()
         return ToggleResponse(
             plugin_id=plugin_id,
             enabled=new_state,
             message=t("plugin.toggled", action=action),
         )
     except ValueError as e:
+        db.rollback()
+        log_operation(
+            db,
+            "插件管理",
+            "启停插件",
+            "failed",
+            target_code=plugin_id,
+            target_name=plugin_id,
+            message=f"启停插件 {plugin_id} 失败：{str(e)[:300]}",
+            operator=current_user.username,
+        )
+        db.commit()
         raise HTTPException(status_code=400, detail=str(e))
 
 

@@ -4,11 +4,12 @@ import {
   Card, Descriptions, Form, Switch, InputNumber, Button, Space, message, Table, Tag, Spin,
 } from 'antd';
 import {
-  getTableConfig, updateTableConfig, getSampleData, checkStructure, syncFields,
-  type TableConfig as TC, type SampleDataResponse,
+  getTableConfig, updateTableConfig, getSampleData, checkStructure, syncFields, listFields,
+  type TableConfig as TC, type SampleDataResponse, type FieldConfig,
 } from '../../api/tableConfig';
 import { useTranslation } from 'react-i18next';
 import { formatBeijingTime } from '../../utils/formatTime';
+import { createTableLocale, tableScroll } from '../../utils/tableUi';
 
 export default function TableConfigDetail() {
   const { t } = useTranslation();
@@ -18,6 +19,7 @@ export default function TableConfigDetail() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sample, setSample] = useState<SampleDataResponse | null>(null);
+  const [fields, setFields] = useState<FieldConfig[]>([]);
   const [form] = Form.useForm();
 
   const tcId = Number(id);
@@ -25,12 +27,14 @@ export default function TableConfigDetail() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [tcRes, sampleRes] = await Promise.all([
+      const [tcRes, sampleRes, fieldsRes] = await Promise.all([
         getTableConfig(tcId),
         getSampleData(tcId, 5).catch(() => null),
+        listFields(tcId).catch(() => null),
       ]);
       setTc(tcRes.data);
       if (sampleRes) setSample(sampleRes.data);
+      setFields(fieldsRes?.data || []);
       form.setFieldsValue({
         allow_export_current: tcRes.data.allow_export_current === 1,
         allow_export_all: tcRes.data.allow_export_all === 1,
@@ -97,8 +101,26 @@ export default function TableConfigDetail() {
   const structColor: Record<string, string> = { normal: 'green', changed: 'red', error: 'orange' };
   const structTextKey: Record<string, string> = { normal: 'tableConfig.structureNormal', changed: 'tableConfig.structureChanged', error: 'tableConfig.structureError' };
 
+  const getSampleColumnAlias = (columnName: string) => {
+    const field = fields.find(f => f.field_name === columnName)
+      || fields.find(f => f.field_name.toLowerCase() === columnName.toLowerCase());
+    const alias = field?.field_alias?.trim();
+    return alias && alias !== columnName ? alias : columnName;
+  };
+
+  const renderSampleColumnTitle = (columnName: string) => {
+    const alias = getSampleColumnAlias(columnName);
+    if (alias === columnName) return columnName;
+    return (
+      <div style={{ lineHeight: 1.25 }}>
+        <div>{alias}</div>
+        <div style={{ color: '#8c8c8c', fontSize: 12, fontWeight: 400 }}>{columnName}</div>
+      </div>
+    );
+  };
+
   const sampleColumns = sample?.columns.map(c => ({
-    title: c, dataIndex: c, key: c, ellipsis: true, width: 140,
+    title: renderSampleColumnTitle(c), dataIndex: c, key: c, ellipsis: true, width: 170,
   })) || [];
   const sampleData = sample?.rows.map((row, idx) => {
     const obj: Record<string, unknown> = { _key: idx };
@@ -154,7 +176,15 @@ export default function TableConfigDetail() {
 
       <Card title={t('tableDetail.sampleData')}>
         {sample && sample.rows.length > 0 ? (
-          <Table rowKey="_key" columns={sampleColumns} dataSource={sampleData} size="small" pagination={false} scroll={{ x: sampleColumns.length * 140 }} />
+          <Table
+            rowKey="_key"
+            columns={sampleColumns}
+            dataSource={sampleData}
+            size="small"
+            pagination={false}
+            scroll={tableScroll(sampleColumns.length * 170)}
+            locale={createTableLocale(t('common.noData'))}
+          />
         ) : (
           <div>{t('tableDetail.noSampleData')}</div>
         )}

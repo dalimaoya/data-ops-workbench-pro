@@ -15,6 +15,7 @@ export interface BackupVersion {
   record_count?: number;
   storage_status: string;
   can_rollback: number;
+  effective_actions?: string[];
   operator_user: string;
 }
 
@@ -40,6 +41,7 @@ export interface BackupVersionDetail extends BackupVersion {
 export interface RollbackResult {
   success: boolean;
   message: string;
+  rollback_batch_no: string;
   backup_version_no: string;
   pre_rollback_backup_no: string;
   pre_rollback_backup_table: string;
@@ -49,11 +51,26 @@ export interface RollbackResult {
   finished_at: string;
 }
 
+export interface RollbackPreview {
+  backup_version_no: string;
+  table_name: string;
+  source_db_name?: string;
+  source_schema_name?: string;
+  current_record_count: number;
+  backup_record_count: number;
+  can_rollback: boolean;
+  warnings: string[];
+  blocking_warnings: string[];
+}
+
 export const listBackupVersions = (params?: Record<string, unknown>) =>
   api.get<{ total: number; items: BackupVersion[] }>('/backup-versions', { params });
 
 export const getBackupVersionDetail = (id: number) =>
   api.get<BackupVersionDetail>(`/backup-versions/${id}`);
+
+export const previewRollbackVersion = (id: number) =>
+  api.get<RollbackPreview>(`/backup-versions/${id}/preview`);
 
 export const rollbackVersion = (id: number) =>
   api.post<RollbackResult>(`/backup-versions/${id}/rollback`);

@@ -59,7 +59,7 @@ export interface ImportLog {
 export interface WritebackLogItem {
   id: number;
   writeback_batch_no: string;
-  import_task_id: number;
+  import_task_id: number | null;
   datasource_id: number;
   datasource_name?: string;
   table_config_id: number;
@@ -76,10 +76,25 @@ export interface WritebackLogItem {
   deleted_row_count: number;
   writeback_status: string;
   writeback_message?: string;
+  failed_detail_json?: string;
   operator_user: string;
   started_at?: string;
   finished_at?: string;
   created_at?: string;
+}
+
+export interface WritebackLogQuery {
+  datasource_id?: number;
+  table_name?: string;
+  operator_user?: string;
+  writeback_status?: string;
+  writeback_batch_no?: string;
+  keyword?: string;
+  start_time?: string;
+  end_time?: string;
+  page?: number;
+  page_size?: number;
+  [key: string]: unknown;
 }
 
 export interface FieldChangeItem {
@@ -93,8 +108,23 @@ export interface FieldChangeItem {
   created_at?: string;
 }
 
+export interface SchedulerLogItem {
+  id: number;
+  task_id: number;
+  task_name: string;
+  task_type?: string;
+  status: string;
+  result_summary?: string;
+  error_message?: string;
+  started_at?: string;
+  finished_at?: string;
+}
+
 export const listSystemLogs = (params?: Record<string, unknown>) =>
   api.get<{ total: number; items: SystemLog[] }>('/logs/system', { params });
+
+export const listSystemLogModules = () =>
+  api.get<{ items: string[] }>('/logs/system/modules');
 
 export const listExportLogs = (params?: Record<string, unknown>) =>
   api.get<{ total: number; items: ExportLog[] }>('/logs/export', { params });
@@ -102,8 +132,11 @@ export const listExportLogs = (params?: Record<string, unknown>) =>
 export const listImportLogs = (params?: Record<string, unknown>) =>
   api.get<{ total: number; items: ImportLog[] }>('/logs/import', { params });
 
-export const listWritebackLogs = (params?: Record<string, unknown>) =>
+export const listWritebackLogs = (params?: WritebackLogQuery) =>
   api.get<{ total: number; items: WritebackLogItem[] }>('/logs/writeback', { params });
+
+export const listSchedulerLogs = (params?: Record<string, unknown>) =>
+  api.get<{ total: number; items: SchedulerLogItem[] }>('/logs/scheduler', { params });
 
 // v2.0: 逐字段变更明细
 export const listFieldChanges = (writebackLogId: number, params?: Record<string, unknown>) =>

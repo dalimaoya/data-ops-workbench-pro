@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.models import TableConfig, FieldConfig
 from app.ai.ai_engine import AIEngine
+from app.services.project_memory import find_project_memory_match
+from app.services.project_permissions import apply_table_config_resource_permission_filter
 
 
 # ── Built-in synonym table for government/enterprise statistics ──
@@ -55,6 +57,9 @@ def match_tables(
     extracted_tables: List[Dict[str, Any]],
     db: Session,
     use_ai: bool = False,
+    project_id: Optional[int] = None,
+    folder_id: Optional[int] = None,
+    user=None,
 ) -> List[Dict[str, Any]]:
     """Match extracted tables to managed tables (table_config).
 
@@ -62,10 +67,21 @@ def match_tables(
       - table_index, source_title, candidates: [{table_config_id, table_name, table_alias, confidence, match_reason}]
     """
     # Load all managed tables with their fields
-    managed_tables = db.query(TableConfig).filter(
+    query = db.query(TableConfig).filter(
         TableConfig.is_deleted == 0,
         TableConfig.status == "enabled",
-    ).all()
+    )
+    if project_id:
+        query = query.filter(TableConfig.project_id == project_id)
+    if user is not None:
+        query = apply_table_config_resource_permission_filter(
+            db,
+            query,
+            user,
+            project_id=project_id,
+            action="import",
+        )
+    managed_tables = query.all()
 
     managed_info = []
     for mt in managed_tables:
@@ -84,11 +100,34 @@ def match_tables(
                     norm_syns = [_normalize_text(s) for s in syn_group]
                     if _normalize_text(f.field_alias) in norm_syns:
                         field_aliases.update(norm_syns)
+            memory_match = find_project_memory_match(
+                db,
+                project_id=project_id or mt.project_id,
+                folder_id=folder_id,
+                memory_type="field_alias",
+                key=f.field_name,
+            )
+            if memory_match:
+                field_aliases.add(_normalize_text(memory_match["value"]))
+                field_aliases.update(_normalize_text(alias) for alias in memory_match.get("aliases", []))
+
+        table_aliases = {_normalize_text(mt.table_alias or mt.table_name)}
+        memory_table_match = find_project_memory_match(
+            db,
+            project_id=project_id or mt.project_id,
+            folder_id=folder_id,
+            memory_type="table_alias",
+            key=mt.table_name,
+        )
+        if memory_table_match:
+            table_aliases.add(_normalize_text(memory_table_match["value"]))
+            table_aliases.update(_normalize_text(alias) for alias in memory_table_match.get("aliases", []))
 
         managed_info.append({
             "id": mt.id,
             "table_name": mt.table_name,
             "table_alias": mt.table_alias or mt.table_name,
+            "table_aliases": table_aliases,
             "table_comment": mt.table_comment or "",
             "field_names": field_names,
             "field_aliases": field_aliases,
@@ -126,10 +165,14 @@ def match_tables(
                 norm_title = _normalize_text(source_title)
                 norm_alias = _normalize_text(mi["table_alias"])
                 norm_comment = _normalize_text(mi["table_comment"])
+                memory_aliases = [alias for alias in mi.get("table_aliases", set()) if alias and alias != norm_alias]
 
                 if norm_alias and (norm_alias in norm_title or norm_title in norm_alias):
                     score += 0.4
                     reasons.append("标题匹配")
+                elif any(alias in norm_title or norm_title in alias for alias in memory_aliases):
+                    score += 0.55
+                    reasons.append("项目记忆匹配")
                 elif norm_comment and (norm_comment in norm_title or norm_title in norm_comment):
                     score += 0.3
                     reasons.append("注释匹配")
@@ -235,6 +278,8 @@ def map_fields(
     target_table_id: int,
     db: Session,
     use_ai: bool = False,
+    project_id: Optional[int] = None,
+    folder_id: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """Map source columns to target table fields using 3-tier matching.
 
@@ -245,6 +290,11 @@ def map_fields(
         FieldConfig.table_config_id == target_table_id,
         FieldConfig.is_deleted == 0,
     ).order_by(FieldConfig.field_order_no).all()
+    table_cfg = db.query(TableConfig).filter(
+        TableConfig.id == target_table_id,
+        TableConfig.is_deleted == 0,
+    ).first()
+    resolved_project_id = project_id or (table_cfg.project_id if table_cfg else None)
 
     target_fields = []
     for f in fields:
@@ -265,6 +315,25 @@ def map_fields(
         best_confidence = 0.0
         best_type = "unmatched"
         all_candidates = []
+
+        memory_target, memory_item = _match_project_memory_field(
+            db,
+            source_column=src_col,
+            target_fields=target_fields,
+            used_targets=used_targets,
+            project_id=resolved_project_id,
+            folder_id=folder_id,
+        )
+        if memory_target:
+            best_match = memory_target
+            best_confidence = max(float(memory_item.get("confidence") or 0), 0.96)
+            best_type = "project_memory"
+            all_candidates.append({
+                "field_name": memory_target["field_name"],
+                "field_alias": memory_target["field_alias"],
+                "confidence": round(min(best_confidence, 1.0), 2),
+                "match_type": "project_memory",
+            })
 
         for tf in target_fields:
             if tf["field_name"] in used_targets:
@@ -289,13 +358,14 @@ def map_fields(
                     "match_type": mtype,
                 })
 
-            if conf > best_confidence:
+            if not memory_target and conf > best_confidence:
                 best_confidence = conf
                 best_match = tf
                 best_type = mtype
 
         # Sort candidates
         all_candidates.sort(key=lambda c: c["confidence"], reverse=True)
+        all_candidates = _dedupe_candidates(all_candidates)
 
         mapping = {
             "source_column": src_col,
@@ -320,6 +390,96 @@ def map_fields(
             pass
 
     return mappings
+
+
+def _dedupe_candidates(candidates: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    seen = set()
+    deduped = []
+    for candidate in candidates:
+        field_name = candidate.get("field_name")
+        if field_name in seen:
+            continue
+        seen.add(field_name)
+        deduped.append(candidate)
+    return deduped
+
+
+def _match_project_memory_field(
+    db: Session,
+    *,
+    source_column: str,
+    target_fields: List[Dict],
+    used_targets: set,
+    project_id: Optional[int],
+    folder_id: Optional[int],
+) -> tuple[Optional[Dict], Optional[dict]]:
+    """Resolve a source header through project memory before fuzzy/AI matching."""
+    if not project_id:
+        return None, None
+
+    import_memory = find_project_memory_match(
+        db,
+        project_id=project_id,
+        folder_id=folder_id,
+        memory_type="import_mapping",
+        key=source_column,
+    )
+    if import_memory:
+        target = _resolve_memory_target_field(import_memory, target_fields)
+        if target and target["field_name"] not in used_targets:
+            return target, import_memory
+
+    field_memory = find_project_memory_match(
+        db,
+        project_id=project_id,
+        folder_id=folder_id,
+        memory_type="field_alias",
+        key=source_column,
+        include_value=True,
+    )
+    if field_memory:
+        target = _resolve_memory_target_field(field_memory, target_fields)
+        if target and target["field_name"] not in used_targets:
+            return target, field_memory
+
+    return None, None
+
+
+def _resolve_memory_target_field(memory_item: dict, target_fields: List[Dict]) -> Optional[Dict]:
+    candidate_values = [memory_item.get("value"), memory_item.get("key"), *(memory_item.get("aliases") or [])]
+    parsed_value = _parse_memory_value(memory_item.get("value"))
+    if parsed_value:
+        candidate_values = parsed_value + candidate_values
+
+    for value in candidate_values:
+        if not value:
+            continue
+        normalized = _normalize_text(str(value))
+        for tf in target_fields:
+            if normalized in {
+                _normalize_text(tf["field_name"]),
+                _normalize_text(tf["field_alias"]),
+            }:
+                return tf
+    return None
+
+
+def _parse_memory_value(value: object) -> list[str]:
+    if not isinstance(value, str):
+        return []
+    try:
+        parsed = json.loads(value)
+    except Exception:
+        return []
+    if isinstance(parsed, dict):
+        values = []
+        for key in ("target_field", "field_name", "target_alias", "field_alias", "value"):
+            if parsed.get(key):
+                values.append(str(parsed[key]))
+        return values
+    if isinstance(parsed, list):
+        return [str(item) for item in parsed if item]
+    return []
 
 
 def _fuzzy_match(

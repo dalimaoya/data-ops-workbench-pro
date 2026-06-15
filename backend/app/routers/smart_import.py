@@ -14,6 +14,8 @@ from app.utils.auth import get_current_user
 from app.ai.file_parser import parse_file
 from app.ai.smart_import_engine import match_tables, map_fields, _normalize_text, _jaccard_similarity
 from app.i18n import t
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
+from app.services.project_permissions import apply_related_table_resource_permission_filter
 
 router = APIRouter(prefix="/api/ai/import", tags=["Smart Import"])
 
@@ -37,12 +39,16 @@ class TableDataItem(BaseModel):
 class MatchTablesRequest(BaseModel):
     tables: List[TableDataItem]
     use_ai: bool = False
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
 
 
 class MapFieldsRequest(BaseModel):
     source_headers: List[str]
     target_table_id: int
     use_ai: bool = False
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
 
 
 class MappingTemplateCreate(BaseModel):
@@ -103,7 +109,14 @@ def match_tables_endpoint(
 ):
     """Match extracted tables to managed tables."""
     tables_data = [t.model_dump() for t in req.tables]
-    results = match_tables(tables_data, db, use_ai=req.use_ai)
+    results = match_tables(
+        tables_data,
+        db,
+        user=current_user,
+        use_ai=req.use_ai,
+        project_id=req.project_id,
+        folder_id=req.folder_id,
+    )
     return {"success": True, "data": results}
 
 
@@ -116,15 +129,19 @@ def map_fields_endpoint(
     current_user=Depends(get_current_user),
 ):
     """Map source columns to target table fields."""
-    # Check target table exists
-    table_cfg = db.query(TableConfig).filter(
-        TableConfig.id == req.target_table_id,
-        TableConfig.is_deleted == 0,
-    ).first()
-    if not table_cfg:
-        raise HTTPException(status_code=404, detail="Target table not found")
+    try:
+        table_cfg = get_table_config(db, req.target_table_id, current_user, action="import")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    mappings = map_fields(req.source_headers, req.target_table_id, db, use_ai=req.use_ai)
+    mappings = map_fields(
+        req.source_headers,
+        req.target_table_id,
+        db,
+        use_ai=req.use_ai,
+        project_id=req.project_id or table_cfg.project_id,
+        folder_id=req.folder_id,
+    )
 
     # Also check for matching templates
     template_match = _find_matching_template(req.source_headers, req.target_table_id, db)
@@ -149,7 +166,20 @@ def list_mapping_templates(
     """List all mapping templates."""
     q = db.query(MappingTemplate).filter(MappingTemplate.is_deleted == 0)
     if target_table_id is not None:
+        try:
+            get_table_config(db, target_table_id, current_user, action="import")
+        except MaintenanceLookupError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
         q = q.filter(MappingTemplate.target_table_id == target_table_id)
+    else:
+        q = apply_related_table_resource_permission_filter(
+            db,
+            q,
+            user=current_user,
+            project_id=None,
+            table_id_column=MappingTemplate.target_table_id,
+            action="import",
+        )
     templates = q.order_by(MappingTemplate.updated_at.desc()).all()
 
     result = []
@@ -177,6 +207,10 @@ def create_mapping_template(
     current_user=Depends(get_current_user),
 ):
     """Create a new mapping template."""
+    try:
+        get_table_config(db, req.target_table_id, current_user, action="import")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     username = current_user.get("username", "system") if isinstance(current_user, dict) else getattr(current_user, "username", "system")
 
     template = MappingTemplate(
@@ -208,6 +242,10 @@ def update_mapping_template(
     ).first()
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    try:
+        get_table_config(db, template.target_table_id, current_user, action="import")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     username = current_user.get("username", "system") if isinstance(current_user, dict) else getattr(current_user, "username", "system")
 
@@ -234,6 +272,10 @@ def delete_mapping_template(
     ).first()
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
+    try:
+        get_table_config(db, template.target_table_id, current_user, action="import")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     template.is_deleted = 1
     db.commit()

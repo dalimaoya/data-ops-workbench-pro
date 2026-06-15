@@ -19,6 +19,8 @@ from app.utils.remote_db import list_databases
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user, require_role
 from app.utils.permissions import get_permitted_datasource_ids
+from app.services.project_context import bind_project_resource, resolve_project_id
+from app.services.project_permissions import apply_table_config_resource_permission_filter
 from app.models import UserAccount
 from app.i18n import t
 
@@ -72,12 +74,24 @@ def _check_one_ds(ds_id: int, db_type: str, host: str, port: int,
 
 
 @router.get("/online-status")
-def batch_online_status(db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+def batch_online_status(
+    project_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
     """批量检测所有数据源在线状态（并发+60s 缓存）。"""
     now = _time.time()
-    sources = db.query(DatasourceConfig).filter(
+    q = db.query(DatasourceConfig).filter(
         DatasourceConfig.is_deleted == 0, DatasourceConfig.status == "enabled"
-    ).all()
+    )
+    if project_id:
+        q = q.filter(DatasourceConfig.project_id == project_id)
+    permitted_ids = get_permitted_datasource_ids(db, user)
+    if permitted_ids is not None:
+        if not permitted_ids:
+            return {"status": {}}
+        q = q.filter(DatasourceConfig.id.in_(permitted_ids))
+    sources = q.all()
 
     result = {}
     to_check = []
@@ -115,6 +129,7 @@ def list_datasources(
     db_type: Optional[str] = None,
     status: Optional[str] = None,
     keyword: Optional[str] = None,
+    project_id: Optional[int] = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
@@ -131,6 +146,8 @@ def list_datasources(
         q = q.filter(DatasourceConfig.db_type == db_type)
     if status:
         q = q.filter(DatasourceConfig.status == status)
+    if project_id:
+        q = q.filter(DatasourceConfig.project_id == project_id)
     if keyword:
         q = q.filter(DatasourceConfig.datasource_name.contains(keyword))
     return q.order_by(DatasourceConfig.id.desc()).offset((page - 1) * page_size).limit(page_size).all()
@@ -141,6 +158,7 @@ def count_datasources(
     db_type: Optional[str] = None,
     status: Optional[str] = None,
     keyword: Optional[str] = None,
+    project_id: Optional[int] = None,
     db: Session = Depends(get_db),
     user: UserAccount = Depends(get_current_user),
 ):
@@ -155,6 +173,8 @@ def count_datasources(
         q = q.filter(DatasourceConfig.db_type == db_type)
     if status:
         q = q.filter(DatasourceConfig.status == status)
+    if project_id:
+        q = q.filter(DatasourceConfig.project_id == project_id)
     if keyword:
         q = q.filter(DatasourceConfig.datasource_name.contains(keyword))
     return {"total": q.count()}
@@ -180,7 +200,9 @@ def get_datasource(ds_id: int, db: Session = Depends(get_db), user: UserAccount 
 
 @router.post("", response_model=DatasourceOut)
 def create_datasource(body: DatasourceCreate, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
+    project_id = resolve_project_id(db, body.project_id)
     row = DatasourceConfig(
+        project_id=project_id,
         datasource_code=_gen_code(db),
         datasource_name=body.datasource_name,
         db_type=body.db_type,
@@ -199,11 +221,20 @@ def create_datasource(body: DatasourceCreate, db: Session = Depends(get_db), use
     )
     db.add(row)
     db.flush()
+    bind_project_resource(
+        db,
+        project_id=project_id,
+        resource_type="datasource",
+        resource_id=row.id,
+        display_name=row.datasource_name,
+        operator=user.username,
+    )
     log_operation(db, "数据源管理", "创建数据源", "success",
                   target_id=row.id, target_code=row.datasource_code,
                   target_name=row.datasource_name,
                   message=f"创建数据源 {row.datasource_name}（{row.db_type}）",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=project_id)
     db.commit()
     db.refresh(row)
     return row
@@ -225,13 +256,23 @@ def update_datasource(ds_id: int, body: DatasourceUpdate, db: Session = Depends(
         updates["host"] = updates["host"].strip()
     for k, v in updates.items():
         setattr(row, k, v)
+    row.project_id = resolve_project_id(db, row.project_id)
     row.updated_by = user.username
     row.updated_at = _now_bjt()
+    bind_project_resource(
+        db,
+        project_id=row.project_id,
+        resource_type="datasource",
+        resource_id=row.id,
+        display_name=row.datasource_name,
+        operator=user.username,
+    )
     log_operation(db, "数据源管理", "编辑数据源", "success",
                   target_id=row.id, target_code=row.datasource_code,
                   target_name=row.datasource_name,
                   message=f"编辑数据源 {row.datasource_name}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=row.project_id)
     db.commit()
     db.refresh(row)
     return row
@@ -240,9 +281,18 @@ def update_datasource(ds_id: int, body: DatasourceUpdate, db: Session = Depends(
 @router.get("/{ds_id}/managed-count")
 def get_managed_table_count(ds_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
     """查询数据源下的纳管表数量（用于删除前确认）。"""
-    count = db.query(TableConfig).filter(
+    _check_ds_permission(db, user, ds_id)
+    query = db.query(TableConfig).filter(
         TableConfig.datasource_id == ds_id, TableConfig.is_deleted == 0
-    ).count()
+    )
+    query = apply_table_config_resource_permission_filter(
+        db,
+        query,
+        user=user,
+        project_id=None,
+        action="view",
+    )
+    count = query.count()
     return {"count": count}
 
 
@@ -278,7 +328,8 @@ def delete_datasource(
                   target_id=row.id, target_code=row.datasource_code,
                   target_name=row.datasource_name,
                   message=f"删除数据源 {row.datasource_name}" + (f"，级联删除 {deleted_tables} 张纳管表" if cascade else ""),
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=row.project_id)
     db.commit()
     return {"detail": t("datasource.deleted"), "deleted_tables": deleted_tables}
 
@@ -324,7 +375,8 @@ def restore_datasource(ds_id: int, db: Session = Depends(get_db), user: UserAcco
                   target_id=row.id, target_code=row.datasource_code,
                   target_name=row.datasource_name,
                   message=f"恢复已删除数据源 {row.datasource_name}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=row.project_id)
     db.commit()
     return {"detail": "数据源已恢复", "id": row.id}
 
@@ -363,6 +415,7 @@ def api_test_connection(body: TestConnectionRequest):
 
 @router.post("/{ds_id}/test", response_model=TestConnectionResponse)
 def test_existing_datasource(ds_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    _check_ds_permission(db, user, ds_id)
     row = db.query(DatasourceConfig).filter(
         DatasourceConfig.id == ds_id, DatasourceConfig.is_deleted == 0
     ).first()
@@ -382,6 +435,7 @@ def test_existing_datasource(ds_id: int, db: Session = Depends(get_db), user: Us
                   target_id=row.id, target_code=row.datasource_code,
                   target_name=row.datasource_name,
                   message=f"测试连接 {row.datasource_name}: {msg}",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=row.project_id)
     db.commit()
     return TestConnectionResponse(success=ok, message=msg)

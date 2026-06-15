@@ -20,3 +20,25 @@
   transform: translateY(-1px);
   transition: transform 0.15s ease;
 }
+
+.form-fill-view-switch {
+  width: 100%;
+  max-width: 560px;
+}
+
+.form-fill-view-switch .ant-segmented-group {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.form-fill-view-switch .ant-segmented-item {
+  flex: 1 1 96px;
+  min-width: 96px;
+}
+
+@media (max-width: 520px) {
+  .form-fill-view-switch .ant-segmented-item {
+    flex-basis: 72px;
+    min-width: 72px;
+  }
+}

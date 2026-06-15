@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Dropdown, Button, Space, Tag, Modal, Form, Input, message, Badge, List, Typography, Popover, Empty, Tabs } from 'antd';
+import { Dropdown, Button, Space, Tag, Modal, Form, Input, message, Badge, List, Typography, Popover, Empty, Tabs, Select } from 'antd';
 const { Text: TypoText } = Typography;
 import {
   DatabaseOutlined,
@@ -30,13 +30,13 @@ import {
   SendOutlined,
   LineChartOutlined,
   SwapOutlined,
-  ShopOutlined,
   ApiOutlined,
   CodeOutlined,
   SettingOutlined,
   AppstoreOutlined,
   SafetyCertificateOutlined,
   FundProjectionScreenOutlined,
+  FormOutlined,
 } from '@ant-design/icons';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../api/request';
@@ -46,6 +46,7 @@ import { getAlerts } from '../api/dashboard';
 import type { Alert } from '../api/dashboard';
 import type { NotificationItem } from '../api/notifications';
 import { useTranslation } from 'react-i18next';
+import { useProjectContext } from '../context/ProjectContext';
 
 const EXPANDED_WIDTH = 240;
 const COLLAPSED_WIDTH = 72;
@@ -80,7 +81,6 @@ const _ICON_MAP: Record<string, React.ReactNode> = {
   'SendOutlined': <SendOutlined />,
   'LineChartOutlined': <LineChartOutlined />,
   'SwapOutlined': <SwapOutlined />,
-  'ShopOutlined': <ShopOutlined />,
   'ApiOutlined': <ApiOutlined />,
   'CodeOutlined': <CodeOutlined />,
   'SafetyCertificateOutlined': <SafetyCertificateOutlined />,
@@ -94,66 +94,79 @@ interface PluginMenuDef {
   parentGroup?: string;     // key of parent submenu group, if nested
 }
 
-// ── Group 1: 数据运维 ──
-// Static items (always shown)
-const dataOpsStaticItems: MenuItem[] = [
+// ── Group 1: 数据接入 ──
+const dataAccessItems: MenuItem[] = [
   { key: '/', icon: <HomeOutlined />, labelKey: 'menu.dashboard' },
   { key: '/datasource', icon: <DatabaseOutlined />, labelKey: 'menu.datasource', roles: ['admin'] },
-  {
-    key: '/data-config-group',
-    icon: <TableOutlined />,
-    labelKey: 'menu.dataConfig',
-    roles: ['admin'],
-    children: [],
-  },
+];
+
+// ── Group 2: 库表纳管 ──
+const tableOnboardingItems: MenuItem[] = [
+  { key: '/table-config', icon: <TableOutlined />, labelKey: 'menu.singleTableConfig', roles: ['admin'] },
+];
+
+const tableOnboardingPluginDefs: PluginMenuDef[] = [
+  { pluginName: 'plugin-batch-ops', menuItem: { key: '/db-maintenance', icon: <DatabaseOutlined />, labelKey: 'menu.batchTableConfig', roles: ['admin', 'operator'] } },
+];
+
+// ── Group 3: 数据维护 ──
+const dataMaintenanceItems: MenuItem[] = [
   { key: '/data-maintenance', icon: <ToolOutlined />, labelKey: 'menu.dataMaintenance' },
+  { key: '/form-fill', icon: <FormOutlined />, labelKey: 'menu.formFill', roles: ['admin', 'operator'] },
 ];
 
-// Plugin items in 数据运维 group
-const dataOpsPluginDefs: PluginMenuDef[] = [
-  // 数据配置子菜单
-  { pluginName: '__static_table_config__', menuItem: { key: '/table-config', icon: <TableOutlined />, labelKey: 'menu.singleTableConfig', roles: ['admin'] }, parentGroup: '/data-config-group' },
-  { pluginName: 'plugin-batch-ops', menuItem: { key: '/db-maintenance', icon: <DatabaseOutlined />, labelKey: 'menu.batchTableConfig' }, parentGroup: '/data-config-group' },
-  // Top-level items in 数据运维
+const dataMaintenancePluginDefs: PluginMenuDef[] = [
+  { pluginName: 'plugin-smart-import', menuItem: { key: '/smart-import', icon: <ImportOutlined />, labelKey: 'menu.smartImport', roles: ['admin', 'operator'] } },
   { pluginName: 'plugin-data-compare', menuItem: { key: '/data-compare', icon: <SwapOutlined />, labelKey: 'menu.dataCompare', roles: ['admin', 'operator'] } },
-  { pluginName: 'plugin-approval', menuItem: { key: '/approval-center', icon: <AuditOutlined />, labelKey: 'menu.approvalCenter', roles: ['admin'] } },
+  { pluginName: 'plugin-approval', menuItem: { key: '/approval-center', icon: <AuditOutlined />, labelKey: 'menu.approvalCenter', roles: ['admin', 'operator'] } },
 ];
 
-// ── Group 2: 数据管理 ──
-const dataManagePluginDefs: PluginMenuDef[] = [
+// ── Group 4: 版本维护 ──
+const versionMaintenanceItems: MenuItem[] = [
+  { key: '/data-scene', icon: <FundProjectionScreenOutlined />, labelKey: 'menu.dataScene', roles: ['admin'] },
+];
+
+// ── Group 5: 数据回退 ──
+const dataRollbackItems: MenuItem[] = [
+  { key: '/version-rollback', icon: <HistoryOutlined />, labelKey: 'menu.versionRollback', roles: ['admin'] },
+];
+
+// ── Group 6: 库表管理 ──
+const tableManagementPluginDefs: PluginMenuDef[] = [
   { pluginName: 'plugin-db-manager', menuItem: { key: '/db-manager', icon: <ConsoleSqlOutlined />, labelKey: 'menu.dbManager', roles: ['admin'] } },
   { pluginName: 'plugin-sql-console', menuItem: { key: '/sql-console', icon: <CodeOutlined />, labelKey: 'menu.sqlConsole', roles: ['admin'] } },
 ];
 
-// ── Group 3: 智能功能 ──
-const smartPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-ai-assistant', menuItem: { key: '/ai-config', icon: <RobotOutlined />, labelKey: 'menu.aiConfig', roles: ['admin'] } },
-  // plugin-ai-predict has no standalone page (backend API only, invoked from data maintenance)
-  { pluginName: 'plugin-smart-import', menuItem: { key: '/smart-import', icon: <ImportOutlined />, labelKey: 'menu.smartImport' } },
+// ── Group 7: 日志审计 ──
+const logAuditItems: MenuItem[] = [
+  { key: '/log-center', icon: <FileTextOutlined />, labelKey: 'menu.logCenter' },
 ];
 
-// ── Group 4: 运维监控 ──
-const monitorPluginDefs: PluginMenuDef[] = [
+const logAuditPluginDefs: PluginMenuDef[] = [
   { pluginName: 'plugin-health-check', menuItem: { key: '/health-check', icon: <MedicineBoxOutlined />, labelKey: 'menu.healthCheck', roles: ['admin'] } },
-  // 数据趋势已合并到工作台总览
-  // { pluginName: 'plugin-data-trend', menuItem: { key: '/data-trend', icon: <LineChartOutlined />, labelKey: 'menu.dataTrend', roles: ['admin', 'operator'] } },
+  // 数据趋势已合并到工作台总览，审计报告导出目前无独立前端入口。
+];
+
+// ── Group 8: 自动化与通知 ──
+const automationNotificationPluginDefs: PluginMenuDef[] = [
   { pluginName: 'plugin-scheduler', menuItem: { key: '/scheduler', icon: <ScheduleOutlined />, labelKey: 'menu.scheduler', roles: ['admin'] } },
+  { pluginName: 'plugin-notification-push', menuItem: { key: '/notification-push', icon: <SendOutlined />, labelKey: 'menu.notificationPush', roles: ['admin'] } },
+  // plugin-notify-push / plugin-webhook 已由 plugin-notification-push 收敛，不再暴露旧入口。
+];
+
+// ── Group 9: 系统设置 ──
+const systemSettingItems: MenuItem[] = [
+  { key: '/user-management', icon: <TeamOutlined />, labelKey: 'menu.userManagement', roles: ['admin'] },
+  { key: '/project-permissions', icon: <LockOutlined />, labelKey: 'menu.projectPermissions', roles: ['admin'] },
+  { key: '/plugin-center', icon: <AppstoreOutlined />, labelKey: 'menu.pluginCenter', roles: ['superadmin'] },
+  { key: '/ai-config', icon: <RobotOutlined />, labelKey: 'menu.aiConfig', roles: ['admin'] },
+];
+
+const systemSettingPluginDefs: PluginMenuDef[] = [
   { pluginName: 'plugin-backup', menuItem: { key: '/platform-backup', icon: <CloudServerOutlined />, labelKey: 'menu.platformBackup', roles: ['admin'] } },
 ];
 
-// ── Group 5: 集成与通知 ──
-const integrationPluginDefs: PluginMenuDef[] = [
-  { pluginName: 'plugin-notification-push', menuItem: { key: '/notification-push', icon: <SendOutlined />, labelKey: 'menu.notificationPush', roles: ['admin'] } },
-  // 模板市场暂时隐藏，后续完善后开放
-  // { pluginName: 'plugin-template-market', menuItem: { key: '/template-market', icon: <ShopOutlined />, labelKey: 'menu.templateMarket', roles: ['admin'] } },
-];
-
-// ── Group 6: 系统 ──
-const systemMenuItems: MenuItem[] = [
-  { key: '/log-center', icon: <FileTextOutlined />, labelKey: 'menu.logCenter' },
-  { key: '/version-rollback', icon: <HistoryOutlined />, labelKey: 'menu.versionRollback', roles: ['admin'] },
-  { key: '/user-management', icon: <TeamOutlined />, labelKey: 'menu.userManagement', roles: ['admin'] },
-  { key: '/plugin-center', icon: <AppstoreOutlined />, labelKey: 'menu.pluginCenter', roles: ['superadmin'] },
+const systemSettingTailItems: MenuItem[] = [
   { key: '/about', icon: <SettingOutlined />, labelKey: 'menu.about' },
 ];
 
@@ -197,83 +210,73 @@ function buildMenuGroups(loadedPlugins: PluginStatus[], _t: (key: string) => str
   );
   const groups: MenuGroup[] = [];
 
-  // ── Group 1: 数据运维 ──
-  const dataOpsItems: MenuItem[] = dataOpsStaticItems.map(item => ({
-    ...item,
-    children: item.children ? item.children.map(c => ({ ...c })) : undefined,
-  }));
-  const dataOpsTopLevel = collectPluginItems(dataOpsPluginDefs, loadedSet, dataOpsItems);
+  const tableOnboardingPluginItems = collectPluginItems(tableOnboardingPluginDefs, loadedSet, []);
+  const dataMaintenancePluginItems = collectPluginItems(dataMaintenancePluginDefs, loadedSet, []);
+  const tableManagementItems = collectPluginItems(tableManagementPluginDefs, loadedSet, []);
+  const logAuditPluginItems = collectPluginItems(logAuditPluginDefs, loadedSet, []);
+  const automationNotificationItems = collectPluginItems(automationNotificationPluginDefs, loadedSet, []);
+  const systemSettingPluginItems = collectPluginItems(systemSettingPluginDefs, loadedSet, []);
+
   groups.push({
-    groupLabel: '数据运维',
-    groupLabelKey: 'menu.dataOpsGroup',
-    items: [...dataOpsItems, ...dataOpsTopLevel],
+    groupLabel: '数据接入',
+    groupLabelKey: 'menu.dataAccessGroup',
+    items: dataAccessItems.map(item => ({ ...item })),
   });
 
-  // ── Group 2: 数据管理 ──
-  const dataManageItems: MenuItem[] = [];
-  for (const def of dataManagePluginDefs) {
-    if (loadedSet.has(def.pluginName)) {
-      dataManageItems.push({ ...def.menuItem });
-    }
-  }
-  if (dataManageItems.length > 0) {
-    groups.push({
-      groupLabel: '数据管理',
-      groupLabelKey: 'menu.dataManageGroup',
-      items: dataManageItems,
-    });
-  }
-
-  // ── Group 3: 智能功能 ──
-  const smartItems: MenuItem[] = [];
-  for (const def of smartPluginDefs) {
-    if (loadedSet.has(def.pluginName)) {
-      smartItems.push({ ...def.menuItem });
-    }
-  }
-  if (smartItems.length > 0) {
-    groups.push({
-      groupLabel: '智能功能',
-      groupLabelKey: 'menu.smartGroup',
-      items: smartItems,
-    });
-  }
-
-  // ── Group 3: 运维监控 ──
-  const monitorItems: MenuItem[] = [];
-  for (const def of monitorPluginDefs) {
-    if (loadedSet.has(def.pluginName)) {
-      monitorItems.push({ ...def.menuItem });
-    }
-  }
-  if (monitorItems.length > 0) {
-    groups.push({
-      groupLabel: '运维监控',
-      groupLabelKey: 'menu.monitorGroup',
-      items: monitorItems,
-    });
-  }
-
-  // ── Group 4: 集成与通知 ──
-  const integrationItems: MenuItem[] = [];
-  for (const def of integrationPluginDefs) {
-    if (loadedSet.has(def.pluginName)) {
-      integrationItems.push({ ...def.menuItem });
-    }
-  }
-  if (integrationItems.length > 0) {
-    groups.push({
-      groupLabel: '集成与通知',
-      groupLabelKey: 'menu.integrationGroup',
-      items: integrationItems,
-    });
-  }
-
-  // ── Group 5: 系统 ──
   groups.push({
-    groupLabel: '系统',
-    groupLabelKey: 'menu.systemGroup',
-    items: systemMenuItems.map(item => ({ ...item })),
+    groupLabel: '库表纳管',
+    groupLabelKey: 'menu.tableOnboardingGroup',
+    items: [...tableOnboardingItems.map(item => ({ ...item })), ...tableOnboardingPluginItems],
+  });
+
+  groups.push({
+    groupLabel: '数据维护',
+    groupLabelKey: 'menu.dataMaintenanceGroup',
+    items: [...dataMaintenanceItems.map(item => ({ ...item })), ...dataMaintenancePluginItems],
+  });
+
+  groups.push({
+    groupLabel: '版本维护',
+    groupLabelKey: 'menu.versionMaintenanceGroup',
+    items: versionMaintenanceItems.map(item => ({ ...item })),
+  });
+
+  groups.push({
+    groupLabel: '数据回退',
+    groupLabelKey: 'menu.dataRollbackGroup',
+    items: dataRollbackItems.map(item => ({ ...item })),
+  });
+
+  if (tableManagementItems.length > 0) {
+    groups.push({
+      groupLabel: '库表管理',
+      groupLabelKey: 'menu.tableManagementGroup',
+      items: tableManagementItems,
+    });
+  }
+
+  groups.push({
+    groupLabel: '日志审计',
+    groupLabelKey: 'menu.logAuditGroup',
+    items: [...logAuditItems.map(item => ({ ...item })), ...logAuditPluginItems],
+  });
+
+  if (automationNotificationItems.length > 0) {
+    groups.push({
+      groupLabel: '自动化与通知',
+      groupLabelKey: 'menu.automationNotificationGroup',
+      items: automationNotificationItems,
+    });
+  }
+
+  groups.push({
+    groupLabel: '系统设置',
+    groupLabelKey: 'menu.systemSettingGroup',
+    items: [
+      ...systemSettingItems.map(item => ({ ...item })),
+      ...systemSettingPluginItems,
+      ...systemSettingTailItems.map(item => ({ ...item })),
+    ],
   });
 
   return groups;
@@ -281,13 +284,24 @@ function buildMenuGroups(loadedPlugins: PluginStatus[], _t: (key: string) => str
 
 export default function MainLayout() {
   const { t, i18n } = useTranslation();
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => (typeof window !== 'undefined' ? window.innerWidth < 900 : false));
+  const [viewportWidth, setViewportWidth] = useState(() => (typeof window !== 'undefined' ? window.innerWidth : 1280));
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [collapseHover, setCollapseHover] = useState(false);
   const [collapseActive, setCollapseActive] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout, login, token } = useAuth();
+  const {
+    projectId,
+    folderId,
+    projects,
+    folders,
+    currentFolder,
+    projectLoading,
+    folderLoading,
+    setProjectScope,
+  } = useProjectContext();
 
   const [pwdOpen, setPwdOpen] = useState(false);
   const [pwdForm] = Form.useForm();
@@ -300,6 +314,22 @@ export default function MainLayout() {
   // Plugin status
   const [pluginStatuses, setPluginStatuses] = useState<PluginStatus[]>([]);
   const menuGroups = buildMenuGroups(pluginStatuses, t);
+  const projectOptions = projects.map(project => ({ label: project.project_name, value: project.id }));
+  const folderOptions = folders.map(folder => ({
+    label: folder.path === '/' ? folder.folder_name : folder.path,
+    value: folder.id,
+  }));
+  const visibleFolderOptions = currentFolder && !folderOptions.some(option => option.value === currentFolder.id)
+    ? [
+        ...folderOptions,
+        {
+          label: currentFolder.path === '/' ? currentFolder.folder_name : currentFolder.path,
+          value: currentFolder.id,
+        },
+      ]
+    : folderOptions;
+  const visibleProjectId = projectOptions.some(option => option.value === projectId) ? projectId : undefined;
+  const visibleFolderId = visibleFolderOptions.some(option => option.value === folderId) ? folderId : undefined;
 
   const refreshPluginStatus = useCallback(() => {
     api.get('/plugins/loaded')
@@ -312,6 +342,17 @@ export default function MainLayout() {
   useEffect(() => {
     refreshPluginStatus();
   }, [refreshPluginStatus]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      const width = window.innerWidth;
+      setViewportWidth(width);
+      if (width < 900) setCollapsed(true);
+    };
+    handleResize();
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
 
   // Listen for plugin toggle events from PluginCenterPage
   useEffect(() => {
@@ -369,6 +410,7 @@ export default function MainLayout() {
   };
 
   const userRole = user?.role || '';
+  const forceCollapsed = viewportWidth < 900;
   const siderWidth = collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH;
 
   // Expand state for submenus
@@ -408,6 +450,15 @@ export default function MainLayout() {
     .filter(k => location.pathname.startsWith(k) && k !== '/')
     .sort((a, b) => b.length - a.length)[0]
     || (location.pathname === '/' ? '/' : '/');
+
+  const strongPasswordRule = {
+    validator: (_: unknown, value?: string) => {
+      if (!value || /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(value)) {
+        return Promise.resolve();
+      }
+      return Promise.reject(new Error(t('password.passwordStrongHint')));
+    },
+  };
 
   const handleLogout = () => {
     logout();
@@ -644,7 +695,7 @@ export default function MainLayout() {
   };
 
   return (
-    <div style={{ minHeight: '100vh' }}>
+    <div style={{ minHeight: '100vh', width: '100vw', overflowX: 'hidden' }}>
       {/* Fixed Sidebar */}
       <div
         style={{
@@ -752,7 +803,7 @@ export default function MainLayout() {
           }}
         >
           <div
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapsed(forceCollapsed ? true : !collapsed)}
             onMouseEnter={() => setCollapseHover(true)}
             onMouseLeave={() => { setCollapseHover(false); setCollapseActive(false); }}
             onMouseDown={() => setCollapseActive(true)}
@@ -791,9 +842,12 @@ export default function MainLayout() {
         style={{
           marginLeft: siderWidth,
           transition: 'margin-left 0.25s cubic-bezier(0.2, 0, 0, 1)',
+          width: `calc(100vw - ${siderWidth}px)`,
+          maxWidth: `calc(100vw - ${siderWidth}px)`,
           minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
+          overflowX: 'hidden',
         }}
       >
         {/* Header */}
@@ -809,7 +863,29 @@ export default function MainLayout() {
             flexShrink: 0,
           }}
         >
-          <div />
+          <Space size={8} wrap>
+            <Tag color="blue" style={{ marginRight: 0 }}>项目空间</Tag>
+            <Select
+              value={visibleProjectId}
+              loading={projectLoading}
+              disabled={projectLoading || folderLoading}
+              placeholder="选择项目"
+              style={{ width: 200 }}
+              options={projectOptions}
+              onChange={value => setProjectScope({ projectId: value, folderId: undefined })}
+            />
+            {viewportWidth >= 1100 && (
+              <Select
+                value={visibleFolderId}
+                loading={folderLoading}
+                disabled={projectLoading || folderLoading || !projectId}
+                placeholder="选择目录"
+                style={{ width: 180 }}
+                options={visibleFolderOptions}
+                onChange={value => setProjectScope({ projectId, folderId: value })}
+              />
+            )}
+          </Space>
           <Space size={8}>
             {/* Language Switcher */}
             <Dropdown menu={{ items: languageMenuItems, selectedKeys: [i18n.language] }} placement="bottomRight">
@@ -917,7 +993,7 @@ export default function MainLayout() {
         </div>
 
         {/* Content */}
-        <div style={{ padding: 24, minHeight: '100%', background: '#F5F7FA', flex: 1 }}>
+        <div style={{ padding: 24, minHeight: '100%', background: '#F5F7FA', flex: 1, minWidth: 0, overflowX: 'hidden' }}>
           <Outlet />
         </div>
       </div>
@@ -935,7 +1011,7 @@ export default function MainLayout() {
           <Form.Item name="old_password" label={t('password.oldPassword')} rules={[{ required: true, message: t('password.oldPasswordRequired') }]}>
             <Input.Password placeholder={t('password.oldPasswordPlaceholder')} />
           </Form.Item>
-          <Form.Item name="new_password" label={t('password.newPassword')} rules={[{ required: true, message: t('password.newPasswordRequired') }, { min: 4, message: t('password.passwordMinLength') }]}>
+          <Form.Item name="new_password" label={t('password.newPassword')} rules={[{ required: true, message: t('password.newPasswordRequired') }, strongPasswordRule]}>
             <Input.Password placeholder={t('password.newPasswordPlaceholder')} />
           </Form.Item>
           <Form.Item

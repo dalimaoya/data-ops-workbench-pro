@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Card, Select, Table, Input, Button, Checkbox, Space, Progress, Tag, message,
-  Typography, Tooltip, Steps, Divider, Radio, Result, Spin, Modal, Descriptions,
+  Typography, Tooltip, Steps, Radio, Result, Spin, Modal, Descriptions,
   Alert, Upload,
 } from 'antd';
 import {
@@ -22,6 +22,18 @@ import {
   type BatchTableResult,
   type TableConfirmItem,
 } from '../../api/batchManage';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import BatchActionBar from '../../components/BatchActionBar';
+import { useProjectContext } from '../../context/ProjectContext';
+import {
+  DENSE_PAGE_SIZE_OPTIONS,
+  TIME_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const { Title, Text } = Typography;
 
@@ -63,6 +75,7 @@ export default function DatabaseMaintenance() {
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
   const [searchParams] = useSearchParams();
+  const { projectId, folderId } = useProjectContext();
 
   // Step management
   const [currentStep, setCurrentStep] = useState(0);
@@ -118,7 +131,15 @@ export default function DatabaseMaintenance() {
 
   // Load datasources and restore from URL params
   useEffect(() => {
-    listDatasources({ status: 'enabled' }).then(res => {
+    if (!projectId) return;
+    setSelectedDsId(undefined);
+    setSelectedDb(undefined);
+    setDatabases([]);
+    setRemoteTables([]);
+    setManagedTables([]);
+    setSelectedTableNames([]);
+    setManagedSelectedIds([]);
+    listDatasources({ status: 'enabled', project_id: projectId }).then(res => {
       const list = res.data || [];
       setDatasources(list);
       const dsParam = searchParams.get('ds');
@@ -130,7 +151,7 @@ export default function DatabaseMaintenance() {
         if (healthy) setSelectedDsId(healthy.id);
       }
     }).catch(() => {});
-  }, []);
+  }, [projectId]);
 
   // Load remote tables + managed info when datasource changes
   const loadRequestId = useRef(0);
@@ -144,7 +165,7 @@ export default function DatabaseMaintenance() {
     try {
       const [remoteRes, managedRes] = await Promise.all([
         getRemoteTables(dsId, dbName ? { db_name: dbName } : undefined),
-        listTableConfigs({ datasource_id: dsId, page_size: 500 }),
+        listTableConfigs({ datasource_id: dsId, project_id: projectId, page_size: 500 }),
       ]);
 
       // Stale response guard: discard if a newer request has been issued
@@ -175,7 +196,7 @@ export default function DatabaseMaintenance() {
     } finally {
       if (reqId === loadRequestId.current) setLoadingTables(false);
     }
-  }, [t]);
+  }, [projectId, t]);
 
   useEffect(() => {
     if (selectedDsId) {
@@ -194,9 +215,12 @@ export default function DatabaseMaintenance() {
 
   // Filtered tables
   const filteredTables = useMemo(() => {
-    if (!searchText) return remoteTables;
-    const lower = searchText.toLowerCase();
-    return remoteTables.filter(rt => rt.table_name.toLowerCase().includes(lower));
+    const keyword = searchText.trim().toLowerCase();
+    if (!keyword) return remoteTables;
+    return remoteTables.filter(rt =>
+      rt.table_name.toLowerCase().includes(keyword)
+      || (rt.table_comment || '').toLowerCase().includes(keyword)
+    );
   }, [remoteTables, searchText]);
 
   const unmanagedTables = useMemo(() => filteredTables.filter(t => !t.is_managed), [filteredTables]);
@@ -257,6 +281,10 @@ export default function DatabaseMaintenance() {
 
   // Step 2: Start batch processing — process tables one by one for real-time progress
   const handleStartBatch = async () => {
+    if (!projectId) {
+      message.warning('请先选择项目');
+      return;
+    }
     if (!selectedDsId || selectedTableNames.length === 0) return;
 
     setCurrentStep(1);
@@ -271,6 +299,8 @@ export default function DatabaseMaintenance() {
     try {
       for (let i = 0; i < total; i++) {
         const res = await batchManageTables({
+          project_id: projectId,
+          folder_id: folderId,
           datasource_id: selectedDsId,
           db_name: selectedDb,
           table_names: [selectedTableNames[i]],
@@ -345,6 +375,10 @@ export default function DatabaseMaintenance() {
 
   // Step 4: Save
   const handleBatchSave = async () => {
+    if (!projectId) {
+      message.warning('请先选择项目');
+      return;
+    }
     if (!selectedDsId) return;
 
     setSaving(true);
@@ -372,6 +406,8 @@ export default function DatabaseMaintenance() {
 
     try {
       const res = await batchConfirm({
+        project_id: projectId,
+        folder_id: folderId,
         datasource_id: selectedDsId,
         db_name: selectedDb,
         tables,
@@ -380,7 +416,7 @@ export default function DatabaseMaintenance() {
       setSaveResult(data);
       message.success(t('dbMaintenance.batchSaveSuccess', { count: data.created }));
       // Refresh managed tables
-      if (selectedDsId) loadTables(selectedDsId);
+      if (selectedDsId) loadTables(selectedDsId, selectedDb);
     } catch (err: any) {
       message.error(err?.response?.data?.detail || t('dbMaintenance.batchSaveFailed'));
       setSaveResult({ error: true });
@@ -398,7 +434,7 @@ export default function DatabaseMaintenance() {
     setCurrentTableIdx(0);
     setConfirmedCount(0);
     setSaveResult(null);
-    if (selectedDsId) loadTables(selectedDsId);
+    if (selectedDsId) loadTables(selectedDsId, selectedDb);
   };
 
   // Batch export
@@ -441,7 +477,7 @@ export default function DatabaseMaintenance() {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-      message.success(t('maintenance.batchExportSuccess', { count: managedSelectedIds.length }));
+      showBatchExportMessage(res.headers, managedSelectedIds.length);
     } catch (e: any) {
       // blob responseType: error body is a Blob, need to parse it
       if (e?.response?.data instanceof Blob) {
@@ -458,6 +494,26 @@ export default function DatabaseMaintenance() {
     } finally {
       setExporting(false);
     }
+  };
+
+  const showBatchExportMessage = (headers: Record<string, any>, selectedCount: number) => {
+    const status = headers?.['x-batch-export-status'];
+    const success = Number(headers?.['x-batch-export-success-count'] ?? selectedCount);
+    const failed = Number(headers?.['x-batch-export-error-count'] ?? 0);
+    if (status === 'partial' || status === 'failed') {
+      message.warning(t('maintenance.batchExportPartial', { success, failed }));
+      return;
+    }
+    message.success(t('maintenance.batchExportSuccess', { count: selectedCount }));
+  };
+
+  const batchImportTables = (batchImportResult?.tables || []) as any[];
+  const batchImportMatchedTables = batchImportTables.filter(tbl => tbl.status === 'matched');
+  const batchImportMatchedIds = batchImportMatchedTables.map(tbl => tbl.table_config_id);
+  const handleSelectAllBatchImport = () => setBatchImportSelectedIds(batchImportMatchedIds);
+  const handleInvertBatchImport = () => {
+    const currentSet = new Set(batchImportSelectedIds);
+    setBatchImportSelectedIds(batchImportMatchedIds.filter(id => !currentSet.has(id)));
   };
 
   // Update field in current table
@@ -714,8 +770,8 @@ export default function DatabaseMaintenance() {
     {
       title: t('maintenance.updatedAt'),
       dataIndex: 'updated_at',
-      width: 160,
-      render: (val: string) => val ? new Date(val).toLocaleString('zh-CN') : '—',
+      width: TIME_COLUMN_WIDTH,
+      render: renderTableTime,
     },
     {
       title: t('common.actions'),
@@ -752,10 +808,10 @@ export default function DatabaseMaintenance() {
   ];
 
   return (
-    <Card
-      title={t('dbMaintenance.title')}
-    >
-      <Space style={{ marginBottom: 16 }} wrap>
+    <>
+      <PageHeader title={t('dbMaintenance.title')} description={t('pageIntro.dbMaintenance')} />
+      <Card>
+      <PageToolbar>
         <Select
           value={selectedDsId}
           onChange={val => {
@@ -805,7 +861,7 @@ export default function DatabaseMaintenance() {
             </Button>
           </>
         )}
-      </Space>
+      </PageToolbar>
 
       {selectedDsId && (
         <>
@@ -848,7 +904,7 @@ export default function DatabaseMaintenance() {
                   )}
                   <Space style={{ marginBottom: 12 }} wrap>
                     <Input
-                      placeholder={t('tableConfig.searchTable')}
+                      placeholder={t('tableConfig.searchTableOrAlias')}
                       prefix={<SearchOutlined />}
                       value={searchText}
                       onChange={e => setSearchText(e.target.value)}
@@ -879,12 +935,13 @@ export default function DatabaseMaintenance() {
                     columns={tableSelectColumns}
                     rowKey="table_name"
                     size="small"
-                    pagination={{
+                    pagination={createStandardPagination({
                       defaultPageSize: 20,
-                      showSizeChanger: true,
-                      pageSizeOptions: ['10', '20', '50', '100'],
+                      pageSizeOptions: DENSE_PAGE_SIZE_OPTIONS,
                       showTotal: total => t('dbMaintenance.tableTotal', { total }),
-                    }}
+                    })}
+                    scroll={tableScroll(1000)}
+                    locale={createTableLocale(t('common.noData'))}
                     loading={loadingTables}
                   />
 
@@ -1113,9 +1170,9 @@ export default function DatabaseMaintenance() {
               : dbFiltered;
             return (
             <>
-              <Space style={{ marginBottom: 12 }} wrap>
+              <PageToolbar style={{ marginBottom: 12 }}>
                 <Input
-                  placeholder={t('tableConfig.searchTable')}
+                  placeholder={t('tableConfig.searchTableOrAlias')}
                   prefix={<SearchOutlined />}
                   value={managedSearch}
                   onChange={e => setManagedSearch(e.target.value)}
@@ -1133,13 +1190,6 @@ export default function DatabaseMaintenance() {
                 }}>
                   {t('dbMaintenance.invertSelection')}
                 </Button>
-                <Button size="small" onClick={() => setManagedSelectedIds([])}>
-                  {t('dbMaintenance.deselectAll')}
-                </Button>
-                <Text type="secondary">
-                  {t('dbMaintenance.selectedCount', { selected: managedSelectedIds.length, total: filteredManaged.length })}
-                </Text>
-                <Divider type="vertical" />
                 <Button
                   icon={<ReloadOutlined />}
                   size="small"
@@ -1148,20 +1198,28 @@ export default function DatabaseMaintenance() {
                   {t('common.refresh')}
                 </Button>
                 <Button
-                  type="primary"
-                  icon={<DownloadOutlined />}
-                  disabled={managedSelectedIds.length === 0}
-                  onClick={() => setExportModalOpen(true)}
-                >
-                  {t('dbMaintenance.batchExport', { count: managedSelectedIds.length })}
-                </Button>
-                <Button
                   icon={<UploadOutlined />}
                   onClick={() => { setBatchImportOpen(true); setBatchImportStep(0); setBatchImportFile(null); setBatchImportResult(null); setBatchImportFinalResult(null); }}
                 >
                   {t('dbMaintenance.batchImport')}
                 </Button>
-              </Space>
+              </PageToolbar>
+              <BatchActionBar
+                selectedCount={managedSelectedIds.length}
+                label={t('dbMaintenance.selectedCount', { selected: managedSelectedIds.length, total: filteredManaged.length })}
+                clearText={t('dbMaintenance.deselectAll')}
+                onClear={() => setManagedSelectedIds([])}
+                actions={(
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<DownloadOutlined />}
+                    onClick={() => setExportModalOpen(true)}
+                  >
+                    {t('dbMaintenance.batchExport', { count: managedSelectedIds.length })}
+                  </Button>
+                )}
+              />
 
               {/* Batch Export Modal */}
               <Modal
@@ -1219,8 +1277,9 @@ export default function DatabaseMaintenance() {
                           setBatchImportValidating(true);
                           try {
                             const res = await batchImportValidate(batchImportFile, selectedDsId);
-                            setBatchImportResult(res.data.data || res.data);
-                            const matched = (res.data.data?.tables || res.data.tables || []).filter((tbl: any) => tbl.status === 'matched');
+                            const data = res.data.data || res.data;
+                            setBatchImportResult(data);
+                            const matched = (data?.tables || []).filter((tbl: any) => tbl.status === 'matched');
                             setBatchImportSelectedIds(matched.map((tbl: any) => tbl.table_config_id));
                             setBatchImportStep(1);
                           } catch (e: any) {
@@ -1237,10 +1296,45 @@ export default function DatabaseMaintenance() {
 
                 {batchImportStep === 1 && batchImportResult && (
                   <div>
-                    <div style={{ marginBottom: 12 }}>
-                      <Text>{t('dbMaintenance.batchImportMatched', { total: batchImportResult.tables?.length || 0, matched: batchImportResult.tables?.filter((tbl: any) => tbl.status === 'matched').length || 0 })}</Text>
-                    </div>
-                    {(batchImportResult.tables || []).map((tbl: any, idx: number) => (
+                    <PageToolbar style={{ marginBottom: 12 }}>
+                      <Text>{t('dbMaintenance.batchImportMatched', { total: batchImportTables.length, matched: batchImportMatchedTables.length })}</Text>
+                      <Button size="small" onClick={handleSelectAllBatchImport} disabled={batchImportMatchedIds.length === 0}>
+                        {t('common.selectAll')}
+                      </Button>
+                      <Button size="small" onClick={handleInvertBatchImport} disabled={batchImportMatchedIds.length === 0}>
+                        {t('common.invertSelection')}
+                      </Button>
+                    </PageToolbar>
+                    <BatchActionBar
+                      visible={batchImportMatchedIds.length > 0}
+                      selectedCount={batchImportSelectedIds.length}
+                      label={t('dbMaintenance.selectedCount', { selected: batchImportSelectedIds.length, total: batchImportMatchedIds.length })}
+                      clearText={t('dbMaintenance.deselectAll')}
+                      onClear={() => setBatchImportSelectedIds([])}
+                      actions={(
+                        <Button
+                          size="small"
+                          type="primary"
+                          disabled={batchImportSelectedIds.length === 0}
+                          loading={batchImportConfirming}
+                          onClick={async () => {
+                            setBatchImportConfirming(true);
+                            try {
+                              const res = await batchImportConfirm(batchImportResult.batch_import_id, batchImportSelectedIds);
+                              setBatchImportFinalResult(res.data.data || res.data);
+                              setBatchImportStep(2);
+                            } catch (e: any) {
+                              message.error(e?.response?.data?.detail || t('dbMaintenance.importFailed'));
+                            } finally {
+                              setBatchImportConfirming(false);
+                            }
+                          }}
+                        >
+                          {t('dbMaintenance.batchImportConfirm', { count: batchImportSelectedIds.length })}
+                        </Button>
+                      )}
+                    />
+                    {batchImportTables.map((tbl: any, idx: number) => (
                       <div key={idx} style={{ padding: '8px 0', borderBottom: '1px solid #f0f0f0', display: 'flex', alignItems: 'center', gap: 8 }}>
                         <Checkbox
                           checked={batchImportSelectedIds.includes(tbl.table_config_id)}
@@ -1263,40 +1357,44 @@ export default function DatabaseMaintenance() {
                       </div>
                     ))}
                     <div style={{ marginTop: 16, textAlign: 'right' }}>
-                      <Space>
-                        <Button onClick={() => setBatchImportStep(0)}>{t('smartImport.prev')}</Button>
-                        <Button type="primary" disabled={batchImportSelectedIds.length === 0} loading={batchImportConfirming}
-                          onClick={async () => {
-                            setBatchImportConfirming(true);
-                            try {
-                              const res = await batchImportConfirm(batchImportResult.batch_import_id, batchImportSelectedIds);
-                              setBatchImportFinalResult(res.data.data || res.data);
-                              setBatchImportStep(2);
-                            } catch (e: any) {
-                              message.error(e?.response?.data?.detail || t('dbMaintenance.importFailed'));
-                            } finally {
-                              setBatchImportConfirming(false);
-                            }
-                          }}>
-                          {t('dbMaintenance.batchImportConfirm', { count: batchImportSelectedIds.length })}
-                        </Button>
-                      </Space>
+                      <Button onClick={() => setBatchImportStep(0)}>{t('smartImport.prev')}</Button>
                     </div>
                   </div>
                 )}
 
                 {batchImportStep === 2 && batchImportFinalResult && (
                   <Result
-                    status={batchImportFinalResult.failed === 0 ? 'success' : 'warning'}
-                    title={t('dbMaintenance.batchImportDone', { success: batchImportFinalResult.succeeded || 0, failed: batchImportFinalResult.failed || 0 })}
-                    extra={<Button type="primary" onClick={() => { setBatchImportOpen(false); if (selectedDsId) loadTables(selectedDsId, selectedDb); }}>{t('common.close')}</Button>}
+                    status={batchImportFinalResult.status === 'success' ? 'success' : batchImportFinalResult.status === 'failed' ? 'error' : 'warning'}
+                    title={t('dbMaintenance.batchImportDone', {
+                      success: batchImportFinalResult.succeeded || 0,
+                      partial: batchImportFinalResult.partial || 0,
+                      failed: batchImportFinalResult.failed || 0,
+                    })}
+                    extra={
+                      <Space>
+                        <Button onClick={() => navigate('/log-center?tab=import')}>{t('dbMaintenance.viewImportLog')}</Button>
+                        <Button type="primary" onClick={() => { setBatchImportOpen(false); if (selectedDsId) loadTables(selectedDsId, selectedDb); }}>{t('common.close')}</Button>
+                      </Space>
+                    }
                   >
                     {(batchImportFinalResult.results || []).map((r: any, i: number) => (
-                      <div key={i} style={{ padding: '4px 0' }}>
-                        <Tag color={r.status === 'success' ? 'success' : 'error'}>{r.status === 'success' ? '✅' : '❌'}</Tag>
-                        <Text>{r.table_name}</Text>
+                      <div key={i} style={{ padding: '4px 0', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <Tag color={r.status === 'success' ? 'success' : r.status === 'partial' ? 'orange' : 'error'}>
+                          {r.status === 'success'
+                            ? t('dbMaintenance.importTaskReady')
+                            : r.status === 'partial'
+                              ? t('dbMaintenance.importTaskPartial')
+                              : t('dbMaintenance.failed')}
+                        </Tag>
+                        <Text>{r.table_name || `TC#${r.table_config_id}`}</Text>
                         {r.status === 'success' && <Text type="secondary"> — {r.message || t('dbMaintenance.importSuccess')}</Text>}
-                        {r.status !== 'success' && <Text type="danger"> — {r.error || t('dbMaintenance.failed')}</Text>}
+                        {r.status === 'partial' && <Text type="warning"> — {r.message || t('dbMaintenance.importTaskPartial')}</Text>}
+                        {r.status !== 'success' && r.status !== 'partial' && <Text type="danger"> — {r.message || r.error || t('dbMaintenance.failed')}</Text>}
+                        {r.import_task_id && r.status !== 'error' && (
+                          <Button size="small" onClick={() => navigate(`/data-maintenance/diff/${r.import_task_id}`)}>
+                            {t('importPage.viewDiffPreview')}
+                          </Button>
+                        )}
                       </div>
                     ))}
                   </Result>
@@ -1308,17 +1406,19 @@ export default function DatabaseMaintenance() {
                 columns={managedColumns}
                 rowKey="id"
                 size="small"
-                pagination={{
+                pagination={createStandardPagination({
                   defaultPageSize: 20,
-                  showSizeChanger: true,
-                  pageSizeOptions: ['10', '20', '50', '100'],
-                }}
+                  pageSizeOptions: DENSE_PAGE_SIZE_OPTIONS,
+                })}
+                scroll={tableScroll(1200)}
+                locale={createTableLocale(t('common.noData'))}
               />
             </>
             );
           })()}
         </>
       )}
-    </Card>
+      </Card>
+    </>
   );
 }

@@ -1,13 +1,12 @@
 import { useState, useCallback } from 'react';
-import { Steps, Card, Button, Space, Typography, message } from 'antd';
+import { Steps, Card, Button, Space, message } from 'antd';
 import { useTranslation } from 'react-i18next';
 import StepUpload from './StepUpload';
 import StepMatchTables from './StepMatchTables';
 import StepMapFields from './StepMapFields';
 import StepPreview from './StepPreview';
 import type { TableDataItem } from '../../api/smartImport';
-
-const { Title } = Typography;
+import PageHeader from '../../components/PageHeader';
 
 export interface ParsedTable extends TableDataItem {
   selected?: boolean;
@@ -70,9 +69,10 @@ export default function SmartImportPage() {
 
   return (
     <div>
-      <Title level={4} style={{ marginBottom: 16 }}>
-        {t('smartImport.title')}
-      </Title>
+      <PageHeader
+        title={t('smartImport.title')}
+        description={t('pageIntro.smartImport', '解析 Word/PDF/Excel/CSV 文件，辅助表匹配和字段映射，生成可预览的导入校验结果。')}
+      />
 
       <Card style={{ marginBottom: 16 }}>
         <Steps

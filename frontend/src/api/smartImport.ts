@@ -22,16 +22,29 @@ export interface TableDataItem {
   parseable?: boolean;
 }
 
-export function matchTables(tables: TableDataItem[], useAi = false) {
-  return api.post('/ai/import/match-tables', { tables, use_ai: useAi });
+export function matchTables(tables: TableDataItem[], useAi = false, projectId?: number, folderId?: number) {
+  return api.post('/ai/import/match-tables', {
+    tables,
+    use_ai: useAi,
+    project_id: projectId,
+    folder_id: folderId,
+  });
 }
 
 // ── Map Fields ──
-export function mapFields(sourceHeaders: string[], targetTableId: number, useAi = false) {
+export function mapFields(
+  sourceHeaders: string[],
+  targetTableId: number,
+  useAi = false,
+  projectId?: number,
+  folderId?: number,
+) {
   return api.post('/ai/import/map-fields', {
     source_headers: sourceHeaders,
     target_table_id: targetTableId,
     use_ai: useAi,
+    project_id: projectId,
+    folder_id: folderId,
   });
 }
 

@@ -7,8 +7,10 @@ import {
 } from '@ant-design/icons';
 import { getFieldSuggestions, type FieldSuggestion, type FieldRecommendation } from '../../api/aiSuggest';
 import type { FieldConfig } from '../../api/tableConfig';
+import { upsertProjectMemory } from '../../api/projectMemory';
 import { useTranslation } from 'react-i18next';
 import { checkAIAvailable } from '../../utils/aiGuard';
+import { useProjectContext } from '../../context/ProjectContext';
 
 interface Props {
   tableConfigId: number;
@@ -30,6 +32,7 @@ function isManuallyConfigured(f: FieldConfig): boolean {
 
 export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: Props) {
   const { t } = useTranslation();
+  const { projectId, folderId } = useProjectContext();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<FieldSuggestion[]>([]);
@@ -44,7 +47,12 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
     setMeta(null);
     setAccepted(new Set());
     try {
-      const res = await getFieldSuggestions({ table_id: tableConfigId, sample_count: 100 });
+      const res = await getFieldSuggestions({
+        table_id: tableConfigId,
+        sample_count: 100,
+        project_id: projectId,
+        folder_id: folderId,
+      });
       const d = res.data?.data || (res.data as any);
       setSuggestions(d.suggestions || []);
       setMeta({ field_count: d.field_count, sample_count: d.sample_count, engine: d.engine, elapsed_ms: d.elapsed_ms });
@@ -53,7 +61,7 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
     } finally {
       setLoading(false);
     }
-  }, [tableConfigId, t]);
+  }, [folderId, projectId, tableConfigId, t]);
 
   const handleOpen = async () => {
     if (!(await checkAIAvailable())) return;
@@ -134,6 +142,40 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
     });
   };
 
+  const persistAcceptedDisplayNameMemory = async (acceptSet: Set<string>) => {
+    if (!projectId) return;
+    const requests: Promise<unknown>[] = [];
+
+    for (const sg of suggestions) {
+      for (const rec of sg.recommendations) {
+        const key = `${sg.column_name}:${rec.property}`;
+        const value = String(rec.value || '').trim();
+        if (!acceptSet.has(key) || rec.property !== 'display_name' || !value) continue;
+        if (rec.source === 'project_memory') continue;
+
+        requests.push(upsertProjectMemory({
+          project_id: projectId,
+          folder_id: folderId || undefined,
+          memory_type: 'field_alias',
+          key: sg.column_name,
+          value,
+          aliases: [],
+          source_type: 'accepted_ai',
+          confidence: Math.max(Math.min(Number(rec.confidence || 0.9), 1), 0.7),
+          status: 'confirmed',
+          remark: 'AI字段推荐采纳沉淀',
+        }));
+      }
+    }
+
+    if (requests.length === 0) return;
+    const results = await Promise.allSettled(requests);
+    const failedCount = results.filter(r => r.status === 'rejected').length;
+    if (failedCount > 0) {
+      console.warn(`Project memory persistence skipped for ${failedCount} accepted field suggestion(s).`);
+    }
+  };
+
   const handleConfirm = () => {
     const updates = buildUpdates(accepted);
     if (Object.keys(updates).length === 0) {
@@ -141,6 +183,7 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
       return;
     }
     onApply(updates);
+    void persistAcceptedDisplayNameMemory(accepted);
     message.success(t('aiSuggest.applied', { count: Object.keys(updates).length }));
     setOpen(false);
   };
@@ -168,6 +211,15 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
     if (c >= 0.9) return <Tag color="green">{(c * 100).toFixed(0)}%</Tag>;
     if (c >= 0.7) return <Tag color="gold">{(c * 100).toFixed(0)}%</Tag>;
     return <Tag>{(c * 100).toFixed(0)}%</Tag>;
+  };
+
+  const engineLabel = (engine?: string) => {
+    if (!engine) return '';
+    const labels: string[] = [];
+    if (engine.includes('builtin_rules')) labels.push(t('aiSuggest.engineRules'));
+    if (engine.includes('project_memory')) labels.push('项目记忆');
+    if (engine.includes('llm')) labels.push('大模型');
+    return labels.length > 0 ? labels.join(' + ') : engine;
   };
 
   const formatValue = (rec: FieldRecommendation) => {
@@ -256,7 +308,12 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
       title: t('aiSuggest.colReason'),
       dataIndex: 'reason',
       width: 220,
-      render: (v: string) => <Typography.Text type="secondary" style={{ fontSize: 12 }}>{v}</Typography.Text>,
+      render: (v: string, row: FlatRow) => (
+        <Space size={4} wrap>
+          {row.rec.source === 'project_memory' && <Tag color="geekblue">项目记忆</Tag>}
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{v}</Typography.Text>
+        </Space>
+      ),
     },
     {
       title: t('aiSuggest.colConfidence'),
@@ -334,7 +391,7 @@ export default function AIFieldSuggestModal({ tableConfigId, fields, onApply }: 
                   <Space split="·">
                     <span>{t('aiSuggest.metaFields', { count: meta.field_count })}</span>
                     <span>{t('aiSuggest.metaSamples', { count: meta.sample_count })}</span>
-                    <span>{t('aiSuggest.metaEngine', { engine: meta.engine === 'builtin_rules+llm' ? t('aiSuggest.engineRulesLLM') : t('aiSuggest.engineRules') })}</span>
+                    <span>{t('aiSuggest.metaEngine', { engine: engineLabel(meta.engine) })}</span>
                     <span>{t('aiSuggest.metaTime', { ms: meta.elapsed_ms })}</span>
                   </Space>
                 }

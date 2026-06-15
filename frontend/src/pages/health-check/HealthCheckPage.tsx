@@ -1,14 +1,21 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  Card, Button, Table, Tag, Space, Statistic, Row, Col, Modal, Form, InputNumber, Switch,
+  Card, Button, Table, Tag, Statistic, Row, Col, Modal, Form, InputNumber, Switch,
   message, Tabs, Select, Empty,
 } from 'antd';
 import {
   CheckCircleOutlined, CloseCircleOutlined, WarningOutlined, InfoCircleOutlined,
-  ReloadOutlined, SettingOutlined, MedicineBoxOutlined,
+  ReloadOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import { runHealthCheck, getHealthCheckHistory, getHealthCheckConfig, updateHealthCheckConfig } from '../../api/healthCheck';
 import { useTranslation } from 'react-i18next';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import {
+  createStandardPagination,
+  createTableLocale,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const statusIcon: Record<string, React.ReactNode> = {
   ok: <CheckCircleOutlined style={{ color: '#52c41a' }} />,
@@ -164,16 +171,22 @@ export default function HealthCheckPage() {
   ];
 
   return (
-    <Card title={<span><MedicineBoxOutlined /> {t('healthCheck.title')}</span>}>
-      <Space style={{ marginBottom: 16 }}>
-        <Button type="primary" icon={<ReloadOutlined />} loading={running} onClick={handleRun}>
-          {t('healthCheck.runNow')}
-        </Button>
-        <Button icon={<SettingOutlined />} onClick={openConfig}>
-          {t('healthCheck.config')}
-        </Button>
-      </Space>
-
+    <>
+      <PageHeader
+        title={t('healthCheck.title')}
+        description={t('pageIntro.healthCheck', '巡检数据源连通性、表结构、响应时间和数据行数，辅助运维提前发现异常。')}
+        actions={(
+          <>
+            <Button type="primary" icon={<ReloadOutlined />} loading={running} onClick={handleRun}>
+              {t('healthCheck.runNow')}
+            </Button>
+            <Button icon={<SettingOutlined />} onClick={openConfig}>
+              {t('healthCheck.config')}
+            </Button>
+          </>
+        )}
+      />
+      <Card>
       {/* Overview stats */}
       {overview && (
         <Row gutter={16} style={{ marginBottom: 16 }}>
@@ -195,6 +208,8 @@ export default function HealthCheckPage() {
               rowKey={(_, i) => String(i)}
               size="small"
               pagination={false}
+              scroll={tableScroll(900)}
+              locale={createTableLocale(t('common.noData'))}
             />
           ) : <Empty description={t('healthCheck.noResult')} />,
         },
@@ -203,7 +218,7 @@ export default function HealthCheckPage() {
           label: t('healthCheck.history'),
           children: (
             <div>
-              <Space style={{ marginBottom: 8 }}>
+              <PageToolbar style={{ marginBottom: 8 }}>
                 <Select
                   style={{ width: 150 }}
                   placeholder={t('healthCheck.filterStatus')}
@@ -216,19 +231,22 @@ export default function HealthCheckPage() {
                     { label: t('healthCheck.error'), value: 'error' },
                   ]}
                 />
-              </Space>
+              </PageToolbar>
               <Table
                 loading={historyLoading}
                 dataSource={history}
                 columns={historyColumns}
                 rowKey="id"
                 size="small"
-                pagination={{
+                pagination={createStandardPagination({
                   current: historyPage,
                   total: historyTotal,
                   pageSize: 20,
+                  showSizeChanger: false,
                   onChange: p => { setHistoryPage(p); fetchHistory(p); },
-                }}
+                })}
+                scroll={tableScroll(1000)}
+                locale={createTableLocale(t('common.noData'))}
               />
             </div>
           ),
@@ -258,6 +276,7 @@ export default function HealthCheckPage() {
           </Form.Item>
         </Form>
       </Modal>
-    </Card>
+      </Card>
+    </>
   );
 }

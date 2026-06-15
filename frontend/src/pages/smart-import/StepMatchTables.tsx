@@ -6,6 +6,7 @@ import { matchTables } from '../../api/smartImport';
 import { listTableConfigs, type TableConfig } from '../../api/tableConfig';
 import type { ParsedTable } from './SmartImportPage';
 import { checkAIAvailable } from '../../utils/aiGuard';
+import { useProjectContext } from '../../context/ProjectContext';
 
 const { Text } = Typography;
 
@@ -30,6 +31,7 @@ interface MatchResult {
 
 export default function StepMatchTables({ selectedTables, setSelectedTables }: Props) {
   const { t } = useTranslation();
+  const { projectId, folderId } = useProjectContext();
   const [loading, setLoading] = useState(false);
   const [matchResults, setMatchResults] = useState<MatchResult[]>([]);
   const [hasMatched, setHasMatched] = useState(false);
@@ -37,11 +39,11 @@ export default function StepMatchTables({ selectedTables, setSelectedTables }: P
 
   // Load all managed tables for manual selection fallback
   useEffect(() => {
-    listTableConfigs({ page_size: 500 }).then(res => {
+    listTableConfigs({ page_size: 500, project_id: projectId }).then(res => {
       const list = Array.isArray(res.data) ? res.data : (res.data as any).items || [];
       setAllManagedTables(list);
     }).catch(() => {});
-  }, []);
+  }, [projectId]);
 
   useEffect(() => {
     if (!hasMatched && selectedTables.length > 0) {
@@ -64,7 +66,7 @@ export default function StepMatchTables({ selectedTables, setSelectedTables }: P
         all_rows: [],
         parseable: t.parseable !== false,
       }));
-      const res = await matchTables(payload, useAi);
+      const res = await matchTables(payload, useAi, projectId, folderId);
       if (res.data?.success) {
         const results: MatchResult[] = res.data.data;
         setMatchResults(results);

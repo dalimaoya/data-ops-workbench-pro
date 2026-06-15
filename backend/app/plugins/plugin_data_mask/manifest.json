@@ -3,7 +3,7 @@
   "version": "3.3.0",
   "display_name": "数据脱敏导出",
   "display_name_en": "Data Masking Export",
-  "description": "字段级脱敏规则配置，导出时自动应用脱敏",
+  "description": "数据导出增强能力，按字段级规则自动脱敏，不单独显示导航入口",
   "author": "dalimaoya",
   "license": "proprietary",
   "requires_core": ">=3.2.0",

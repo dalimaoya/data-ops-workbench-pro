@@ -6,6 +6,16 @@ import {
 import { PlusOutlined, DeleteOutlined, SendOutlined, EditOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/request';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import {
+  MULTI_ACTION_COLUMN_WIDTH,
+  TIME_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const CHANNEL_TYPE_OPTIONS = [
   { label: '企业微信机器人', value: 'wechat_bot' },
@@ -35,6 +45,8 @@ const EVENT_LABELS: Record<string, string> = {
   approval: '审批事件',
   user_change: '用户变更',
   health_alert: '健康告警',
+  platform_backup: '平台备份',
+  task_fail: '任务失败',
 };
 
 interface ChannelItem {
@@ -52,6 +64,7 @@ interface LogItem {
   channel_name: string;
   channel_type: string;
   event_type: string;
+  payload: string | null;
   status: string;
   error_message: string | null;
   sent_at: string | null;
@@ -94,7 +107,7 @@ export default function NotificationPushPage() {
     const values = await channelForm.validateFields();
     const config: Record<string, any> = {};
     if (values.channel_type === 'wechat_bot' || values.channel_type === 'dingtalk_bot') {
-      config.webhook_url = values.webhook_url;
+      if (values.webhook_url) config.webhook_url = values.webhook_url;
     } else if (values.channel_type === 'email') {
       config.smtp_host = values.smtp_host;
       config.smtp_port = values.smtp_port || 465;
@@ -104,8 +117,8 @@ export default function NotificationPushPage() {
       config.smtp_to_emails = values.smtp_to_emails;
       config.smtp_use_ssl = values.smtp_use_ssl ?? true;
     } else if (values.channel_type === 'webhook') {
-      config.url = values.webhook_url;
-      config.secret = values.webhook_secret || '';
+      if (values.webhook_url) config.url = values.webhook_url;
+      if (values.webhook_secret) config.secret = values.webhook_secret;
     }
     try {
       if (editingChannelId) {
@@ -153,6 +166,7 @@ export default function NotificationPushPage() {
   const openEditChannel = (ch: ChannelItem) => {
     setEditingChannelId(ch.id);
     setChannelType(ch.channel_type);
+    channelForm.resetFields();
     const cfg = ch.config || {};
     const formValues: any = {
       channel_type: ch.channel_type,
@@ -170,7 +184,6 @@ export default function NotificationPushPage() {
       formValues.smtp_use_ssl = cfg.smtp_use_ssl ?? true;
     } else if (ch.channel_type === 'webhook') {
       formValues.webhook_url = cfg.url;
-      formValues.webhook_secret = cfg.secret;
     }
     channelForm.setFieldsValue(formValues);
     setChannelModalOpen(true);
@@ -189,10 +202,10 @@ export default function NotificationPushPage() {
       render: (v: boolean) => <Tag color={v ? 'green' : 'default'}>{v ? '启用' : '禁用'}</Tag>,
     },
     {
-      title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: 180,
+      title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: TIME_COLUMN_WIDTH, render: renderTableTime,
     },
     {
-      title: '操作', key: 'action', width: 240,
+      title: '操作', key: 'action', width: MULTI_ACTION_COLUMN_WIDTH, fixed: 'right' as const,
       render: (_: unknown, record: ChannelItem) => (
         <Space size="small">
           <Button size="small" icon={<EditOutlined />} onClick={() => openEditChannel(record)}>编辑</Button>
@@ -264,12 +277,13 @@ export default function NotificationPushPage() {
       title: '事件', dataIndex: 'event_type', key: 'event_type', width: 100,
       render: (v: string) => EVENT_LABELS[v] || v,
     },
+    { title: '推送内容', dataIndex: 'payload', key: 'payload', width: 280, ellipsis: true },
     {
       title: '状态', dataIndex: 'status', key: 'status', width: 80,
       render: (v: string) => <Tag color={v === 'success' ? 'green' : 'red'}>{v === 'success' ? '成功' : '失败'}</Tag>,
     },
     { title: '错误信息', dataIndex: 'error_message', key: 'error_message', width: 200, ellipsis: true },
-    { title: '发送时间', dataIndex: 'sent_at', key: 'sent_at', width: 180 },
+    { title: '发送时间', dataIndex: 'sent_at', key: 'sent_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
   ];
 
   useEffect(() => { fetchChannels(); }, []);
@@ -281,14 +295,19 @@ export default function NotificationPushPage() {
   };
 
   return (
-    <Card title={t('menu.notificationPush')}>
+    <>
+      <PageHeader
+        title={t('menu.notificationPush')}
+        description={t('pageIntro.notificationPush')}
+      />
+      <Card>
       <Tabs activeKey={activeTab} onChange={handleTabChange} items={[
         {
           key: 'channels',
           label: '渠道管理',
           children: (
             <div>
-              <div style={{ marginBottom: 16 }}>
+              <PageToolbar>
                 <Button
                   type="primary"
                   icon={<PlusOutlined />}
@@ -301,13 +320,15 @@ export default function NotificationPushPage() {
                 >
                   添加渠道
                 </Button>
-              </div>
+              </PageToolbar>
               <Table
                 dataSource={channels}
                 columns={channelColumns}
                 rowKey="id"
                 loading={channelLoading}
                 pagination={false}
+                scroll={tableScroll(900)}
+                locale={createTableLocale(t('common.noData'))}
                 size="middle"
               />
             </div>
@@ -328,6 +349,8 @@ export default function NotificationPushPage() {
                 rowKey="id"
                 pagination={false}
                 size="small"
+                scroll={tableScroll(900)}
+                locale={createTableLocale(t('common.noData'))}
                 columns={[
                   { title: '渠道', dataIndex: 'name', key: 'name', width: 160,
                     render: (v: string, r: ChannelItem) => (
@@ -365,7 +388,9 @@ export default function NotificationPushPage() {
               columns={logColumns}
               rowKey="id"
               loading={logLoading}
-              pagination={{ pageSize: 20 }}
+              pagination={createStandardPagination({ pageSize: 20, showSizeChanger: false })}
+              scroll={tableScroll(1280)}
+              locale={createTableLocale(t('common.noData'))}
               size="small"
             />
           ),
@@ -398,19 +423,27 @@ export default function NotificationPushPage() {
 
           {/* wechat_bot / dingtalk_bot */}
           {(channelType === 'wechat_bot' || channelType === 'dingtalk_bot') && (
-            <Form.Item name="webhook_url" label="Webhook URL" rules={[{ required: true, message: '请输入 Webhook URL' }]}>
-              <Input placeholder="https://..." />
+            <Form.Item
+              name="webhook_url"
+              label="Webhook URL"
+              rules={editingChannelId ? [] : [{ required: true, message: '请输入 Webhook URL' }]}
+            >
+              <Input placeholder={editingChannelId ? '留空则不修改' : 'https://...'} />
             </Form.Item>
           )}
 
           {/* webhook */}
           {channelType === 'webhook' && (
             <>
-              <Form.Item name="webhook_url" label="Webhook URL" rules={[{ required: true, message: '请输入 URL' }]}>
-                <Input placeholder="https://..." />
+              <Form.Item
+                name="webhook_url"
+                label="Webhook URL"
+                rules={editingChannelId ? [] : [{ required: true, message: '请输入 URL' }]}
+              >
+                <Input placeholder={editingChannelId ? '留空则不修改' : 'https://...'} />
               </Form.Item>
               <Form.Item name="webhook_secret" label="签名密钥（可选）">
-                <Input placeholder="用于 HMAC-SHA256 签名验证" />
+                <Input placeholder={editingChannelId ? '留空则不修改' : '用于 HMAC-SHA256 签名验证'} />
               </Form.Item>
             </>
           )}
@@ -443,6 +476,7 @@ export default function NotificationPushPage() {
           )}
         </Form>
       </Modal>
-    </Card>
+      </Card>
+    </>
   );
 }

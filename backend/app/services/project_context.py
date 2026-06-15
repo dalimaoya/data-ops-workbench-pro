@@ -1,0 +1,348 @@
+"""Project-space compatibility helpers.
+
+Stage 1 keeps existing flows working while giving core resources a project
+anchor. The default project is the compatibility bucket for historical data.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from app.models import (
+    DatasourceConfig,
+    ProjectFolder,
+    ProjectResourceBinding,
+    ProjectSpace,
+    TableConfig,
+    _now_bjt,
+)
+
+DEFAULT_PROJECT_CODE = "DEFAULT"
+DEFAULT_PROJECT_NAME = "默认项目"
+DEFAULT_PROJECT_ID = 1
+DEFAULT_FOLDER_PATH = "/"
+
+
+def ensure_default_project(db: Session) -> ProjectSpace:
+    """Create the default project and root folder if missing."""
+    project = db.query(ProjectSpace).filter(
+        ProjectSpace.project_code == DEFAULT_PROJECT_CODE,
+        ProjectSpace.is_deleted == 0,
+    ).first()
+    if project is None:
+        project = ProjectSpace(
+            project_code=DEFAULT_PROJECT_CODE,
+            project_name=DEFAULT_PROJECT_NAME,
+            project_type="operations",
+            status="enabled",
+            owner_user="admin",
+            remark="历史数据和未选择项目时的默认归属。",
+            created_by="system",
+            updated_by="system",
+        )
+        db.add(project)
+        db.flush()
+
+    folder = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == project.id,
+        ProjectFolder.path == DEFAULT_FOLDER_PATH,
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    if folder is None:
+        db.add(ProjectFolder(
+            project_id=project.id,
+            parent_id=None,
+            folder_name="默认目录",
+            folder_type="data",
+            path=DEFAULT_FOLDER_PATH,
+            sort_no=0,
+            created_by="system",
+            updated_by="system",
+        ))
+
+    db.flush()
+    return project
+
+
+def resolve_project_id(db: Session, project_id: Optional[int]) -> int:
+    """Return a usable project id, falling back to the default project."""
+    if project_id:
+        project = db.query(ProjectSpace.id).filter(
+            ProjectSpace.id == project_id,
+            ProjectSpace.is_deleted == 0,
+            ProjectSpace.status == "enabled",
+        ).first()
+        if project:
+            return int(project[0])
+    return ensure_default_project(db).id
+
+
+def ensure_project_root_folder(db: Session, project_id: int) -> ProjectFolder:
+    """Create a root folder for a project when it does not exist."""
+    folder = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.path == DEFAULT_FOLDER_PATH,
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    if folder:
+        return folder
+    folder = ProjectFolder(
+        project_id=project_id,
+        parent_id=None,
+        folder_name="默认目录",
+        folder_type="data",
+        path=DEFAULT_FOLDER_PATH,
+        sort_no=0,
+        created_by="system",
+        updated_by="system",
+    )
+    db.add(folder)
+    db.flush()
+    return folder
+
+
+def resolve_folder_id(db: Session, project_id: int, folder_id: Optional[int]) -> int:
+    """Return a folder id inside the project, falling back to the root folder."""
+    if folder_id:
+        folder = db.query(ProjectFolder.id).filter(
+            ProjectFolder.id == folder_id,
+            ProjectFolder.project_id == project_id,
+            ProjectFolder.is_deleted == 0,
+        ).first()
+        if folder:
+            return int(folder[0])
+    return ensure_project_root_folder(db, project_id).id
+
+
+def infer_project_id_from_datasource(db: Session, datasource_id: Optional[int]) -> int:
+    if datasource_id:
+        row = db.query(DatasourceConfig.project_id).filter(
+            DatasourceConfig.id == datasource_id,
+            DatasourceConfig.is_deleted == 0,
+        ).first()
+        if row and row[0]:
+            return int(row[0])
+    return ensure_default_project(db).id
+
+
+def infer_project_id_from_table(db: Session, table_config_id: Optional[int]) -> int:
+    if table_config_id:
+        row = db.query(TableConfig.project_id).filter(
+            TableConfig.id == table_config_id,
+            TableConfig.is_deleted == 0,
+        ).first()
+        if row and row[0]:
+            return int(row[0])
+    return ensure_default_project(db).id
+
+
+def bind_project_resource(
+    db: Session,
+    *,
+    project_id: int,
+    resource_type: str,
+    resource_id: int,
+    display_name: Optional[str] = None,
+    folder_id: Optional[int] = None,
+    operator: str = "system",
+) -> None:
+    """Create or update a project resource binding without changing ownership."""
+    existing = db.query(ProjectResourceBinding).filter(
+        ProjectResourceBinding.project_id == project_id,
+        ProjectResourceBinding.resource_type == resource_type,
+        ProjectResourceBinding.resource_id == resource_id,
+        ProjectResourceBinding.is_deleted == 0,
+    ).first()
+    if existing:
+        if display_name is not None:
+            existing.display_name = display_name
+        if folder_id is not None:
+            existing.folder_id = folder_id
+        existing.updated_by = operator
+        existing.updated_at = _now_bjt()
+        return
+    db.add(ProjectResourceBinding(
+        project_id=project_id,
+        folder_id=folder_id,
+        resource_type=resource_type,
+        resource_id=resource_id,
+        display_name=display_name,
+        created_by=operator,
+        updated_by=operator,
+    ))
+
+
+def run_project_compat_migration(db_path: str) -> None:
+    """Idempotently add project_id columns and backfill historical rows."""
+    if not os.path.exists(db_path):
+        return
+
+    conn = sqlite3.connect(db_path)
+    try:
+        cur = conn.cursor()
+        _ensure_default_project_sql(cur)
+        _ensure_project_folder_permission_sql(cur)
+        for table in (
+            "datasource_config",
+            "table_config",
+            "template_export_log",
+            "import_task_log",
+            "writeback_log",
+            "table_backup_version",
+            "data_scene_snapshot",
+            "data_scene_apply_job",
+            "system_operation_log",
+            "export_task",
+            "health_check_result",
+        ):
+            _add_project_id_if_missing(cur, table)
+            _backfill_project_id(cur, table)
+        _seed_project_resource_bindings(cur)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _table_exists(cur: sqlite3.Cursor, table_name: str) -> bool:
+    cur.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table_name,))
+    return cur.fetchone() is not None
+
+
+def _column_names(cur: sqlite3.Cursor, table_name: str) -> set[str]:
+    cur.execute(f"PRAGMA table_info({table_name})")
+    return {row[1] for row in cur.fetchall()}
+
+
+def _add_project_id_if_missing(cur: sqlite3.Cursor, table_name: str) -> None:
+    if not _table_exists(cur, table_name):
+        return
+    if "project_id" not in _column_names(cur, table_name):
+        cur.execute(f"ALTER TABLE {table_name} ADD COLUMN project_id INTEGER DEFAULT {DEFAULT_PROJECT_ID}")
+
+
+def _backfill_project_id(cur: sqlite3.Cursor, table_name: str) -> None:
+    if not _table_exists(cur, table_name) or "project_id" not in _column_names(cur, table_name):
+        return
+    cur.execute(
+        f"UPDATE {table_name} SET project_id = ? WHERE project_id IS NULL",
+        (DEFAULT_PROJECT_ID,),
+    )
+
+
+def _ensure_default_project_sql(cur: sqlite3.Cursor) -> None:
+    if not _table_exists(cur, "project_space"):
+        return
+    now = datetime.now().isoformat(sep=" ")
+    cur.execute(
+        """
+        INSERT OR IGNORE INTO project_space (
+            id, project_code, project_name, project_type, status, owner_user,
+            default_datasource_id, remark, created_by, created_at, updated_by, updated_at, is_deleted
+        )
+        VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 0)
+        """,
+        (
+            DEFAULT_PROJECT_ID,
+            DEFAULT_PROJECT_CODE,
+            DEFAULT_PROJECT_NAME,
+            "operations",
+            "enabled",
+            "admin",
+            "历史数据和未选择项目时的默认归属。",
+            "system",
+            now,
+            "system",
+            now,
+        ),
+    )
+    if _table_exists(cur, "project_folder"):
+        cur.execute(
+            """
+            INSERT OR IGNORE INTO project_folder (
+                project_id, parent_id, folder_name, folder_type, path, sort_no,
+                remark, created_by, created_at, updated_by, updated_at, is_deleted
+            )
+            VALUES (?, NULL, ?, ?, ?, 0, NULL, ?, ?, ?, ?, 0)
+            """,
+            (DEFAULT_PROJECT_ID, "默认目录", "data", DEFAULT_FOLDER_PATH, "system", now, "system", now),
+        )
+
+
+def _ensure_project_folder_permission_sql(cur: sqlite3.Cursor) -> None:
+    if _table_exists(cur, "project_folder_permission"):
+        return
+    cur.execute(
+        """
+        CREATE TABLE project_folder_permission (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project_id INTEGER NOT NULL DEFAULT 1,
+            folder_id INTEGER,
+            subject_type TEXT NOT NULL,
+            subject_id TEXT NOT NULL,
+            actions_json TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'enabled',
+            remark TEXT,
+            created_by TEXT NOT NULL DEFAULT 'system',
+            created_at DATETIME NOT NULL,
+            updated_by TEXT NOT NULL DEFAULT 'system',
+            updated_at DATETIME NOT NULL,
+            is_deleted INTEGER NOT NULL DEFAULT 0,
+            UNIQUE(project_id, folder_id, subject_type, subject_id)
+        )
+        """
+    )
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_project_folder_perm_project ON project_folder_permission(project_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_project_folder_perm_folder ON project_folder_permission(folder_id)")
+    cur.execute("CREATE INDEX IF NOT EXISTS ix_project_folder_perm_subject ON project_folder_permission(subject_type, subject_id)")
+
+
+def _seed_project_resource_bindings(cur: sqlite3.Cursor) -> None:
+    if not _table_exists(cur, "project_resource_binding"):
+        return
+    now = datetime.now().isoformat(sep=" ")
+    resource_specs = (
+        ("datasource_config", "datasource", "datasource_name"),
+        ("table_config", "table_config", "table_alias"),
+        ("data_scene_snapshot", "scene", "scene_name"),
+        ("table_backup_version", "backup_version", "backup_version_no"),
+    )
+    for table_name, resource_type, display_column in resource_specs:
+        if not _table_exists(cur, table_name):
+            continue
+        cols = _column_names(cur, table_name)
+        if "id" not in cols or "project_id" not in cols or display_column not in cols:
+            continue
+        deleted_clause = "AND IFNULL(is_deleted, 0) = 0" if "is_deleted" in cols else ""
+        cur.execute(
+            f"""
+            SELECT id, IFNULL(project_id, ?), {display_column}
+            FROM {table_name}
+            WHERE 1 = 1 {deleted_clause}
+            """,
+            (DEFAULT_PROJECT_ID,),
+        )
+        for resource_id, project_id, display_name in cur.fetchall():
+            cur.execute(
+                """
+                INSERT OR IGNORE INTO project_resource_binding (
+                    project_id, folder_id, resource_type, resource_id, display_name, sort_no,
+                    created_by, created_at, updated_by, updated_at, is_deleted
+                )
+                VALUES (?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, 0)
+                """,
+                (
+                    project_id or DEFAULT_PROJECT_ID,
+                    resource_type,
+                    resource_id,
+                    display_name,
+                    "system",
+                    now,
+                    "system",
+                    now,
+                ),
+            )

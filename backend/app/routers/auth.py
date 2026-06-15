@@ -1,5 +1,6 @@
 """Authentication endpoints: login, me, captcha, lockout management."""
 
+import os
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from typing import Optional
@@ -30,6 +31,15 @@ from app.services.unified_auth import (
 
 router = APIRouter(prefix="/api/auth", tags=["认证"])
 bearer = HTTPBearer(auto_error=False)
+
+# 微信扫码登录先作为可选联网认证能力保留，默认不启用。
+# 后续如果改造成认证插件，可由插件注册这些路由或设置 WECHAT_LOGIN_ENABLED=true 暴露能力。
+WECHAT_LOGIN_ENABLED = os.environ.get("WECHAT_LOGIN_ENABLED", "").lower() in {"1", "true", "yes", "on"}
+
+
+def ensure_wechat_login_enabled():
+    if not WECHAT_LOGIN_ENABLED:
+        raise HTTPException(status_code=404, detail="微信登录暂未启用")
 
 
 class LoginRequest(BaseModel):
@@ -65,6 +75,7 @@ class UnifiedAuthRedirectResponse(BaseModel):
 
 @router.get("/wechat/redirect-url", response_model=UnifiedAuthRedirectResponse)
 async def get_wechat_redirect_url(request: Request):
+    ensure_wechat_login_enabled()
     callback_url = f"{request.base_url}auth/callback"
     redirect_url = await build_wechat_redirect_url(callback_url)
     return UnifiedAuthRedirectResponse(redirect_url=redirect_url)
@@ -80,6 +91,7 @@ class WechatQRParams(BaseModel):
 @router.get("/wechat/qr-params")
 async def get_wechat_qr_params(request: Request):
     """Return params for embedding WeChat QR login via WxLogin JS SDK."""
+    ensure_wechat_login_enabled()
     callback_url = f"{request.base_url}auth/callback"
     try:
         redirect_url = await build_wechat_redirect_url(callback_url)
@@ -102,13 +114,16 @@ async def get_wechat_qr_params(request: Request):
 @router.get("/network-check")
 async def network_check():
     """Check if the unified auth platform is reachable."""
+    if not WECHAT_LOGIN_ENABLED:
+        return {"online": False, "wechat_login_enabled": False}
+
     import httpx
     try:
         async with httpx.AsyncClient(timeout=5) as client:
             resp = await client.head(f"{AUTH_PLATFORM_BASE_URL}/api/auth/verify")
-            return {"online": resp.status_code in (200, 401, 403)}
+            return {"online": resp.status_code in (200, 401, 403), "wechat_login_enabled": True}
     except Exception:
-        return {"online": False}
+        return {"online": False, "wechat_login_enabled": True}
 
 
 @router.get("/check-update")
@@ -192,6 +207,7 @@ def get_unified_auth_platform_config(request: Request):
         "base_url": AUTH_PLATFORM_BASE_URL,
         "callback_url": f"{request.base_url}auth/callback",
         "public_key_cache_path": PUBLIC_KEY_CACHE_PATH,
+        "wechat_login_enabled": WECHAT_LOGIN_ENABLED,
     }
 
 

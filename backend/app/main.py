@@ -10,11 +10,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from app.database import engine, Base, SessionLocal
-from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs
+from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs, data_scene, project_memory, form_fill
+from app.routers import ai_config as ai_config_router
 from app.routers import auth as auth_router
 from app.routers import license as license_router
 from app.routers import dashboard as dashboard_router
 from app.routers import users as users_router
+from app.routers import projects as projects_router
 from app.routers import plugins as plugins_router
 from app.utils.auth import init_default_admin
 from app.utils.security_middleware import SecurityHeadersMiddleware, check_rate_limit
@@ -23,6 +25,7 @@ from app.plugin_loader import load_plugins, get_loaded_plugins, get_all_plugin_s
 from app.startup_state import startup_state
 from app.routers import network_status as network_status_router
 from app.routers import activation as activation_router
+from app.services.project_context import ensure_default_project, run_project_compat_migration
 
 
 @asynccontextmanager
@@ -56,12 +59,26 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         import logging
         logging.getLogger("startup").warning("v3.6 migration: %s", _e)
+
+    # Run project-space compatibility migration (idempotent).
+    try:
+        _db_path = os.path.join(
+            os.environ.get('DATA_OPS_DATA_DIR',
+                os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "data")),
+            "platform.db",
+        )
+        run_project_compat_migration(_db_path)
+    except Exception as _e:
+        import logging
+        logging.getLogger("startup").warning("project compatibility migration: %s", _e)
     startup_state.set_stage("initializing_db", 20)
 
     # Init default admin account
     db = SessionLocal()
     try:
+        ensure_default_project(db)
         init_default_admin(db)
+        db.commit()
     finally:
         db.close()
 
@@ -208,8 +225,13 @@ app.include_router(table_config.router)
 app.include_router(field_config.router)
 app.include_router(data_maintenance.router)
 app.include_router(backup_version.router)
+app.include_router(data_scene.router)
 app.include_router(logs.router)
+app.include_router(ai_config_router.router)
+app.include_router(project_memory.router)
+app.include_router(form_fill.router)
 app.include_router(users_router.router)
+app.include_router(projects_router.router)
 app.include_router(plugins_router.router)
 app.include_router(network_status_router.router)
 app.include_router(activation_router.router)
@@ -233,46 +255,20 @@ def get_startup_progress():
 def list_loaded_plugins(request: Request):
     """Return all known plugins with loaded/unloaded status for frontend menu rendering.
     Authorization is per-user: superadmin sees all, others see based on permissions + trial."""
-    from app.models import TrialActivation, UserPluginPermission, UserAccount, _now_bjt
+    from app.utils.plugin_guard import is_plugin_authorized_for_user
     from app.utils.auth import get_current_user_optional
     plugins = get_all_plugin_status()
 
     db = SessionLocal()
     try:
-        now = _now_bjt()
-        # Check trial activation
-        has_active_trial = False
-        try:
-            trial = db.query(TrialActivation).filter(
-                TrialActivation.expires_at > now.replace(tzinfo=None)
-            ).first()
-            has_active_trial = trial is not None
-        except Exception:
-            pass
-
         # Try to identify the current user (optional — unauthenticated gets trial-only logic)
         current_user = get_current_user_optional(request, db)
-        is_superadmin = current_user and current_user.role == "superadmin"
-
-        # Get user's plugin permissions if not superadmin
-        user_plugin_names: set = set()
-        if current_user and not is_superadmin:
-            perms = db.query(UserPluginPermission.plugin_name).filter(
-                UserPluginPermission.user_id == current_user.id
-            ).all()
-            user_plugin_names = {r[0] for r in perms}
 
         for p in plugins:
             if p.get("layer") == "builtin":
                 p["authorized"] = True
-            elif is_superadmin:
-                p["authorized"] = True
-            elif has_active_trial:
-                p["authorized"] = True
-            elif current_user and p.get("name") in user_plugin_names:
-                p["authorized"] = True
             else:
-                p["authorized"] = False
+                p["authorized"] = is_plugin_authorized_for_user(p.get("name"), current_user, db)
     finally:
         db.close()
 

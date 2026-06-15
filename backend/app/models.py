@@ -24,11 +24,148 @@ class AuditMixin:
     is_deleted = Column(SmallInteger, nullable=False, default=0)
 
 
+# ── 0. project_space / project_folder / project_resource_binding ──
+class ProjectSpace(AuditMixin, Base):
+    __tablename__ = "project_space"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_code = Column(String(64), unique=True, nullable=False)
+    project_name = Column(String(128), nullable=False)
+    project_type = Column(String(32), nullable=False, default="operations")
+    status = Column(String(32), nullable=False, default="enabled", index=True)
+    owner_user = Column(String(64), nullable=True)
+    default_datasource_id = Column(Integer, nullable=True)
+    remark = Column(String(500), nullable=True)
+
+
+class ProjectFolder(AuditMixin, Base):
+    __tablename__ = "project_folder"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    parent_id = Column(Integer, nullable=True, index=True)
+    folder_name = Column(String(128), nullable=False)
+    folder_type = Column(String(32), nullable=False, default="data")
+    path = Column(String(500), nullable=False)
+    sort_no = Column(Integer, nullable=False, default=0)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "path", name="uq_project_folder_path"),
+    )
+
+
+class ProjectResourceBinding(AuditMixin, Base):
+    __tablename__ = "project_resource_binding"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    resource_type = Column(String(64), nullable=False, index=True)
+    resource_id = Column(Integer, nullable=False, index=True)
+    display_name = Column(String(255), nullable=True)
+    sort_no = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "resource_type", "resource_id", name="uq_project_resource"),
+    )
+
+
+class ProjectFolderPermission(AuditMixin, Base):
+    __tablename__ = "project_folder_permission"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    subject_type = Column(String(32), nullable=False, index=True)  # user / role
+    subject_id = Column(String(64), nullable=False, index=True)  # user id or role name
+    actions_json = Column(Text, nullable=False)
+    status = Column(String(32), nullable=False, default="enabled", index=True)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "folder_id", "subject_type", "subject_id", name="uq_project_folder_perm"),
+    )
+
+
+class ProjectMemoryEntry(AuditMixin, Base):
+    __tablename__ = "project_memory_entry"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    memory_type = Column(String(64), nullable=False, index=True)
+    memory_key = Column(String(255), nullable=False, index=True)
+    memory_value = Column(Text, nullable=False)
+    aliases_json = Column(Text, nullable=True)
+    source_type = Column(String(64), nullable=False, default="manual", index=True)
+    confidence = Column(Float, nullable=False, default=1.0)
+    status = Column(String(32), nullable=False, default="confirmed", index=True)
+    usage_count = Column(Integer, nullable=False, default=0)
+    last_used_at = Column(DateTime, nullable=True)
+    remark = Column(String(500), nullable=True)
+
+
+# ── 0.5 project form fill collaboration ──
+class ProjectForm(AuditMixin, Base):
+    __tablename__ = "project_form"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    table_config_id = Column(Integer, nullable=False, index=True)
+    form_code = Column(String(64), unique=True, nullable=False)
+    form_name = Column(String(128), nullable=False)
+    form_type = Column(String(32), nullable=False, default="single_table")
+    form_schema_json = Column(Text, nullable=False)
+    submit_mode = Column(String(32), nullable=False, default="review_writeback")
+    status = Column(String(32), nullable=False, default="draft", index=True)
+    remark = Column(String(500), nullable=True)
+
+
+class FormFillTask(AuditMixin, Base):
+    __tablename__ = "form_fill_task"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    form_id = Column(Integer, nullable=False, index=True)
+    task_code = Column(String(64), unique=True, nullable=False)
+    task_name = Column(String(128), nullable=False)
+    target_folder_ids_json = Column(Text, nullable=False)
+    cycle_type = Column(String(32), nullable=False, default="once")
+    due_at = Column(DateTime, nullable=True)
+    status = Column(String(32), nullable=False, default="draft", index=True)
+    submit_policy = Column(String(32), nullable=False, default="per_folder")
+    remark = Column(String(500), nullable=True)
+
+
+class FormSubmission(AuditMixin, Base):
+    __tablename__ = "form_submission"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    task_id = Column(Integer, nullable=False, index=True)
+    form_id = Column(Integer, nullable=False, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    submission_code = Column(String(64), unique=True, nullable=False)
+    submitter_user = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="draft", index=True)
+    data_json = Column(Text, nullable=False)
+    diff_json = Column(Text, nullable=True)
+    validation_result_json = Column(Text, nullable=True)
+    writeback_batch_no = Column(String(64), nullable=True, index=True)
+    submitted_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(String(64), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    review_comment = Column(String(500), nullable=True)
+
+
 # ── 1. datasource_config ──
 class DatasourceConfig(AuditMixin, Base):
     __tablename__ = "datasource_config"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     datasource_code = Column(String(64), unique=True, nullable=False)
     datasource_name = Column(String(128), nullable=False)
     db_type = Column(String(32), nullable=False, index=True)  # mysql/postgresql/sqlserver
@@ -52,6 +189,7 @@ class TableConfig(AuditMixin, Base):
     __tablename__ = "table_config"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     table_config_code = Column(String(64), unique=True, nullable=False)
     datasource_id = Column(Integer, nullable=False)
     db_name = Column(String(128), nullable=True)
@@ -113,6 +251,7 @@ class TemplateExportLog(Base):
     __tablename__ = "template_export_log"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     export_batch_no = Column(String(64), unique=True, nullable=False)
     table_config_id = Column(Integer, nullable=False)
     datasource_id = Column(Integer, nullable=False)
@@ -134,6 +273,7 @@ class ImportTaskLog(Base):
     __tablename__ = "import_task_log"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     import_batch_no = Column(String(64), unique=True, nullable=False)
     table_config_id = Column(Integer, nullable=False)
     datasource_id = Column(Integer, nullable=False)
@@ -162,6 +302,7 @@ class WritebackLog(Base):
     __tablename__ = "writeback_log"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     writeback_batch_no = Column(String(64), unique=True, nullable=False)
     import_task_id = Column(Integer, nullable=True)  # nullable for multi-table AI writeback
     table_config_id = Column(Integer, nullable=False)
@@ -189,6 +330,7 @@ class TableBackupVersion(Base):
     __tablename__ = "table_backup_version"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     backup_version_no = Column(String(64), unique=True, nullable=False)
     table_config_id = Column(Integer, nullable=False)
     datasource_id = Column(Integer, nullable=False)
@@ -206,6 +348,89 @@ class TableBackupVersion(Base):
     operator_user = Column(String(64), nullable=False)
     remark = Column(String(500), nullable=True)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
+
+
+# ── 7b. data_scene_snapshot ──
+class DataSceneSnapshot(Base):
+    __tablename__ = "data_scene_snapshot"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
+    scene_no = Column(String(64), unique=True, nullable=False)
+    scene_name = Column(String(128), nullable=False)
+    datasource_id = Column(Integer, nullable=False, index=True)
+    scope_type = Column(String(32), nullable=False, default="selected")  # all_managed / selected
+    status = Column(String(32), nullable=False, default="creating")  # creating / ready / partial / failed / restored / archived
+    baseline_date = Column(String(32), nullable=True)
+    table_count = Column(Integer, nullable=False, default=0)
+    total_row_count = Column(Integer, nullable=False, default=0)
+    snapshot_started_at = Column(DateTime, nullable=True)
+    snapshot_finished_at = Column(DateTime, nullable=True)
+    operator_user = Column(String(64), nullable=False)
+    remark = Column(String(500), nullable=True)
+    error_message = Column(String(1000), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_now_bjt)
+    updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
+
+
+# ── 7c. data_scene_snapshot_item ──
+class DataSceneSnapshotItem(Base):
+    __tablename__ = "data_scene_snapshot_item"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scene_id = Column(Integer, nullable=False, index=True)
+    table_config_id = Column(Integer, nullable=False, index=True)
+    datasource_id = Column(Integer, nullable=False, index=True)
+    source_table_name = Column(String(255), nullable=False)
+    source_db_name = Column(String(128), nullable=True)
+    source_schema_name = Column(String(128), nullable=True)
+    snapshot_table_name = Column(String(255), nullable=False)
+    scene_table_name = Column(String(255), nullable=False)
+    record_count = Column(Integer, nullable=False, default=0)
+    structure_hash = Column(String(128), nullable=True)
+    copy_status = Column(String(32), nullable=False, default="pending")
+    error_message = Column(String(1000), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_now_bjt)
+
+
+# ── 7d. data_scene_apply_job ──
+class DataSceneApplyJob(Base):
+    __tablename__ = "data_scene_apply_job"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
+    scene_id = Column(Integer, nullable=False, index=True)
+    apply_batch_no = Column(String(64), unique=True, nullable=False)
+    apply_type = Column(String(32), nullable=False, default="restore_scene")
+    source_type = Column(String(32), nullable=False, default="scene")
+    status = Column(String(32), nullable=False, default="running")
+    table_count = Column(Integer, nullable=False, default=0)
+    total_row_count = Column(Integer, nullable=False, default=0)
+    pre_backup_json = Column(Text, nullable=True)
+    error_detail_json = Column(Text, nullable=True)
+    operator_user = Column(String(64), nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_now_bjt)
+
+
+# ── 7e. data_scene_date_rule ──
+class DataSceneDateRule(Base):
+    __tablename__ = "data_scene_date_rule"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    scene_id = Column(Integer, nullable=False, index=True)
+    table_config_id = Column(Integer, nullable=False, index=True)
+    scene_item_id = Column(Integer, nullable=False, index=True)
+    field_name = Column(String(128), nullable=False)
+    field_alias = Column(String(128), nullable=True)
+    rule_type = Column(String(32), nullable=False, default="shift_by_apply_date")
+    offset_days = Column(Integer, nullable=False, default=0)
+    preserve_time = Column(SmallInteger, nullable=False, default=1)
+    enabled = Column(SmallInteger, nullable=False, default=1)
+    remark = Column(String(500), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=_now_bjt)
+    updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
 
 
 # ── 8. user_account ──
@@ -229,6 +454,7 @@ class SystemOperationLog(Base):
     __tablename__ = "system_operation_log"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     operation_type = Column(String(64), nullable=False)
     operation_module = Column(String(64), nullable=False)
     target_id = Column(Integer, nullable=True)
@@ -302,6 +528,7 @@ class ExportTask(Base):
     __tablename__ = "export_task"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     task_id = Column(String(64), unique=True, nullable=False)
     table_config_id = Column(Integer, nullable=False)
     datasource_id = Column(Integer, nullable=False)
@@ -402,6 +629,7 @@ class HealthCheckResult(Base):
     __tablename__ = "health_check_result"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=True, default=1, index=True)
     check_batch_no = Column(String(64), nullable=False, index=True)
     datasource_id = Column(Integer, nullable=False, index=True)
     table_config_id = Column(Integer, nullable=True)

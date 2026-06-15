@@ -5,6 +5,11 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../api/request';
 import { useAuth } from '../context/AuthContext';
 
+// 微信扫码登录先保留代码但默认不启用。
+// 如后续需要恢复，在前端构建环境设置 VITE_WECHAT_LOGIN_ENABLED=true，
+// 并同步开启后端 WECHAT_LOGIN_ENABLED=true。
+const WECHAT_LOGIN_ENABLED = import.meta.env.VITE_WECHAT_LOGIN_ENABLED === 'true';
+
 export default function Login() {
   const navigate = useNavigate();
   const { isAuthenticated, authReady, login } = useAuth();
@@ -26,6 +31,13 @@ export default function Login() {
 
   // Network check via backend (avoids CORS issues)
   useEffect(() => {
+    if (!WECHAT_LOGIN_ENABLED) {
+      setNetworkOnline(false);
+      setActiveTab('offline');
+      setNetworkChecked(true);
+      return;
+    }
+
     const checkNetwork = async () => {
       try {
         const res = await api.get('/auth/network-check', { timeout: 8000 });
@@ -58,6 +70,7 @@ export default function Login() {
 
   // Load WeChat QR code via JS SDK
   const loadWechatQR = useCallback(() => {
+    if (!WECHAT_LOGIN_ENABLED) return;
     if (!qrContainerRef.current || qrLoadedRef.current) return;
 
     const container = qrContainerRef.current;
@@ -99,7 +112,7 @@ export default function Login() {
 
   // Load QR when switching to online tab
   useEffect(() => {
-    if (activeTab === 'online' && networkOnline) {
+    if (WECHAT_LOGIN_ENABLED && activeTab === 'online' && networkOnline) {
       qrLoadedRef.current = false;
       setTimeout(loadWechatQR, 100);
     }
@@ -134,74 +147,76 @@ export default function Login() {
     }
   };
 
-  const tabItems = [
-    {
-      key: 'offline',
-      label: '离线登录',
-      children: (
-        <Form form={form} onFinish={handleLocalLogin} size="large" autoComplete="off">
-          <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
-            <Input prefix={<UserOutlined />} placeholder="admin" />
-          </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="dalimaoya" />
-          </Form.Item>
-          <Form.Item>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <Form.Item name="captcha_code" noStyle rules={[{ required: true, message: '请输入验证码' }]}>
-                <Input prefix={<SafetyCertificateOutlined />} placeholder="验证码" />
-              </Form.Item>
-              {captcha && (
-                <img
-                  src={`data:image/png;base64,${captcha.image}`}
-                  alt="captcha"
-                  onClick={loadCaptcha}
-                  style={{ height: 40, cursor: 'pointer', borderRadius: 6, border: '1px solid #d9d9d9', flexShrink: 0 }}
-                  title="点击刷新验证码"
-                />
-              )}
+  const offlineLoginTab = {
+    key: 'offline',
+    label: '离线登录',
+    children: (
+      <Form form={form} onFinish={handleLocalLogin} size="large" autoComplete="off">
+        <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
+          <Input prefix={<UserOutlined />} placeholder="admin" />
+        </Form.Item>
+        <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
+          <Input.Password prefix={<LockOutlined />} placeholder="dalimaoya" />
+        </Form.Item>
+        <Form.Item>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Form.Item name="captcha_code" noStyle rules={[{ required: true, message: '请输入验证码' }]}>
+              <Input prefix={<SafetyCertificateOutlined />} placeholder="验证码" />
+            </Form.Item>
+            {captcha && (
+              <img
+                src={`data:image/png;base64,${captcha.image}`}
+                alt="captcha"
+                onClick={loadCaptcha}
+                style={{ height: 40, cursor: 'pointer', borderRadius: 6, border: '1px solid #d9d9d9', flexShrink: 0 }}
+                title="点击刷新验证码"
+              />
+            )}
+          </div>
+        </Form.Item>
+        <Form.Item>
+          <Button type="primary" htmlType="submit" loading={loginLoading} block style={{ height: 46, borderRadius: 10 }}>
+            登录
+          </Button>
+        </Form.Item>
+      </Form>
+    ),
+  };
+
+  // 微信扫码登录暂不进入默认产品路径。开启 WECHAT_LOGIN_ENABLED 后再把该 Tab 暴露给用户。
+  const onlineLoginTab = {
+    key: 'online',
+    label: '联网登录',
+    disabled: !networkOnline,
+    children: (
+      <div style={{ textAlign: 'center' }}>
+        {!networkOnline ? (
+          <div style={{ padding: '40px 0', color: '#999' }}>
+            <GlobalOutlined style={{ fontSize: 32, marginBottom: 12, display: 'block' }} />
+            当前网络不可用，请使用离线登录
+          </div>
+        ) : (
+          <>
+            <div
+              id="wechat-qr-container"
+              ref={qrContainerRef}
+              style={{ width: '100%', height: 215, overflow: 'hidden', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}
+            >
+              <Spin size="large" tip="正在加载微信二维码..." style={{ marginTop: 80 }} />
             </div>
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit" loading={loginLoading} block style={{ height: 46, borderRadius: 10 }}>
-              登录
-            </Button>
-          </Form.Item>
-        </Form>
-      ),
-    },
-    {
-      key: 'online',
-      label: '联网登录',
-      disabled: !networkOnline,
-      children: (
-        <div style={{ textAlign: 'center' }}>
-          {!networkOnline ? (
-            <div style={{ padding: '40px 0', color: '#999' }}>
-              <GlobalOutlined style={{ fontSize: 32, marginBottom: 12, display: 'block' }} />
-              当前网络不可用，请使用离线登录
+            <div style={{ color: '#666', fontSize: 15, marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+              请使用微信扫描二维码登录
+              <Button size="small" type="link" onClick={() => { qrLoadedRef.current = false; loadWechatQR(); }}>
+                刷新二维码
+              </Button>
             </div>
-          ) : (
-            <>
-              <div
-                id="wechat-qr-container"
-                ref={qrContainerRef}
-                style={{ width: '100%', height: 215, overflow: 'hidden', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}
-              >
-                <Spin size="large" tip="正在加载微信二维码..." style={{ marginTop: 80 }} />
-              </div>
-              <div style={{ color: '#666', fontSize: 15, marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-                请使用微信扫描二维码登录
-                <Button size="small" type="link" onClick={() => { qrLoadedRef.current = false; loadWechatQR(); }}>
-                  刷新二维码
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      ),
-    },
-  ];
+          </>
+        )}
+      </div>
+    ),
+  };
+
+  const tabItems = WECHAT_LOGIN_ENABLED ? [offlineLoginTab, onlineLoginTab] : [offlineLoginTab];
 
   return (
     <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', background: 'linear-gradient(135deg, #0B1530 0%, #142952 50%, #0A234A 100%)', backgroundImage: 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.03) 1px, transparent 0)', backgroundSize: '40px 40px' }}>
@@ -222,11 +237,13 @@ export default function Login() {
               fontSize: 12,
               padding: '2px 10px',
               borderRadius: 10,
-              background: networkOnline ? '#f6ffed' : '#fff7e6',
-              color: networkOnline ? '#52c41a' : '#fa8c16',
-              border: `1px solid ${networkOnline ? '#b7eb8f' : '#ffd591'}`,
+              background: WECHAT_LOGIN_ENABLED && networkOnline ? '#f6ffed' : '#fff7e6',
+              color: WECHAT_LOGIN_ENABLED && networkOnline ? '#52c41a' : '#fa8c16',
+              border: `1px solid ${WECHAT_LOGIN_ENABLED && networkOnline ? '#b7eb8f' : '#ffd591'}`,
             }}>
-              {networkOnline ? '外网可用 · 支持联网登录' : '内网环境 · 仅支持离线登录'}
+              {!WECHAT_LOGIN_ENABLED
+                ? '联网登录已关闭 · 使用本地账号'
+                : networkOnline ? '外网可用 · 支持联网登录' : '内网环境 · 仅支持离线登录'}
             </span>
           </div>
         )}

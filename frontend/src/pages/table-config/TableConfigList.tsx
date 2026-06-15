@@ -10,12 +10,21 @@ import { listDatasources, getDatasourceDatabases, type Datasource } from '../../
 import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import { getPreferredDatabase } from '../../utils/databaseOptions';
+import { useProjectContext } from '../../context/ProjectContext';
 import { useTranslation } from 'react-i18next';
+import {
+  EXTRA_WIDE_ACTION_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  tableScroll,
+} from '../../utils/tableUi';
 
 export default function TableConfigList() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
+  const { projectId, folderId } = useProjectContext();
   const [data, setData] = useState<TableConfig[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -23,12 +32,14 @@ export default function TableConfigList() {
   const [pageSize, setPageSize] = useState(20);
   const [datasources, setDatasources] = useState<Datasource[]>([]);
   const [databases, setDatabases] = useState<string[]>([]);
+  const [databaseLoading, setDatabaseLoading] = useState(false);
   const [filters, setFilters] = useState<{ datasource_id?: number; db_name?: string; keyword?: string }>({});
 
   const fetchData = async () => {
+    if (!projectId) return;
     setLoading(true);
     try {
-      const params = { ...filters, page, page_size: pageSize };
+      const params = { ...filters, project_id: projectId, page, page_size: pageSize };
       const [listRes, countRes] = await Promise.all([
         listTableConfigs(params),
         countTableConfigs(params),
@@ -41,27 +52,55 @@ export default function TableConfigList() {
   };
 
   useEffect(() => {
-    listDatasources({ page_size: 100 }).then(r => {
+    if (!projectId) return;
+    setData([]);
+    setDatabases([]);
+    setFilters({});
+    listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = Array.isArray(r.data) ? r.data : [];
       setDatasources(list);
       const healthy = findFirstHealthyDs(list, onlineStatus);
-      if (healthy) setFilters(f => ({ ...f, datasource_id: healthy.id }));
+      if (healthy) {
+        setDatabaseLoading(true);
+        setFilters(f => ({ ...f, datasource_id: healthy.id }));
+      }
     });
-  }, []);
+  }, [projectId]);
 
   // Fetch databases when datasource changes
   useEffect(() => {
     setDatabases([]);
-    if (filters.datasource_id) {
-      getDatasourceDatabases(filters.datasource_id)
-        .then(res => setDatabases(res.data.databases || []))
-        .catch(() => {});
+    if (!filters.datasource_id) {
+      setDatabaseLoading(false);
+      return;
     }
-  }, [filters.datasource_id]);
+    const datasourceId = filters.datasource_id;
+    const selectedDatasource = datasources.find(ds => ds.id === datasourceId);
+    setDatabaseLoading(true);
+    getDatasourceDatabases(datasourceId)
+      .then(res => {
+        const dbs = res.data.databases || [];
+        setDatabases(dbs);
+        setFilters(f => (
+          f.datasource_id === datasourceId
+            ? { ...f, db_name: getPreferredDatabase(dbs, selectedDatasource?.database_name) }
+            : f
+        ));
+      })
+      .catch(() => {
+        setDatabases([]);
+        setFilters(f => (
+          f.datasource_id === datasourceId
+            ? { ...f, db_name: selectedDatasource?.database_name }
+            : f
+        ));
+      })
+      .finally(() => setDatabaseLoading(false));
+  }, [filters.datasource_id, datasources]);
 
   useEffect(() => {
-    if (filters.datasource_id) fetchData();
-  }, [page, pageSize, filters]);
+    if (projectId && filters.datasource_id && !databaseLoading) fetchData();
+  }, [page, pageSize, filters, databaseLoading, projectId]);
 
   const handleCheckStructure = async (id: number) => {
     const res = await checkStructure(id);
@@ -113,7 +152,7 @@ export default function TableConfigList() {
       },
     },
     {
-      title: t('common.operation'), width: 280, fixed: 'right' as const,
+      title: t('common.operation'), width: EXTRA_WIDE_ACTION_COLUMN_WIDTH, fixed: 'right' as const,
       render: (_: unknown, r: TableConfig) => (
         <Space size="small">
           <Button type="link" size="small" onClick={() => navigate(`/table-config/detail/${r.id}`)}>{t('tableConfig.configure')}</Button>
@@ -129,7 +168,11 @@ export default function TableConfigList() {
 
   return (
     <Card title={t('tableConfig.title')} extra={
-      <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/table-config/create')}>
+      <Button
+        type="primary"
+        icon={<PlusOutlined />}
+        onClick={() => navigate(`/table-config/create?project_id=${projectId || ''}&folder_id=${folderId || ''}`)}
+      >
         {t('tableConfig.createNew')}
       </Button>
     }>
@@ -138,7 +181,10 @@ export default function TableConfigList() {
           allowClear placeholder={t('common.datasource')} style={{ width: 220 }}
           value={filters.datasource_id}
           options={buildDatasourceOptions(datasources, onlineStatus)}
-          onChange={v => setFilters(f => ({ ...f, datasource_id: v, db_name: undefined }))}
+          onChange={v => {
+            setDatabaseLoading(!!v);
+            setFilters(f => ({ ...f, datasource_id: v, db_name: undefined }));
+          }}
         />
         {filters.datasource_id && databases.length > 0 && (
           <Select
@@ -149,7 +195,7 @@ export default function TableConfigList() {
           />
         )}
         <Input
-          placeholder={t('tableConfig.searchTable')} prefix={<SearchOutlined />} style={{ width: 200 }}
+          placeholder={t('tableConfig.searchTableOrAlias')} prefix={<SearchOutlined />} style={{ width: 200 }}
           onPressEnter={e => setFilters(f => ({ ...f, keyword: (e.target as HTMLInputElement).value }))}
           allowClear onChange={e => { if (!e.target.value) setFilters(f => ({ ...f, keyword: undefined })); }}
         />
@@ -161,12 +207,12 @@ export default function TableConfigList() {
         columns={columns}
         dataSource={data}
         loading={loading}
-        scroll={{ x: 1300 }}
-        pagination={{
-          current: page, pageSize, total, showSizeChanger: true,
-          pageSizeOptions: ['20', '50', '100'],
+        scroll={tableScroll(1300)}
+        pagination={createStandardPagination({
+          current: page, pageSize, total,
           onChange: (p, ps) => { setPage(p); setPageSize(ps); },
-        }}
+        })}
+        locale={createTableLocale(t('common.noData'))}
       />
     </Card>
   );

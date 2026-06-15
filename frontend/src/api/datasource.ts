@@ -2,6 +2,7 @@ import { api } from './request';
 
 export interface Datasource {
   id: number;
+  project_id?: number;
   datasource_code: string;
   datasource_name: string;
   db_type: string;
@@ -22,6 +23,7 @@ export interface Datasource {
 }
 
 export interface DatasourceCreate {
+  project_id?: number;
   datasource_name: string;
   db_type: string;
   host: string;

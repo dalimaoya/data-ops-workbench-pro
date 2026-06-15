@@ -33,6 +33,8 @@ class RemoteColumnInfo(BaseModel):
 
 # ── Table config CRUD ──
 class TableConfigCreate(BaseModel):
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
     datasource_id: int
     db_name: Optional[str] = None
     schema_name: Optional[str] = None
@@ -54,6 +56,8 @@ class TableConfigCreate(BaseModel):
 
 
 class TableConfigUpdate(BaseModel):
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
     table_alias: Optional[str] = None
     table_comment: Optional[str] = None
     primary_key_fields: Optional[str] = None
@@ -73,6 +77,7 @@ class TableConfigUpdate(BaseModel):
 
 class TableConfigOut(BaseModel):
     id: int
+    project_id: Optional[int] = None
     table_config_code: str
     datasource_id: int
     db_name: Optional[str] = None

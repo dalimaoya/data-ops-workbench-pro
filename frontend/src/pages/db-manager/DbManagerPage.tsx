@@ -9,9 +9,16 @@ import {
   CopyOutlined, PlayCircleOutlined, ExclamationCircleOutlined,
   ReloadOutlined, SearchOutlined, DownloadOutlined,
 } from '@ant-design/icons';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../api/request';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import PageHeader from '../../components/PageHeader';
+import PageToolbar from '../../components/PageToolbar';
+import DangerConfirmContent from '../../components/DangerConfirmContent';
+import ExecutionResultContent from '../../components/ExecutionResultContent';
+import { getPreferredDatabase } from '../../utils/databaseOptions';
+import { ACTION_COLUMN_WIDTH, createTableLocale, tableScroll } from '../../utils/tableUi';
 
 const { Text, Paragraph } = Typography;
 
@@ -42,13 +49,18 @@ interface DatasourceOption {
   id: number;
   datasource_name: string;
   db_type: string;
+  database_name?: string;
 }
 
 export default function DbManagerPage() {
   const { t } = useTranslation();
+  const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
   const [datasources, setDatasources] = useState<DatasourceOption[]>([]);
   const [selectedDs, setSelectedDs] = useState<number | null>(null);
+  const [databaseOptions, setDatabaseOptions] = useState<string[]>([]);
+  const [databaseLoading, setDatabaseLoading] = useState(false);
+  const [selectedDb, setSelectedDb] = useState<string | undefined>();
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [tableSearch, setTableSearch] = useState('');
@@ -114,6 +126,7 @@ export default function DbManagerPage() {
         id: d.id,
         datasource_name: d.datasource_name,
         db_type: d.db_type,
+        database_name: d.database_name,
         status: d.status,
         last_test_status: d.last_test_status,
       }));
@@ -125,12 +138,47 @@ export default function DbManagerPage() {
     }).catch(() => {});
   }, []);
 
+  const selectedDatasource = datasources.find(d => d.id === selectedDs);
+  const dbContextParams = selectedDb ? { db_name: selectedDb } : {};
+  const dbContextBody = selectedDb ? { db_name: selectedDb } : {};
+
+  useEffect(() => {
+    if (!selectedDs) {
+      setDatabaseOptions([]);
+      setSelectedDb(undefined);
+      return;
+    }
+
+    const ds = datasources.find(d => d.id === selectedDs);
+    setSelectedTable(null);
+    setColumns([]);
+    setIndexes([]);
+    setTableSearch('');
+    setTables([]);
+    setTotalCount(0);
+    setSelectedDb(undefined);
+    setDatabaseLoading(true);
+
+    api.get(`/datasource/${selectedDs}/databases`).then((res: any) => {
+      const dbs: string[] = res.data?.databases || [];
+      setDatabaseOptions(dbs);
+      setSelectedDb(getPreferredDatabase(dbs, ds?.database_name));
+    }).catch(() => {
+      setDatabaseOptions([]);
+      setSelectedDb(ds?.database_name);
+    }).finally(() => {
+      setDatabaseLoading(false);
+    });
+  }, [selectedDs, datasources]);
+
   // Fetch tables when datasource changes
   const fetchTables = useCallback(async () => {
     if (!selectedDs) return;
+    if (databaseLoading) return;
+    if (databaseOptions.length > 0 && !selectedDb) return;
     setLoading(true);
     try {
-      const res = await api.get('/db-manager/tables', { params: { datasource_id: selectedDs, keyword: tableSearch } });
+      const res = await api.get('/db-manager/tables', { params: { datasource_id: selectedDs, keyword: tableSearch, ...dbContextParams } });
       setTables(res.data?.tables || []);
       setTotalCount(res.data?.total_count || 0);
     } catch {
@@ -138,20 +186,11 @@ export default function DbManagerPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedDs, tableSearch]);
+  }, [selectedDs, selectedDb, tableSearch, databaseLoading, databaseOptions.length]);
 
   useEffect(() => {
-    setSelectedTable(null);
-    setColumns([]);
-    setIndexes([]);
-    setTableSearch('');
-    if (selectedDs) fetchTables();
-  }, [selectedDs]);
-
-  // Re-fetch when search changes (debounced via useEffect)
-  useEffect(() => {
-    if (selectedDs) fetchTables();
-  }, [tableSearch, fetchTables]);
+    fetchTables();
+  }, [fetchTables]);
 
   // Fetch table structure
   const fetchStructure = useCallback(async () => {
@@ -159,7 +198,7 @@ export default function DbManagerPage() {
     setLoading(true);
     try {
       const res = await api.get('/db-manager/table-structure', {
-        params: { datasource_id: selectedDs, table_name: selectedTable },
+        params: { datasource_id: selectedDs, table_name: selectedTable, ...dbContextParams },
       });
       setColumns(res.data?.columns || []);
       setIndexes(res.data?.indexes || []);
@@ -169,7 +208,7 @@ export default function DbManagerPage() {
     } finally {
       setLoading(false);
     }
-  }, [selectedDs, selectedTable]);
+  }, [selectedDs, selectedDb, selectedTable]);
 
   useEffect(() => {
     if (selectedTable) {
@@ -184,7 +223,7 @@ export default function DbManagerPage() {
     setIdxLoading(true);
     try {
       const res = await api.get('/db-manager/indexes', {
-        params: { datasource_id: selectedDs, table_name: selectedTable },
+        params: { datasource_id: selectedDs, table_name: selectedTable, ...dbContextParams },
       });
       setIndexes(res.data?.indexes || []);
     } catch {
@@ -192,14 +231,14 @@ export default function DbManagerPage() {
     } finally {
       setIdxLoading(false);
     }
-  }, [selectedDs, selectedTable]);
+  }, [selectedDs, selectedDb, selectedTable]);
 
   // Fetch data preview
   const fetchPreview = useCallback(async () => {
     if (!selectedDs || !selectedTable) return;
     setPreviewLoading(true);
     try {
-      const params: any = { datasource_id: selectedDs, table_name: selectedTable, limit: 100 };
+      const params: any = { datasource_id: selectedDs, table_name: selectedTable, limit: 100, ...dbContextParams };
       if (previewSorter.field) {
         params.order_by = previewSorter.field;
         params.order_dir = previewSorter.order || 'ASC';
@@ -215,7 +254,7 @@ export default function DbManagerPage() {
     } finally {
       setPreviewLoading(false);
     }
-  }, [selectedDs, selectedTable, previewSorter]);
+  }, [selectedDs, selectedDb, selectedTable, previewSorter]);
 
   // Preview SQL then optionally execute
   const showSql = (sql: string, canExecute: boolean, executeAction?: () => Promise<any>) => {
@@ -232,11 +271,15 @@ export default function DbManagerPage() {
       const validCols = newColumns.filter(c => c.name.trim());
       if (validCols.length === 0) { message.warning(t('dbManager.atLeastOneColumn')); return; }
       const res = await api.post('/db-manager/create-table', {
-        datasource_id: selectedDs, table_name: values.table_name,
+        datasource_id: selectedDs, ...dbContextBody, table_name: values.table_name,
         columns: validCols, comment: values.comment || null, execute,
       });
       if (execute && res.data?.executed) {
-        message.success(res.data.message || t('dbManager.tableCreated'));
+        openDdlResult({
+          title: res.data.message || t('dbManager.tableCreated'),
+          operation: '建表',
+          target: values.table_name,
+        });
         setCreateOpen(false); createForm.resetFields();
         setNewColumns([{ name: '', type: 'VARCHAR(255)', is_primary_key: false, is_nullable: true, default_value: '', comment: '' }]);
         fetchTables();
@@ -245,10 +288,13 @@ export default function DbManagerPage() {
       } else {
         showSql(res.data?.sql || '', true, async () => {
           const execRes = await api.post('/db-manager/create-table', {
-            datasource_id: selectedDs, table_name: values.table_name,
+            datasource_id: selectedDs, ...dbContextBody, table_name: values.table_name,
             columns: validCols, comment: values.comment || null, execute: true,
           });
-          if (execRes.data?.executed) { message.success(t('dbManager.tableCreated')); setCreateOpen(false); fetchTables(); }
+          if (execRes.data?.executed) {
+            openDdlResult({ title: execRes.data.message || t('dbManager.tableCreated'), operation: '建表', target: values.table_name });
+            setCreateOpen(false); fetchTables();
+          }
           else if (execRes.data?.error) { message.error(execRes.data.error); }
         });
       }
@@ -260,22 +306,29 @@ export default function DbManagerPage() {
     try {
       const values = await addColForm.validateFields();
       const res = await api.post('/db-manager/add-column', {
-        datasource_id: selectedDs, table_name: selectedTable,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable,
         column: { name: values.name, type: values.type, is_primary_key: false, is_nullable: values.is_nullable ?? true, default_value: values.default_value || null, comment: values.comment || null },
         after_column: values.after_column || null, execute,
       });
       if (execute && res.data?.executed) {
-        message.success(res.data.message || t('dbManager.columnAdded'));
+        openDdlResult({
+          title: res.data.message || t('dbManager.columnAdded'),
+          operation: '加字段',
+          target: `${selectedTable}.${values.name}`,
+        });
         setAddColOpen(false); addColForm.resetFields(); fetchStructure();
       } else if (execute && res.data?.error) { message.error(res.data.error); }
       else {
         showSql(res.data?.sql || '', true, async () => {
           const execRes = await api.post('/db-manager/add-column', {
-            datasource_id: selectedDs, table_name: selectedTable,
+            datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable,
             column: { name: values.name, type: values.type, is_nullable: values.is_nullable ?? true, default_value: values.default_value || null, comment: values.comment || null },
             execute: true,
           });
-          if (execRes.data?.executed) { message.success(t('dbManager.columnAdded')); setAddColOpen(false); fetchStructure(); }
+          if (execRes.data?.executed) {
+            openDdlResult({ title: execRes.data.message || t('dbManager.columnAdded'), operation: '加字段', target: `${selectedTable}.${values.name}` });
+            setAddColOpen(false); fetchStructure();
+          }
         });
       }
     } catch { /* validation */ }
@@ -285,9 +338,12 @@ export default function DbManagerPage() {
   const handleDropColumn = async (colName: string) => {
     try {
       const res = await api.post('/db-manager/drop-column', {
-        datasource_id: selectedDs, table_name: selectedTable, column_name: colName, execute: true,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, column_name: colName, execute: true,
       });
-      if (res.data?.executed) { message.success(res.data.message || t('dbManager.columnDropped')); fetchStructure(); }
+      if (res.data?.executed) {
+        openDdlResult({ title: res.data.message || t('dbManager.columnDropped'), operation: '删字段', target: `${selectedTable}.${colName}` });
+        fetchStructure();
+      }
       else if (res.data?.error) { message.error(res.data.error); }
     } catch (e: any) { message.error(e?.response?.data?.detail || t('dbManager.operationFailed')); }
   };
@@ -297,20 +353,27 @@ export default function DbManagerPage() {
     try {
       const values = await modifyColForm.validateFields();
       const res = await api.post('/db-manager/modify-column', {
-        datasource_id: selectedDs, table_name: selectedTable, column_name: modifyTarget,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, column_name: modifyTarget,
         new_type: values.new_type || null, new_name: values.new_name || null, new_comment: values.new_comment || null, execute,
       });
       if (execute && res.data?.executed) {
-        message.success(res.data.message || t('dbManager.columnModified'));
+        openDdlResult({
+          title: res.data.message || t('dbManager.columnModified'),
+          operation: '改字段',
+          target: `${selectedTable}.${modifyTarget}`,
+        });
         setModifyColOpen(false); modifyColForm.resetFields(); fetchStructure();
       } else if (execute && res.data?.error) { message.error(res.data.error); }
       else {
         showSql(res.data?.sql || '', true, async () => {
           const execRes = await api.post('/db-manager/modify-column', {
-            datasource_id: selectedDs, table_name: selectedTable, column_name: modifyTarget,
+            datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, column_name: modifyTarget,
             new_type: values.new_type || null, new_name: values.new_name || null, new_comment: values.new_comment || null, execute: true,
           });
-          if (execRes.data?.executed) { message.success(t('dbManager.columnModified')); setModifyColOpen(false); fetchStructure(); }
+          if (execRes.data?.executed) {
+            openDdlResult({ title: execRes.data.message || t('dbManager.columnModified'), operation: '改字段', target: `${selectedTable}.${modifyTarget}` });
+            setModifyColOpen(false); fetchStructure();
+          }
         });
       }
     } catch { /* validation */ }
@@ -321,20 +384,27 @@ export default function DbManagerPage() {
     try {
       const values = await createIdxForm.validateFields();
       const res = await api.post('/db-manager/create-index', {
-        datasource_id: selectedDs, table_name: selectedTable,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable,
         index_name: values.index_name, columns: values.columns, unique: values.unique ?? false, execute,
       });
       if (execute && res.data?.executed) {
-        message.success(res.data.message || t('dbManager.indexCreated'));
+        openDdlResult({
+          title: res.data.message || t('dbManager.indexCreated'),
+          operation: '建索引',
+          target: `${selectedTable}.${values.index_name}`,
+        });
         setCreateIdxOpen(false); createIdxForm.resetFields(); fetchIndexes();
       } else if (execute && res.data?.error) { message.error(res.data.error); }
       else {
         showSql(res.data?.sql || '', true, async () => {
           const execRes = await api.post('/db-manager/create-index', {
-            datasource_id: selectedDs, table_name: selectedTable,
+            datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable,
             index_name: values.index_name, columns: values.columns, unique: values.unique ?? false, execute: true,
           });
-          if (execRes.data?.executed) { message.success(t('dbManager.indexCreated')); setCreateIdxOpen(false); createIdxForm.resetFields(); fetchIndexes(); }
+          if (execRes.data?.executed) {
+            openDdlResult({ title: execRes.data.message || t('dbManager.indexCreated'), operation: '建索引', target: `${selectedTable}.${values.index_name}` });
+            setCreateIdxOpen(false); createIdxForm.resetFields(); fetchIndexes();
+          }
           else if (execRes.data?.error) { message.error(execRes.data.error); }
         });
       }
@@ -345,9 +415,12 @@ export default function DbManagerPage() {
   const handleDropIndex = async (indexName: string) => {
     try {
       const res = await api.post('/db-manager/drop-index', {
-        datasource_id: selectedDs, table_name: selectedTable, index_name: indexName, execute: true,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, index_name: indexName, execute: true,
       });
-      if (res.data?.executed) { message.success(res.data.message || t('dbManager.indexDropped')); fetchIndexes(); }
+      if (res.data?.executed) {
+        openDdlResult({ title: res.data.message || t('dbManager.indexDropped'), operation: '删索引', target: `${selectedTable}.${indexName}` });
+        fetchIndexes();
+      }
       else if (res.data?.error) { message.error(res.data.error); }
     } catch (e: any) { message.error(e?.response?.data?.detail || t('dbManager.operationFailed')); }
   };
@@ -357,10 +430,15 @@ export default function DbManagerPage() {
     if (!selectedTable || !selectedDs) return;
     try {
       const res = await api.post('/db-manager/drop-table', {
-        datasource_id: selectedDs, table_name: selectedTable, confirm: true, backup_first: true,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, confirm: true, backup_first: true,
       });
       if (res.data?.executed) {
-        message.success(res.data.message || t('dbManager.tableDropped'));
+        openDdlResult({
+          title: res.data.message || t('dbManager.tableDropped'),
+          operation: '删表',
+          target: selectedTable,
+          backup: res.data?.backup?.backup_table || res.data?.backup?.backup_error,
+        });
         setSelectedTable(null); setColumns([]); fetchTables();
       }
     } catch (e: any) { message.error(e?.response?.data?.detail || t('dbManager.operationFailed')); }
@@ -372,7 +450,7 @@ export default function DbManagerPage() {
     setDdlLoading(true);
     try {
       const res = await api.get('/db-manager/export-ddl', {
-        params: { datasource_id: selectedDs, table_name: selectedTable, include_indexes: true },
+        params: { datasource_id: selectedDs, table_name: selectedTable, include_indexes: true, ...dbContextParams },
       });
       setDdlContent(res.data?.ddl || '');
       setDdlOpen(true);
@@ -388,7 +466,7 @@ export default function DbManagerPage() {
     try {
       const values = await renameForm.validateFields();
       const res = await api.post('/db-manager/rename-table', {
-        datasource_id: selectedDs, old_name: selectedTable, new_name: values.new_name, execute: true,
+        datasource_id: selectedDs, ...dbContextBody, old_name: selectedTable, new_name: values.new_name, execute: true,
       });
       if (res.data?.executed) {
         message.success(res.data.message);
@@ -404,7 +482,7 @@ export default function DbManagerPage() {
     try {
       const values = await commentForm.validateFields();
       const res = await api.post('/db-manager/update-table-comment', {
-        datasource_id: selectedDs, table_name: selectedTable, comment: values.comment, execute: true,
+        datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, comment: values.comment, execute: true,
       });
       if (res.data?.executed) {
         message.success(res.data.message);
@@ -437,6 +515,42 @@ export default function DbManagerPage() {
     URL.revokeObjectURL(url);
   };
 
+  const selectedDatasourceName = selectedDatasource?.datasource_name || (selectedDs ? String(selectedDs) : '-');
+  const selectedTableInfo = tables.find(tbl => tbl.table_name === selectedTable);
+  const openDdlResult = ({
+    title,
+    operation,
+    target,
+    backup,
+  }: {
+    title: string;
+    operation: string;
+    target: string | null;
+    backup?: string | null;
+  }) => {
+    Modal.success({
+      title,
+      width: 560,
+      okText: t('common.close'),
+      content: (
+        <ExecutionResultContent
+          message="库表轻运维操作已执行"
+          description="执行记录已写入日志审计，可在系统日志中按库表管理模块追踪。"
+          items={[
+            { label: t('common.datasource'), value: selectedDatasourceName },
+            { label: '操作类型', value: operation },
+            { label: '目标对象', value: target || selectedTable || '-' },
+            ...(backup ? [{ label: '备份信息', value: backup }] : []),
+          ]}
+          onViewLog={() => {
+            Modal.destroyAll();
+            navigate('/log-center?tab=system');
+          }}
+        />
+      ),
+    });
+  };
+
   const structureColumns = [
     { title: t('dbManager.columnName'), dataIndex: 'name', key: 'name', width: 180 },
     { title: t('dbManager.columnType'), dataIndex: 'type', key: 'type', width: 160 },
@@ -451,7 +565,7 @@ export default function DbManagerPage() {
     { title: t('dbManager.defaultValue'), dataIndex: 'default_value', key: 'default', width: 130, ellipsis: true },
     { title: t('dbManager.comment'), dataIndex: 'comment', key: 'comment', width: 180, ellipsis: true },
     {
-      title: t('common.operation'), key: 'action', width: 120,
+      title: t('common.operation'), key: 'action', width: ACTION_COLUMN_WIDTH,
       render: (_: any, record: Column) => (
         <Space size="small">
           <Tooltip title={t('dbManager.modifyColumn')}>
@@ -461,7 +575,25 @@ export default function DbManagerPage() {
               setModifyColOpen(true);
             }} />
           </Tooltip>
-          <Popconfirm title={t('dbManager.confirmDropColumn', { name: record.name })} onConfirm={() => handleDropColumn(record.name)} icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}>
+          <Popconfirm
+            title={(
+              <DangerConfirmContent
+                compact
+                message={t('dbManager.confirmDropColumn', { name: record.name })}
+                items={[
+                  { label: t('common.datasource'), value: selectedDatasourceName },
+                  { label: t('common.tableName'), value: selectedTable || '-' },
+                  { label: '字段', value: record.name },
+                ]}
+                warnings={['删除字段会修改真实表结构，并可能导致依赖字段的数据维护配置失效。']}
+              />
+            )}
+            onConfirm={() => handleDropColumn(record.name)}
+            okType="danger"
+            okText={t('common.confirm')}
+            cancelText={t('common.cancel')}
+            icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
+          >
             <Button type="link" size="small" danger icon={<DeleteOutlined />} />
           </Popconfirm>
         </Space>
@@ -473,7 +605,9 @@ export default function DbManagerPage() {
   const filteredTables = tables;
 
   return (
-    <div style={{ display: 'flex', gap: 16, height: 'calc(100vh - 140px)', minHeight: 500 }}>
+    <>
+      <PageHeader title={t('dbManager.title')} description={t('pageIntro.dbManager')} />
+      <div style={{ display: 'flex', gap: 16, height: 'calc(100vh - 200px)', minHeight: 500 }}>
       {/* Left Panel - Table List */}
       <Card
         size="small"
@@ -493,6 +627,24 @@ export default function DbManagerPage() {
           filterOption={(input, option) => (option?.label as string || '').toLowerCase().includes(input.toLowerCase())}
           size="small"
         />
+        {databaseOptions.length > 0 && (
+          <Select
+            placeholder={t('datasource.databaseName')}
+            style={{ width: '100%', marginBottom: 8 }}
+            value={selectedDb}
+            onChange={v => {
+              setSelectedDb(v);
+              setSelectedTable(null);
+              setColumns([]);
+              setIndexes([]);
+            }}
+            options={databaseOptions.map(name => ({ value: name, label: name }))}
+            showSearch
+            allowClear
+            filterOption={(input, option) => (option?.label as string || '').toLowerCase().includes(input.toLowerCase())}
+            size="small"
+          />
+        )}
         <Input
           prefix={<SearchOutlined />}
           placeholder={t('dbManager.searchTable')}
@@ -567,7 +719,7 @@ export default function DbManagerPage() {
         ) : (
           <>
             {/* Table header */}
-            <div style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <PageToolbar style={{ marginBottom: 8 }}>
               <Text strong style={{ fontSize: 16 }}>{selectedTable}</Text>
               <Tooltip title={t('dbManager.renameTable')}>
                 <Button type="text" size="small" icon={<EditOutlined />} onClick={() => { renameForm.setFieldsValue({ new_name: selectedTable }); setRenameOpen(true); }} />
@@ -580,11 +732,31 @@ export default function DbManagerPage() {
               <Button size="small" icon={<DownloadOutlined />} loading={ddlLoading} onClick={handleExportDDL}>
                 {t('dbManager.exportDDL')}
               </Button>
-              <Popconfirm title={t('dbManager.confirmDrop', { name: selectedTable })} onConfirm={handleDropTable} okType="danger"
-                icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}>
+              <Popconfirm
+                title={(
+                  <DangerConfirmContent
+                    compact
+                    message={t('dbManager.confirmDrop', { name: selectedTable })}
+                    items={[
+                      { label: t('common.datasource'), value: selectedDatasourceName },
+                      { label: t('common.tableName'), value: selectedTable || '-' },
+                      { label: '预估行数', value: selectedTableInfo?.row_count_estimate != null ? `约 ${selectedTableInfo.row_count_estimate.toLocaleString()} 行` : '-' },
+                    ]}
+                    warnings={[
+                      '删除表会移除真实表结构和数据，影响范围大于当前预览。',
+                      '系统会先尝试备份，请确认备份成功后再继续。',
+                    ]}
+                  />
+                )}
+                onConfirm={handleDropTable}
+                okType="danger"
+                okText={t('common.confirm')}
+                cancelText={t('common.cancel')}
+                icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
+              >
                 <Button size="small" danger icon={<DeleteOutlined />}>{t('dbManager.dropTable')}</Button>
               </Popconfirm>
-            </div>
+            </PageToolbar>
 
             {/* Tabs */}
             <div style={{ flex: 1, overflow: 'auto' }}>
@@ -598,12 +770,12 @@ export default function DbManagerPage() {
                   label: t('dbManager.tableStructure'),
                   children: (
                     <>
-                      <Space style={{ marginBottom: 8 }}>
+                      <PageToolbar style={{ marginBottom: 8 }}>
                         <Button size="small" icon={<PlusOutlined />} onClick={() => { addColForm.resetFields(); setAddColOpen(true); }}>
                           {t('dbManager.addColumn')}
                         </Button>
-                      </Space>
-                      <Table columns={structureColumns} dataSource={columns} rowKey="name" loading={loading} size="small" pagination={false} scroll={{ y: 'calc(100vh - 360px)' }} />
+                      </PageToolbar>
+                      <Table columns={structureColumns} dataSource={columns} rowKey="name" loading={loading} size="small" pagination={false} scroll={tableScroll('max-content', 'calc(100vh - 360px)')} locale={createTableLocale(t('common.noData'))} />
                     </>
                   ),
                 },
@@ -612,13 +784,14 @@ export default function DbManagerPage() {
                   label: t('dbManager.indexes'),
                   children: (
                     <>
-                      <Space style={{ marginBottom: 8 }}>
+                      <PageToolbar style={{ marginBottom: 8 }}>
                         <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => { createIdxForm.resetFields(); setCreateIdxOpen(true); }}>
                           {t('dbManager.createIndex')}
                         </Button>
-                      </Space>
+                      </PageToolbar>
                       <Table
                         size="small" pagination={false} loading={idxLoading} dataSource={indexes} rowKey="name"
+                        locale={createTableLocale(t('common.noData'))}
                         columns={[
                           { title: t('dbManager.indexName'), dataIndex: 'name', key: 'name', width: 220 },
                           {
@@ -629,11 +802,26 @@ export default function DbManagerPage() {
                           },
                           { title: t('dbManager.indexColumns'), dataIndex: 'columns', key: 'columns', render: (v: string[]) => v?.join(', ') },
                           {
-                            title: t('common.operation'), key: 'action', width: 90,
+                            title: t('common.operation'), key: 'action', width: ACTION_COLUMN_WIDTH,
                             render: (_: unknown, record: IndexInfo) => (
                               record.is_primary ? null : (
-                                <Popconfirm title={t('dbManager.confirmDropIndex', { name: record.name })}
+                                <Popconfirm
+                                  title={(
+                                    <DangerConfirmContent
+                                      compact
+                                      message={t('dbManager.confirmDropIndex', { name: record.name })}
+                                      items={[
+                                        { label: t('common.datasource'), value: selectedDatasourceName },
+                                        { label: t('common.tableName'), value: selectedTable || '-' },
+                                        { label: '索引', value: record.name },
+                                      ]}
+                                      warnings={['删除索引会修改真实表结构，并可能影响查询性能或唯一性约束。']}
+                                    />
+                                  )}
                                   icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
+                                  okType="danger"
+                                  okText={t('common.confirm')}
+                                  cancelText={t('common.cancel')}
                                   onConfirm={() => handleDropIndex(record.name)}>
                                   <Button size="small" danger icon={<DeleteOutlined />} />
                                 </Popconfirm>
@@ -662,7 +850,8 @@ export default function DbManagerPage() {
                         dataSource={previewData.rows}
                         rowKey={(_, i) => String(i)}
                         pagination={false}
-                        scroll={{ x: 'max-content', y: 'calc(100vh - 380px)' }}
+                        scroll={tableScroll('max-content', 'calc(100vh - 380px)')}
+                        locale={createTableLocale(t('common.noData'))}
                         onChange={(_p, _f, sorter: any) => {
                           if (sorter?.field) {
                             setPreviewSorter({ field: sorter.field, order: sorter.order === 'descend' ? 'DESC' : 'ASC' });
@@ -693,18 +882,18 @@ export default function DbManagerPage() {
           <Button key="execute" type="primary" icon={<PlayCircleOutlined />} onClick={() => handleCreateTable(true)}>{t('dbManager.execute')}</Button>,
         ]}>
         <Form form={createForm} layout="vertical">
-          <Space style={{ width: '100%' }}>
-            <Form.Item name="table_name" label={t('dbManager.tableName')} rules={[{ required: true }]} style={{ flex: 1 }}>
+          <PageToolbar style={{ width: '100%', marginBottom: 0, alignItems: 'flex-start' }}>
+            <Form.Item name="table_name" label={t('dbManager.tableName')} rules={[{ required: true }]} style={{ flex: '1 1 240px' }}>
               <Input placeholder="new_table" />
             </Form.Item>
-            <Form.Item name="comment" label={t('dbManager.tableComment')} style={{ flex: 1 }}>
+            <Form.Item name="comment" label={t('dbManager.tableComment')} style={{ flex: '1 1 240px' }}>
               <Input />
             </Form.Item>
-          </Space>
+          </PageToolbar>
         </Form>
         <Divider style={{ margin: '8px 0' }}>{t('dbManager.columnDefs')}</Divider>
         {newColumns.map((col, i) => (
-          <Space key={i} style={{ display: 'flex', marginBottom: 6, alignItems: 'center' }} wrap>
+          <PageToolbar key={i} style={{ marginBottom: 6, gap: 6 }}>
             <Input placeholder={t('dbManager.columnName')} value={col.name} onChange={e => updateNewColumn(i, 'name', e.target.value)} style={{ width: 130 }} size="small" />
             <Input placeholder={t('dbManager.columnType')} value={col.type} onChange={e => updateNewColumn(i, 'type', e.target.value)} style={{ width: 140 }} size="small" />
             <Checkbox checked={col.is_primary_key} onChange={e => updateNewColumn(i, 'is_primary_key', e.target.checked)}>PK</Checkbox>
@@ -712,7 +901,7 @@ export default function DbManagerPage() {
             <Input placeholder={t('dbManager.defaultValue')} value={col.default_value} onChange={e => updateNewColumn(i, 'default_value', e.target.value)} style={{ width: 110 }} size="small" />
             <Input placeholder={t('dbManager.comment')} value={col.comment} onChange={e => updateNewColumn(i, 'comment', e.target.value)} style={{ width: 130 }} size="small" />
             <Button danger type="text" size="small" icon={<DeleteOutlined />} onClick={() => removeNewColumnRow(i)} disabled={newColumns.length <= 1} />
-          </Space>
+          </PageToolbar>
         ))}
         <Button type="dashed" size="small" icon={<PlusOutlined />} onClick={addNewColumnRow} style={{ width: '100%' }}>{t('dbManager.addColumn')}</Button>
       </Modal>
@@ -808,17 +997,32 @@ export default function DbManagerPage() {
           <Button key="copy" icon={<CopyOutlined />} onClick={() => copyToClipboard(sqlPreview)}>{t('dbManager.copied')}</Button>,
           <Button key="close" onClick={() => setSqlOpen(false)}>{t('common.close')}</Button>,
           ...(sqlExecutable && pendingAction ? [
-            <Button key="exec" type="primary" icon={<PlayCircleOutlined />} onClick={async () => {
+            <Button key="exec" type="primary" danger icon={<PlayCircleOutlined />} onClick={async () => {
               if (pendingAction) { await pendingAction(); setSqlOpen(false); }
             }}>{t('dbManager.execute')}</Button>,
           ] : []),
         ]}>
+        {sqlExecutable && pendingAction && (
+          <DangerConfirmContent
+            message="执行后会修改真实库表结构"
+            description="请确认 SQL、目标数据源和目标表无误后再执行。"
+            items={[
+              { label: t('common.datasource'), value: selectedDatasourceName },
+              { label: t('common.tableName'), value: selectedTable || '以 SQL 为准' },
+            ]}
+            warnings={[
+              'DDL 操作可能影响字段配置、在线编辑、导入回写和下游系统。',
+              '执行结果会写入日志审计，失败时请按 SQL 和审计记录排查。',
+            ]}
+          />
+        )}
         <Paragraph>
-          <pre style={{ background: '#f5f5f5', padding: 16, borderRadius: 8, maxHeight: 400, overflow: 'auto', fontSize: 13 }}>
+          <pre style={{ background: '#f5f5f5', padding: 16, borderRadius: 8, maxHeight: 400, overflow: 'auto', fontSize: 13, marginTop: sqlExecutable && pendingAction ? 12 : 0 }}>
             {sqlPreview}
           </pre>
         </Paragraph>
       </Modal>
-    </div>
+      </div>
+    </>
   );
 }

@@ -15,7 +15,6 @@ from app.models import (
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.auth import get_current_user, require_role
-from app.utils.permissions import get_permitted_datasource_ids
 from app.utils.audit import log_operation
 from app.ai.ai_engine import AIEngine
 from app.ai.batch_fill_engine import (
@@ -24,6 +23,8 @@ from app.ai.batch_fill_engine import (
 )
 from app.models import UserAccount
 from app.i18n import t
+from app.services.db_ops import qualified_table as _qualified_table, quote_col as _quote_col
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 
 router = APIRouter(prefix="/api/ai", tags=["AI Batch Fill"])
 
@@ -46,20 +47,17 @@ class BatchFillApplyRequest(BaseModel):
 
 # ── Helpers ──
 
-def _get_table_and_ds(db: Session, table_id: int, user):
+def _get_table_and_ds(db: Session, table_id: int, user, *, action: str = "view"):
     """Get table config and datasource, with permission check."""
-    tc = db.query(TableConfig).filter(
-        TableConfig.id == table_id,
-        TableConfig.is_deleted == 0,
-        TableConfig.status == "enabled",
-    ).first()
+    try:
+        tc = get_table_config(db, table_id, user, action=action)
+    except MaintenanceLookupError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(404, t("ai_batch_fill.table_not_found")) from exc
+        raise HTTPException(exc.status_code, t("ai_batch_fill.no_permission")) from exc
+
     if not tc:
         raise HTTPException(404, t("ai_batch_fill.table_not_found"))
-
-    # Permission check
-    permitted_ids = get_permitted_datasource_ids(db, user)
-    if permitted_ids is not None and tc.datasource_id not in permitted_ids:
-        raise HTTPException(403, t("ai_batch_fill.no_permission"))
 
     ds = db.query(DatasourceConfig).filter(
         DatasourceConfig.id == tc.datasource_id,
@@ -92,28 +90,6 @@ def _get_fields_list(db: Session, table_id: int) -> list[dict]:
         }
         for f in fields
     ]
-
-
-def _qualified_table(db_type: str, table_name: str, schema: Optional[str]) -> str:
-    if db_type in ("postgresql", "kingbase"):
-        sch = schema or "public"
-        return f'"{sch}"."{table_name}"'
-    elif db_type == "sqlserver":
-        sch = schema or "dbo"
-        return f"[{sch}].[{table_name}]"
-    elif db_type in ("oracle", "dm"):
-        return f'"{table_name.upper()}"'
-    return f"`{table_name}`"
-
-
-def _quote_col(db_type: str, col: str) -> str:
-    if db_type == "sqlserver":
-        return f"[{col}]"
-    elif db_type in ("mysql", "sqlite"):
-        return f"`{col}`"
-    elif db_type in ("oracle", "dm"):
-        return f'"{col.upper()}"'
-    return f'"{col}"'
 
 
 def _fetch_all_data(ds, tc, fields_list: list[dict]) -> list[dict]:
@@ -163,7 +139,7 @@ async def batch_fill_preview(
     if not ai_engine.is_feature_enabled("batch_fill"):
         raise HTTPException(400, t("ai.batch_fill_not_enabled"))
 
-    tc, ds = _get_table_and_ds(db, body.table_id, user)
+    tc, ds = _get_table_and_ds(db, body.table_id, user, action="view")
     fields_list = _get_fields_list(db, body.table_id)
     pk_fields = [f.strip() for f in tc.primary_key_fields.split(",")]
 
@@ -271,7 +247,7 @@ async def batch_fill_apply(
     This creates a diff JSON file and import task log, then returns the task_id
     so the frontend can redirect to the standard diff preview page.
     """
-    tc, ds = _get_table_and_ds(db, body.table_id, user)
+    tc, ds = _get_table_and_ds(db, body.table_id, user, action="edit")
     fields_list = _get_fields_list(db, body.table_id)
     pk_fields = [f.strip() for f in tc.primary_key_fields.split(",")]
 
@@ -327,6 +303,7 @@ async def batch_fill_apply(
     # Create import task log
     batch_no = f"AIBF_{_now_bjt().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:4].upper()}"
     task_log = ImportTaskLog(
+        project_id=tc.project_id,
         import_batch_no=batch_no,
         table_config_id=tc.id,
         datasource_id=tc.datasource_id,

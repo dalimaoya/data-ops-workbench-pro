@@ -5,7 +5,7 @@ import {
 } from 'antd';
 import {
   PlusOutlined, PlayCircleOutlined, DeleteOutlined, EditOutlined,
-  HistoryOutlined, ClockCircleOutlined, ReloadOutlined,
+  HistoryOutlined, ReloadOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,12 +13,21 @@ import {
   deleteScheduledTask, runTaskNow, getTaskHistory, getAllExecutionLogs,
 } from '../../api/scheduler';
 import type { ScheduledTask, TaskExecution, ScheduleConfig, ExecutionLogItem } from '../../api/scheduler';
-import { formatBeijingTime } from '../../utils/formatTime';
+import PageHeader from '../../components/PageHeader';
+import {
+  MULTI_ACTION_COLUMN_WIDTH,
+  TIME_COLUMN_WIDTH,
+  createStandardPagination,
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 const TASK_TYPES = [
   { value: 'health_check', labelKey: 'scheduler.typeHealthCheck' },
   { value: 'platform_backup', labelKey: 'scheduler.typePlatformBackup' },
   { value: 'data_export', labelKey: 'scheduler.typeDataExport' },
+  { value: 'form_fill_reminder', labelKey: 'scheduler.typeFormFillReminder' },
 ];
 
 function formatSchedule(schedule: ScheduleConfig, t: (k: string) => string): string {
@@ -105,6 +114,9 @@ export default function SchedulerPage() {
       enabled: true,
       hour: 6,
       minute: 0,
+      config_due_within_hours: 24,
+      config_suppress_within_hours: 12,
+      config_include_overdue: true,
     });
     setModalOpen(true);
   };
@@ -124,6 +136,11 @@ export default function SchedulerPage() {
       interval_hours: s.hours,
       interval_days: s.days,
       config_table_id: task.config?.table_config_id,
+      config_due_within_hours: task.config?.due_within_hours ?? 24,
+      config_suppress_within_hours: task.config?.suppress_within_hours ?? 12,
+      config_include_overdue: task.config?.include_overdue ?? true,
+      config_project_id: task.config?.project_id,
+      config_folder_id: task.config?.folder_id,
     });
     setModalOpen(true);
   };
@@ -147,6 +164,13 @@ export default function SchedulerPage() {
       const config: Record<string, any> = {};
       if (values.type === 'data_export' && values.config_table_id) {
         config.table_config_id = values.config_table_id;
+      }
+      if (values.type === 'form_fill_reminder') {
+        config.due_within_hours = values.config_due_within_hours || 24;
+        config.suppress_within_hours = values.config_suppress_within_hours || 12;
+        config.include_overdue = values.config_include_overdue !== false;
+        if (values.config_project_id) config.project_id = values.config_project_id;
+        if (values.config_folder_id) config.folder_id = values.config_folder_id;
       }
 
       const payload = {
@@ -239,6 +263,7 @@ export default function SchedulerPage() {
           health_check: 'green',
           platform_backup: 'blue',
           data_export: 'orange',
+          form_fill_reminder: 'purple',
         };
         return <Tag color={colorMap[type] || 'default'}>{taskTypeLabel(type)}</Tag>;
       },
@@ -267,20 +292,21 @@ export default function SchedulerPage() {
       title: t('scheduler.lastRun'),
       dataIndex: 'last_run',
       key: 'last_run',
-      width: 160,
-      render: (v: string) => v ? new Date(v).toLocaleString() : '-',
+      width: TIME_COLUMN_WIDTH,
+      render: renderTableTime,
     },
     {
       title: t('scheduler.nextRun'),
       dataIndex: 'next_run',
       key: 'next_run',
-      width: 160,
-      render: (v: string) => v ? new Date(v).toLocaleString() : '-',
+      width: TIME_COLUMN_WIDTH,
+      render: renderTableTime,
     },
     {
       title: t('common.actions'),
       key: 'actions',
-      width: 240,
+      width: MULTI_ACTION_COLUMN_WIDTH,
+      fixed: 'right' as const,
       render: (_: any, record: ScheduledTask) => (
         <Space size={4}>
           <Button
@@ -344,15 +370,15 @@ export default function SchedulerPage() {
       title: t('scheduler.startedAt', '开始时间'),
       dataIndex: 'started_at',
       key: 'started_at',
-      width: 180,
-      render: (v: string) => formatBeijingTime(v),
+      width: TIME_COLUMN_WIDTH,
+      render: renderTableTime,
     },
     {
       title: t('scheduler.finishedAt', '结束时间'),
       dataIndex: 'finished_at',
       key: 'finished_at',
-      width: 180,
-      render: (v: string) => formatBeijingTime(v),
+      width: TIME_COLUMN_WIDTH,
+      render: renderTableTime,
     },
     {
       title: t('scheduler.resultSummary', '结果摘要'),
@@ -371,14 +397,10 @@ export default function SchedulerPage() {
 
   return (
     <>
-      <Card
-        title={
-          <Space>
-            <ClockCircleOutlined />
-            {t('scheduler.title')}
-          </Space>
-        }
-        extra={
+      <PageHeader
+        title={t('scheduler.title')}
+        description={t('pageIntro.scheduler')}
+        actions={
           activeTab === 'tasks' ? (
             <Space>
               <Button icon={<ReloadOutlined />} onClick={fetchTasks}>{t('common.refresh')}</Button>
@@ -390,7 +412,8 @@ export default function SchedulerPage() {
             <Button icon={<ReloadOutlined />} onClick={() => fetchExecLogs(execLogsPage)}>{t('common.refresh')}</Button>
           )
         }
-      >
+      />
+      <Card>
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}
@@ -404,13 +427,16 @@ export default function SchedulerPage() {
                   dataSource={tasks}
                   rowKey="id"
                   loading={loading}
-                  pagination={{
+                  pagination={createStandardPagination({
                     current: page,
                     total,
                     pageSize: 20,
+                    showSizeChanger: false,
                     onChange: setPage,
                     showTotal: (t) => `${t}`,
-                  }}
+                  })}
+                  scroll={tableScroll(1200)}
+                  locale={createTableLocale(t('common.noData'))}
                   size="middle"
                 />
               ),
@@ -424,13 +450,16 @@ export default function SchedulerPage() {
                   dataSource={execLogs}
                   rowKey="id"
                   loading={execLogsLoading}
-                  pagination={{
+                  pagination={createStandardPagination({
                     current: execLogsPage,
                     total: execLogsTotal,
                     pageSize: 20,
+                    showSizeChanger: false,
                     onChange: setExecLogsPage,
                     showTotal: (t) => `${t}`,
-                  }}
+                  })}
+                  scroll={tableScroll(1200)}
+                  locale={createTableLocale(t('common.noData'))}
                   size="middle"
                 />
               ),
@@ -493,9 +522,44 @@ export default function SchedulerPage() {
             </Space>
           )}
           {taskType === 'data_export' && (
-            <Form.Item name="config_table_id" label={t('scheduler.tableConfigId')}>
+            <Form.Item
+              name="config_table_id"
+              label={t('scheduler.tableConfigId')}
+              rules={[{ required: true, message: '数据导出任务需要配置纳管表 ID' }]}
+            >
               <InputNumber style={{ width: '100%' }} placeholder={t('scheduler.tableConfigIdPlaceholder')} />
             </Form.Item>
+          )}
+          {taskType === 'form_fill_reminder' && (
+            <>
+              <Form.Item
+                name="config_due_within_hours"
+                label={t('scheduler.dueWithinHours')}
+                initialValue={24}
+                rules={[{ required: true, message: t('scheduler.dueWithinHoursRequired') }]}
+              >
+                <InputNumber min={1} max={720} style={{ width: '100%' }} />
+              </Form.Item>
+              <Form.Item
+                name="config_suppress_within_hours"
+                label={t('scheduler.suppressWithinHours')}
+                initialValue={12}
+                rules={[{ required: true, message: t('scheduler.suppressWithinHoursRequired') }]}
+              >
+                <InputNumber min={1} max={720} style={{ width: '100%' }} />
+              </Form.Item>
+              <Space style={{ width: '100%' }} wrap>
+                <Form.Item name="config_project_id" label={t('scheduler.projectId')}>
+                  <InputNumber min={1} style={{ width: 160 }} placeholder={t('scheduler.optional')} />
+                </Form.Item>
+                <Form.Item name="config_folder_id" label={t('scheduler.folderId')}>
+                  <InputNumber min={1} style={{ width: 160 }} placeholder={t('scheduler.optional')} />
+                </Form.Item>
+              </Space>
+              <Form.Item name="config_include_overdue" label={t('scheduler.includeOverdue')} valuePropName="checked" initialValue>
+                <Switch checkedChildren={t('common.enabled')} unCheckedChildren={t('common.disabled')} />
+              </Form.Item>
+            </>
           )}
           <Form.Item name="enabled" label={t('common.status')} valuePropName="checked">
             <Switch checkedChildren={t('common.enabled')} unCheckedChildren={t('common.disabled')} />
@@ -527,8 +591,8 @@ export default function SchedulerPage() {
                       text={h.status === 'success' ? t('scheduler.statusSuccess') : h.status === 'failed' ? t('scheduler.statusFailed') : t('scheduler.statusRunning')}
                     />
                     <span style={{ color: '#999', fontSize: 12 }}>
-                      {h.started_at ? new Date(h.started_at).toLocaleString() : ''}
-                      {h.finished_at ? ` → ${new Date(h.finished_at).toLocaleTimeString()}` : ''}
+                      {h.started_at ? renderTableTime(h.started_at) : ''}
+                      {h.finished_at ? ` → ${renderTableTime(h.finished_at)}` : ''}
                     </span>
                   </Space>
                   {h.result_summary && (

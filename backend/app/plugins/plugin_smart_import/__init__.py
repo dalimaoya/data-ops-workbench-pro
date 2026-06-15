@@ -1,4 +1,4 @@
-"""Plugin: Smart Import Center — 智能数据导入中心"""
+"""Plugin: Smart Import — 数据维护导入链路增强"""
 
 from fastapi import FastAPI
 

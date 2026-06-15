@@ -5,6 +5,8 @@ export interface FieldRecommendation {
   value: any;
   reason: string;
   confidence: number;
+  source?: string;
+  memory_id?: number;
 }
 
 export interface BatchFieldInfo {
@@ -45,6 +47,8 @@ export interface BatchManageTablesResponse {
 }
 
 export interface BatchManageTablesRequest {
+  project_id?: number;
+  folder_id?: number;
   datasource_id: number;
   db_name?: string;
   table_names: string[];
@@ -78,6 +82,8 @@ export interface TableConfirmItem {
 }
 
 export interface BatchConfirmRequest {
+  project_id?: number;
+  folder_id?: number;
   datasource_id: number;
   db_name?: string;
   tables: TableConfirmItem[];

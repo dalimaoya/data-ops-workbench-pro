@@ -8,6 +8,7 @@ import {
 import { nlQuery, nlQueryExecute } from '../../api/aiNlQuery';
 import type { NLQueryFilter, NLQueryResult, NLQueryExecuteResult } from '../../api/aiNlQuery';
 import type { ColumnMeta } from '../../api/dataMaintenance';
+import { createStandardPagination, createTableLocale, tableScroll } from '../../utils/tableUi';
 
 const { Text } = Typography;
 
@@ -386,15 +387,16 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                 columns={execColumns}
                 rowKey={(_, i) => String(i)}
                 size="small"
-                scroll={{ x: 'max-content' }}
-                pagination={{
+                scroll={tableScroll()}
+                pagination={createStandardPagination({
                   current: execPage,
                   pageSize: execResult.page_size,
                   total: execResult.total,
-                  showTotal: (t) => `共 ${t} 条`,
+                  showTotal: total => `共 ${total} 条`,
                   showSizeChanger: false,
-                  onChange: (p) => handleExecute(p),
-                }}
+                  onChange: page => handleExecute(page),
+                })}
+                locale={createTableLocale()}
               />
             </div>
           )}

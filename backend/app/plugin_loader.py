@@ -57,10 +57,8 @@ ALL_KNOWN_PLUGINS = [
     "plugin-db-manager",
     "plugin-data-mask",
     "plugin-notification-push",
-    "plugin-data-trend",
     "plugin-audit-export",
     "plugin-data-compare",
-    "plugin-template-market",
     "plugin-ai-predict",
     "plugin-sql-console",
 ]

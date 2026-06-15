@@ -1,0 +1,296 @@
+"""Project space APIs for the compatibility stage."""
+
+from __future__ import annotations
+
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import ProjectFolder, ProjectSpace, UserAccount
+from app.services.project_context import ensure_default_project, ensure_project_root_folder, resolve_project_id
+from app.services.project_permissions import (
+    PROJECT_PERMISSION_ACTIONS,
+    ProjectPermissionError,
+    delete_folder_permission,
+    has_folder_permission,
+    list_folder_permissions,
+    list_permitted_folder_ids,
+    permission_to_item,
+    resolve_user_folder_actions,
+    update_folder_permission,
+    upsert_folder_permission,
+)
+from app.utils.audit import log_operation
+from app.utils.auth import get_current_user, require_role
+
+router = APIRouter(prefix="/api/projects", tags=["项目空间"])
+
+
+class FolderPermissionPayload(BaseModel):
+    folder_id: Optional[int] = None
+    subject_type: str = Field(..., pattern="^(user|role)$")
+    subject_id: str = Field(..., min_length=1, max_length=64)
+    actions: List[str] = Field(..., min_length=1)
+    remark: Optional[str] = None
+
+
+class FolderPermissionUpdatePayload(BaseModel):
+    actions: List[str] = Field(..., min_length=1)
+    status: Optional[str] = Field(None, pattern="^(enabled|disabled)$")
+    remark: Optional[str] = None
+
+
+def _project_to_item(project: ProjectSpace) -> dict:
+    return {
+        "id": project.id,
+        "project_code": project.project_code,
+        "project_name": project.project_name,
+        "project_type": project.project_type,
+        "status": project.status,
+        "owner_user": project.owner_user,
+        "default_datasource_id": project.default_datasource_id,
+        "remark": project.remark,
+        "created_at": project.created_at.isoformat() if project.created_at else None,
+        "updated_at": project.updated_at.isoformat() if project.updated_at else None,
+    }
+
+
+def _folder_to_item(folder: ProjectFolder) -> dict:
+    return {
+        "id": folder.id,
+        "project_id": folder.project_id,
+        "parent_id": folder.parent_id,
+        "folder_name": folder.folder_name,
+        "folder_type": folder.folder_type,
+        "path": folder.path,
+        "sort_no": folder.sort_no,
+        "remark": folder.remark,
+    }
+
+
+def _username(user: UserAccount) -> str:
+    return user.username if user else "system"
+
+
+def _raise_permission_error(exc: ProjectPermissionError) -> None:
+    raise HTTPException(exc.status_code, str(exc))
+
+
+@router.get("")
+def list_projects(
+    keyword: Optional[str] = None,
+    status: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    ensure_default_project(db)
+    query = db.query(ProjectSpace).filter(ProjectSpace.is_deleted == 0)
+    if status:
+        query = query.filter(ProjectSpace.status == status)
+    if keyword:
+        query = query.filter(ProjectSpace.project_name.contains(keyword))
+    rows = query.order_by(ProjectSpace.id.asc()).all()
+    return {"items": [_project_to_item(row) for row in rows]}
+
+
+@router.get("/default")
+def get_default_project(
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    project = ensure_default_project(db)
+    db.commit()
+    root_folder = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == project.id,
+        ProjectFolder.parent_id.is_(None),
+        ProjectFolder.is_deleted == 0,
+    ).first()
+    item = _project_to_item(project)
+    item["root_folder_id"] = root_folder.id if root_folder else None
+    return item
+
+
+@router.get("/{project_id}/folders")
+def list_project_folders(
+    project_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    resolved_project_id = resolve_project_id(db, project_id)
+    ensure_project_root_folder(db, resolved_project_id)
+    db.commit()
+    rows = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == resolved_project_id,
+        ProjectFolder.is_deleted == 0,
+    ).order_by(ProjectFolder.path.asc(), ProjectFolder.sort_no.asc(), ProjectFolder.id.asc()).all()
+    return {"items": [_folder_to_item(row) for row in rows]}
+
+
+@router.get("/{project_id}/folder-permissions/actions")
+def get_folder_permission_actions(
+    project_id: int,
+    user: UserAccount = Depends(get_current_user),
+):
+    return {"items": list(PROJECT_PERMISSION_ACTIONS)}
+
+
+@router.get("/{project_id}/folder-permissions")
+def list_project_folder_permissions(
+    project_id: int,
+    folder_id: Optional[int] = None,
+    include_project_scope: bool = True,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_role("admin")),
+):
+    try:
+        rows = list_folder_permissions(
+            db,
+            project_id=project_id,
+            folder_id=folder_id,
+            include_project_scope=include_project_scope,
+        )
+        return {"items": [permission_to_item(row) for row in rows]}
+    except ProjectPermissionError as exc:
+        _raise_permission_error(exc)
+
+
+@router.post("/{project_id}/folder-permissions")
+def save_project_folder_permission(
+    project_id: int,
+    body: FolderPermissionPayload,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_role("admin")),
+):
+    try:
+        row = upsert_folder_permission(
+            db,
+            project_id=project_id,
+            folder_id=body.folder_id,
+            subject_type=body.subject_type,
+            subject_id=body.subject_id,
+            actions=body.actions,
+            operator=_username(user),
+            remark=body.remark,
+        )
+        log_operation(
+            db,
+            "项目空间",
+            "保存文件夹授权",
+            "success",
+            target_id=row.id,
+            target_code=row.subject_type,
+            target_name=row.subject_id,
+            message=f"保存项目文件夹授权：{row.subject_type}:{row.subject_id}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return permission_to_item(row)
+    except ProjectPermissionError as exc:
+        db.rollback()
+        _raise_permission_error(exc)
+
+
+@router.put("/{project_id}/folder-permissions/{permission_id}")
+def update_project_folder_permission(
+    project_id: int,
+    permission_id: int,
+    body: FolderPermissionUpdatePayload,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_role("admin")),
+):
+    try:
+        row = update_folder_permission(
+            db,
+            permission_id=permission_id,
+            actions=body.actions,
+            status=body.status,
+            remark=body.remark,
+            operator=_username(user),
+        )
+        if row.project_id != project_id:
+            raise ProjectPermissionError(404, "文件夹授权不存在")
+        log_operation(
+            db,
+            "项目空间",
+            "更新文件夹授权",
+            "success",
+            target_id=row.id,
+            target_code=row.subject_type,
+            target_name=row.subject_id,
+            message=f"更新项目文件夹授权：{row.subject_type}:{row.subject_id}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return permission_to_item(row)
+    except ProjectPermissionError as exc:
+        db.rollback()
+        _raise_permission_error(exc)
+
+
+@router.delete("/{project_id}/folder-permissions/{permission_id}")
+def delete_project_folder_permission(
+    project_id: int,
+    permission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_role("admin")),
+):
+    try:
+        row = delete_folder_permission(db, permission_id=permission_id, operator=_username(user))
+        if row.project_id != project_id:
+            raise ProjectPermissionError(404, "文件夹授权不存在")
+        log_operation(
+            db,
+            "项目空间",
+            "删除文件夹授权",
+            "success",
+            target_id=row.id,
+            target_code=row.subject_type,
+            target_name=row.subject_id,
+            message=f"删除项目文件夹授权：{row.subject_type}:{row.subject_id}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return {"success": True}
+    except ProjectPermissionError as exc:
+        db.rollback()
+        _raise_permission_error(exc)
+
+
+@router.get("/{project_id}/folder-permissions/effective")
+def get_effective_folder_permissions(
+    project_id: int,
+    folder_id: Optional[int] = None,
+    action: str = "view",
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    actions = sorted(resolve_user_folder_actions(
+        db,
+        user=user,
+        project_id=project_id,
+        folder_id=folder_id,
+    ))
+    permitted_folder_ids = list_permitted_folder_ids(
+        db,
+        user=user,
+        project_id=project_id,
+        action=action,
+    )
+    return {
+        "actions": actions,
+        "action": action,
+        "allowed": has_folder_permission(
+            db,
+            user=user,
+            project_id=project_id,
+            folder_id=folder_id,
+            action=action,
+        ),
+        "permitted_folder_ids": permitted_folder_ids,
+    }

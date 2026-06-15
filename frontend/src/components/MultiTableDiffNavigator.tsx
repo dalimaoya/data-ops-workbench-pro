@@ -15,6 +15,8 @@ import {
   CloseCircleOutlined, ExclamationCircleOutlined, TableOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons';
+import BatchActionBar from './BatchActionBar';
+import PageToolbar from './PageToolbar';
 
 const { Text } = Typography;
 
@@ -384,7 +386,7 @@ export default function MultiTableDiffNavigator({
           />
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+        <PageToolbar style={{ justifyContent: 'space-between', marginBottom: confirmedCount > 0 ? 12 : 0 }}>
           {/* Navigation */}
           <Space>
             <Button
@@ -413,14 +415,14 @@ export default function MultiTableDiffNavigator({
               onClick={onCancel}
               disabled={confirming}
             >
-              ❌ 取消全部
+              取消全部
             </Button>
             <Button
               icon={<CheckCircleOutlined />}
               onClick={handleConfirmCurrent}
               disabled={!currentTable || confirmedIds.has(currentTable.table_id) || confirming}
             >
-              ✅ 确认当前表
+              确认当前表
             </Button>
             <Button
               type="dashed"
@@ -428,20 +430,25 @@ export default function MultiTableDiffNavigator({
               onClick={handleConfirmAll}
               disabled={confirmedCount === totalChangeTables || confirming}
             >
-              ✅✅ 批量确认全部
+              批量确认全部
             </Button>
-            {confirmedCount > 0 && (
-              <Button
-                type="primary"
-                loading={confirming}
-                onClick={handleExecute}
-                disabled={confirmedCount === 0}
-              >
-                🚀 执行回写（{confirmedCount} 张表）
-              </Button>
-            )}
           </Space>
-        </div>
+        </PageToolbar>
+        <BatchActionBar
+          selectedCount={confirmedCount}
+          label={`已确认 ${confirmedCount} 张表`}
+          actions={(
+            <Button
+              size="small"
+              type="primary"
+              loading={confirming}
+              onClick={handleExecute}
+              disabled={confirmedCount === 0}
+            >
+              执行回写（{confirmedCount} 张表）
+            </Button>
+          )}
+        />
       </Card>
     </div>
   );

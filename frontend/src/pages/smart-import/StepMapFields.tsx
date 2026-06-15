@@ -4,8 +4,10 @@ import { RobotOutlined, SaveOutlined, SwapOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { mapFields, createMappingTemplate } from '../../api/smartImport';
 import { listFields, type FieldConfig } from '../../api/tableConfig';
+import { upsertProjectMemory } from '../../api/projectMemory';
 import type { ParsedTable } from './SmartImportPage';
 import { checkAIAvailable } from '../../utils/aiGuard';
+import { useProjectContext } from '../../context/ProjectContext';
 
 const { Text } = Typography;
 
@@ -30,6 +32,7 @@ interface Props {
 
 const MATCH_TYPE_COLORS: Record<string, string> = {
   exact: 'green',
+  project_memory: 'geekblue',
   synonym: 'cyan',
   fuzzy: 'orange',
   ai: 'purple',
@@ -38,6 +41,7 @@ const MATCH_TYPE_COLORS: Record<string, string> = {
 
 const MATCH_TYPE_LABELS: Record<string, string> = {
   exact: 'smartImport.matchExact',
+  project_memory: 'smartImport.matchProjectMemory',
   synonym: 'smartImport.matchSynonym',
   fuzzy: 'smartImport.matchFuzzy',
   ai: 'smartImport.matchAI',
@@ -46,6 +50,7 @@ const MATCH_TYPE_LABELS: Record<string, string> = {
 
 export default function StepMapFields({ selectedTables, setSelectedTables }: Props) {
   const { t } = useTranslation();
+  const { projectId, folderId } = useProjectContext();
   const [loading, setLoading] = useState(false);
   const [mappingsMap, setMappingsMap] = useState<Record<number, FieldMapping[]>>({});
   const [activeKey, setActiveKey] = useState<string[]>([]);
@@ -80,7 +85,7 @@ export default function StepMapFields({ selectedTables, setSelectedTables }: Pro
     for (const tbl of matchedTables) {
       if (!tbl.matchedTableId) continue;
       try {
-        const res = await mapFields(tbl.headers, tbl.matchedTableId, useAi);
+        const res = await mapFields(tbl.headers, tbl.matchedTableId, useAi, projectId, folderId);
         if (res.data?.success) {
           newMap[tbl.table_index] = res.data.data.mappings;
 
@@ -124,6 +129,37 @@ export default function StepMapFields({ selectedTables, setSelectedTables }: Pro
     });
   };
 
+  const persistImportMappingMemory = async (tbl: ParsedTable, mappings: FieldMapping[]) => {
+    if (!projectId || !tbl.matchedTableId) return;
+    const requests = mappings
+      .filter(m => m.source_column && m.target_field)
+      .map(m => upsertProjectMemory({
+        project_id: projectId,
+        folder_id: folderId || undefined,
+        memory_type: 'import_mapping',
+        key: m.source_column,
+        value: JSON.stringify({
+          target_field: m.target_field,
+          target_alias: m.target_alias || m.target_field,
+          target_table_id: tbl.matchedTableId,
+          target_table_name: tbl.matchedTableName,
+          target_table_alias: tbl.matchedTableAlias || tbl.matchedTableName,
+        }),
+        aliases: [],
+        source_type: 'accepted_ai',
+        confidence: Math.max(Math.min(Number(m.confidence || 1), 1), 0.7),
+        status: 'confirmed',
+        remark: '智能导入保存映射模板时沉淀',
+      }));
+
+    if (requests.length === 0) return;
+    const results = await Promise.allSettled(requests);
+    const failedCount = results.filter(r => r.status === 'rejected').length;
+    if (failedCount > 0) {
+      console.warn(`Project memory persistence skipped for ${failedCount} import mapping(s).`);
+    }
+  };
+
   const handleSaveTemplate = async () => {
     if (!templateName.trim() || savingTableIndex === null) return;
     const tbl = matchedTables.find(t => t.table_index === savingTableIndex);
@@ -141,6 +177,7 @@ export default function StepMapFields({ selectedTables, setSelectedTables }: Pro
         })),
         source_headers: tbl.headers,
       });
+      void persistImportMappingMemory(tbl, mappings);
       message.success(t('smartImport.templateSaved'));
       setSaveModalOpen(false);
       setTemplateName('');

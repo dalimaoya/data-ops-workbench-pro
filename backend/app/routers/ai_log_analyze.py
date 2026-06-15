@@ -7,6 +7,7 @@ from typing import Optional, List, Dict, Any
 from collections import Counter, defaultdict
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -17,10 +18,17 @@ from app.models import (
 )
 from app.utils.auth import get_current_user
 from app.i18n import t
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
+from app.services.project_permissions import (
+    apply_related_table_resource_permission_filter,
+    apply_table_config_resource_permission_filter,
+    is_admin_scope,
+)
 
 router = APIRouter(prefix="/api/ai", tags=["AI Log Analysis"])
 
 _BJT = timezone(timedelta(hours=8))
+_ROLLBACK_TRIGGER_TYPES = ("rollback", "triggered_by_rollback")
 
 
 # ── Schemas ──
@@ -47,32 +55,61 @@ def _parse_dt(s: str) -> datetime:
         raise HTTPException(400, f"Invalid datetime format: {s}")
 
 
-def _table_name_map(db: Session) -> Dict[int, str]:
-    tables = db.query(TableConfig).filter(TableConfig.is_deleted == 0).all()
+def _table_name_map(db: Session, user: UserAccount) -> Dict[int, str]:
+    query = db.query(TableConfig).filter(TableConfig.is_deleted == 0)
+    query = apply_table_config_resource_permission_filter(
+        db,
+        query,
+        user=user,
+        project_id=None,
+        action="view",
+    )
+    tables = query.all()
     return {tc.id: (tc.table_alias or tc.table_name) for tc in tables}
+
+
+def _ensure_log_table_view(db: Session, table_id: Optional[int], user: UserAccount) -> None:
+    if not table_id:
+        return
+    try:
+        get_table_config(db, table_id, user, action="view")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+
+
+def _apply_log_table_filter(db: Session, query, model, table_id: Optional[int], user: UserAccount):
+    if table_id:
+        _ensure_log_table_view(db, table_id, user)
+        return query.filter(model.table_config_id == table_id)
+    return apply_related_table_resource_permission_filter(
+        db,
+        query,
+        table_id_column=model.table_config_id,
+        user=user,
+        project_id=None,
+        action="view",
+    )
 
 
 # ── Summary ──
 
-def _generate_summary(db: Session, start: datetime, end: datetime, table_id: Optional[int]) -> Dict[str, Any]:
+def _generate_summary(db: Session, start: datetime, end: datetime, table_id: Optional[int], user: UserAccount) -> Dict[str, Any]:
     """Generate a natural-language summary of operations in the time range."""
     # Writeback logs
     wq = db.query(WritebackLog).filter(WritebackLog.created_at >= start, WritebackLog.created_at <= end)
-    if table_id:
-        wq = wq.filter(WritebackLog.table_config_id == table_id)
+    wq = _apply_log_table_filter(db, wq, WritebackLog, table_id, user)
     wb_logs = wq.all()
 
     # Import logs
     iq = db.query(ImportTaskLog).filter(ImportTaskLog.created_at >= start, ImportTaskLog.created_at <= end)
-    if table_id:
-        iq = iq.filter(ImportTaskLog.table_config_id == table_id)
+    iq = _apply_log_table_filter(db, iq, ImportTaskLog, table_id, user)
     import_logs = iq.all()
 
     # System ops
     sq = db.query(SystemOperationLog).filter(SystemOperationLog.created_at >= start, SystemOperationLog.created_at <= end)
-    sys_logs = sq.all()
+    sys_logs = sq.all() if is_admin_scope(user) else []
 
-    tmap = _table_name_map(db)
+    tmap = _table_name_map(db, user)
 
     # Stats
     wb_by_user: Counter = Counter()
@@ -107,10 +144,11 @@ def _generate_summary(db: Session, start: datetime, end: datetime, table_id: Opt
 
     # Rollback stats
     rb = db.query(TableBackupVersion).filter(
-        TableBackupVersion.trigger_type == "rollback",
+        TableBackupVersion.trigger_type.in_(_ROLLBACK_TRIGGER_TYPES),
         TableBackupVersion.created_at >= start,
         TableBackupVersion.created_at <= end,
-    ).count()
+    )
+    rb = _apply_log_table_filter(db, rb, TableBackupVersion, table_id, user).count()
     if rb:
         lines.append(f"• 发生 {rb} 次版本回退")
 
@@ -132,14 +170,13 @@ def _generate_summary(db: Session, start: datetime, end: datetime, table_id: Opt
 
 # ── Anomaly Detection ──
 
-def _detect_anomalies(db: Session, start: datetime, end: datetime, table_id: Optional[int]) -> List[Dict[str, Any]]:
+def _detect_anomalies(db: Session, start: datetime, end: datetime, table_id: Optional[int], user: UserAccount) -> List[Dict[str, Any]]:
     """Rule-based anomaly detection."""
     anomalies: List[Dict[str, Any]] = []
-    tmap = _table_name_map(db)
+    tmap = _table_name_map(db, user)
 
     wq = db.query(WritebackLog).filter(WritebackLog.created_at >= start, WritebackLog.created_at <= end)
-    if table_id:
-        wq = wq.filter(WritebackLog.table_config_id == table_id)
+    wq = _apply_log_table_filter(db, wq, WritebackLog, table_id, user)
     wb_logs = wq.order_by(WritebackLog.created_at).all()
 
     # 1. Off-hours operations (22:00-07:00)
@@ -188,10 +225,11 @@ def _detect_anomalies(db: Session, start: datetime, end: datetime, table_id: Opt
 
     # 4. Consecutive rollbacks (same table rolled back >= 2 times in 24h)
     rb_logs = db.query(TableBackupVersion).filter(
-        TableBackupVersion.trigger_type == "rollback",
+        TableBackupVersion.trigger_type.in_(_ROLLBACK_TRIGGER_TYPES),
         TableBackupVersion.created_at >= start,
         TableBackupVersion.created_at <= end,
-    ).all()
+    )
+    rb_logs = _apply_log_table_filter(db, rb_logs, TableBackupVersion, table_id, user).all()
     rb_by_table: Counter = Counter()
     for rb in rb_logs:
         rb_by_table[rb.table_config_id] += 1
@@ -204,12 +242,16 @@ def _detect_anomalies(db: Session, start: datetime, end: datetime, table_id: Opt
                 "detail": {"table_id": tid_, "rollback_count": count},
             })
 
-    # 5. Failed imports (error status)
+    # 5. Failed imports
     failed_imports = db.query(ImportTaskLog).filter(
         ImportTaskLog.created_at >= start,
         ImportTaskLog.created_at <= end,
-        ImportTaskLog.status == "error",
-    ).all()
+        or_(
+            ImportTaskLog.validation_status == "failed",
+            ImportTaskLog.import_status.in_(("failed", "error")),
+        ),
+    )
+    failed_imports = _apply_log_table_filter(db, failed_imports, ImportTaskLog, table_id, user).all()
     for fi in failed_imports:
         anomalies.append({
             "type": "failed_import",
@@ -259,10 +301,11 @@ def _get_suggestion(anomaly_type: str, detail: dict) -> str:
 
 def _trace_field(db: Session, start: datetime, end: datetime,
                  table_id: Optional[int], field_name: Optional[str],
-                 row_pk: Optional[str]) -> List[Dict[str, Any]]:
+                 row_pk: Optional[str], user: UserAccount) -> List[Dict[str, Any]]:
     """Trace who last changed a specific field/row."""
     if not table_id:
         raise HTTPException(400, "问题溯源需要指定 table_id")
+    _ensure_log_table_view(db, table_id, user)
 
     # Get writeback logs for this table
     wq = db.query(WritebackLog).filter(
@@ -309,11 +352,11 @@ def log_analyze(
     end = _parse_dt(req.time_range.end)
 
     if req.action == "summary":
-        data = _generate_summary(db, start, end, req.table_id)
+        data = _generate_summary(db, start, end, req.table_id, user)
         return {"action": "summary", "data": data}
 
     elif req.action == "anomaly":
-        anomalies = _detect_anomalies(db, start, end, req.table_id)
+        anomalies = _detect_anomalies(db, start, end, req.table_id, user)
         # Overall risk assessment
         error_count = sum(1 for a in anomalies if a.get("level") == "error")
         warning_count = sum(1 for a in anomalies if a.get("level") == "warning")
@@ -342,7 +385,7 @@ def log_analyze(
         }
 
     elif req.action == "trace":
-        traces = _trace_field(db, start, end, req.table_id, req.field_name, req.row_pk)
+        traces = _trace_field(db, start, end, req.table_id, req.field_name, req.row_pk, user)
         return {"action": "trace", "data": {"traces": traces, "total": len(traces)}}
 
     else:

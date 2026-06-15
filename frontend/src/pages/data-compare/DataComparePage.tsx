@@ -7,6 +7,7 @@ import { getRemoteTables } from '../../api/tableConfig';
 import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import type { Datasource } from '../../api/datasource';
+import PageHeader from '../../components/PageHeader';
 
 export default function DataComparePage() {
   const { t } = useTranslation();
@@ -158,7 +159,12 @@ export default function DataComparePage() {
 
   return (
     <div>
-      <Card title={t('dataCompare.title')}>
+      <PageHeader
+        title={t('dataCompare.title')}
+        description={t('pageIntro.dataCompare', '对两端数据源或表进行逐行核对，辅助回写前确认差异并沉淀审计材料。')}
+      />
+
+      <Card>
         <Row gutter={16}>
           <Col span={11}>
             {renderSide(

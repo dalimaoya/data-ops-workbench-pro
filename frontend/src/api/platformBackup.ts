@@ -24,6 +24,8 @@ export interface ManifestInfo {
     platform_config: boolean;
     users: boolean;
     settings: boolean;
+    project_config?: boolean;
+    project_memory?: boolean;
     logs: boolean;
     backups: boolean;
   };
@@ -32,7 +34,30 @@ export interface ManifestInfo {
     tables: number;
     fields: number;
     users: number;
+    trial_activations?: number;
+    activation_records?: number;
+    plugin_statuses?: number;
+    user_datasource_permissions?: number;
+    user_plugin_permissions?: number;
+    notification_channels?: number;
+    notification_subscriptions?: number;
+    notification_logs?: number;
+    notifications?: number;
+    mapping_templates?: number;
+    project_spaces?: number;
+    project_folders?: number;
+    project_folder_permissions?: number;
+    project_resource_bindings?: number;
+    project_memory_entries?: number;
+    project_forms?: number;
+    form_fill_tasks?: number;
+    form_submissions?: number;
     log_entries: number;
+  };
+  security?: {
+    raw_platform_db_included?: boolean;
+    sensitive_config_values?: string;
+    password_hashes_included?: boolean;
   };
   checksums: Record<string, string>;
 }

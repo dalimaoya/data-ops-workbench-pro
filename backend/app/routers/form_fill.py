@@ -1,0 +1,623 @@
+"""Project form-fill APIs."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import FormSubmission, UserAccount
+from app.services.form_fill import (
+    FormFillError,
+    copy_form_submission_as_draft,
+    create_form_submission,
+    create_form_task,
+    create_project_form,
+    execute_submission_writeback,
+    form_to_item,
+    generate_submission_writeback_preview,
+    get_form_submission,
+    get_form_task,
+    get_project_form,
+    list_form_submissions,
+    list_form_tasks,
+    list_project_forms,
+    prepare_submission_writeback_backup,
+    review_form_submission,
+    submission_to_item,
+    submit_form_submission,
+    task_to_item,
+    update_form_submission,
+    update_form_task_status,
+)
+from app.utils.audit import log_operation
+from app.utils.auth import get_current_user
+
+
+router = APIRouter(prefix="/api/form-fill", tags=["填报管理"])
+
+
+class ProjectFormCreateRequest(BaseModel):
+    project_id: Optional[int] = None
+    folder_id: Optional[int] = None
+    table_config_id: int
+    form_name: str = Field(..., min_length=1, max_length=128)
+    form_type: str = "single_table"
+    form_schema: Optional[dict[str, Any]] = None
+    submit_mode: str = "review_writeback"
+    status: str = "draft"
+    remark: Optional[str] = None
+
+
+class FormTaskCreateRequest(BaseModel):
+    form_id: int
+    task_name: str = Field(..., min_length=1, max_length=128)
+    target_folder_ids: list[int] = Field(default_factory=list)
+    cycle_type: str = "once"
+    due_at: Optional[datetime] = None
+    status: str = "draft"
+    submit_policy: str = "per_folder"
+    remark: Optional[str] = None
+
+
+class FormTaskStatusRequest(BaseModel):
+    status: str = Field(..., pattern="^(running|closed)$")
+
+
+class SubmissionCreateRequest(BaseModel):
+    folder_id: int
+    data: dict[str, Any] = Field(default_factory=dict)
+    submit: bool = False
+    validation_result: Optional[dict[str, Any]] = None
+
+
+class SubmissionUpdateRequest(BaseModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+    validation_result: Optional[dict[str, Any]] = None
+
+
+class SubmissionReviewRequest(BaseModel):
+    action: str = Field(..., pattern="^(approve|return)$")
+    comment: Optional[str] = None
+
+
+class SubmissionWritebackExecuteRequest(BaseModel):
+    confirm: bool = False
+
+
+def _username(user: UserAccount) -> str:
+    return user.username if user else "system"
+
+
+def _raise_form_error(exc: FormFillError) -> None:
+    raise HTTPException(exc.status_code, str(exc))
+
+
+def _log_failed_submission_action(
+    db: Session,
+    *,
+    submission_id: int,
+    operation_type: str,
+    exc: FormFillError,
+    user: UserAccount,
+) -> None:
+    """Persist a failure audit even when the business transaction is rolled back."""
+    try:
+        db.rollback()
+        submission = db.query(FormSubmission).filter(FormSubmission.id == submission_id).first()
+        log_operation(
+            db,
+            "填报管理",
+            operation_type,
+            "failed",
+            target_id=submission_id,
+            target_code=submission.submission_code if submission else None,
+            target_name=submission.submitter_user if submission else None,
+            message=f"{operation_type}失败：{str(exc)}",
+            operator=_username(user),
+            project_id=submission.project_id if submission else None,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+@router.get("/forms")
+def api_list_project_forms(
+    project_id: Optional[int] = None,
+    folder_id: Optional[int] = None,
+    keyword: Optional[str] = None,
+    status: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        return list_project_forms(
+            db,
+            user=user,
+            project_id=project_id,
+            folder_id=folder_id,
+            keyword=keyword,
+            status=status,
+        )
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.post("/forms")
+def api_create_project_form(
+    body: ProjectFormCreateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = create_project_form(
+            db,
+            user=user,
+            project_id=body.project_id,
+            folder_id=body.folder_id,
+            table_config_id=body.table_config_id,
+            form_name=body.form_name,
+            form_type=body.form_type,
+            form_schema=body.form_schema,
+            submit_mode=body.submit_mode,
+            status=body.status,
+            remark=body.remark,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "创建填报表单",
+            "success",
+            target_id=row.id,
+            target_code=row.form_code,
+            target_name=row.form_name,
+            message=f"创建填报表单：{row.form_name}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return form_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.get("/forms/{form_id}")
+def api_get_project_form(
+    form_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = get_project_form(db, user=user, form_id=form_id)
+        return form_to_item(db, row, user=user)
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.get("/tasks")
+def api_list_form_tasks(
+    project_id: Optional[int] = None,
+    folder_id: Optional[int] = None,
+    status: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        return list_form_tasks(
+            db,
+            user=user,
+            project_id=project_id,
+            folder_id=folder_id,
+            status=status,
+        )
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.post("/tasks")
+def api_create_form_task(
+    body: FormTaskCreateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = create_form_task(
+            db,
+            user=user,
+            form_id=body.form_id,
+            task_name=body.task_name,
+            target_folder_ids=body.target_folder_ids,
+            cycle_type=body.cycle_type,
+            due_at=body.due_at,
+            status=body.status,
+            submit_policy=body.submit_policy,
+            remark=body.remark,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "创建填报任务",
+            "success",
+            target_id=row.id,
+            target_code=row.task_code,
+            target_name=row.task_name,
+            message=f"创建填报任务：{row.task_name}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return task_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.get("/tasks/{task_id}")
+def api_get_form_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = get_form_task(db, user=user, task_id=task_id)
+        return task_to_item(db, row, user=user)
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.post("/tasks/{task_id}/status")
+def api_update_form_task_status(
+    task_id: int,
+    body: FormTaskStatusRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = update_form_task_status(
+            db,
+            user=user,
+            task_id=task_id,
+            status=body.status,
+        )
+        is_close = row.status == "closed"
+        log_operation(
+            db,
+            "填报管理",
+            "关闭填报任务" if is_close else "重开填报任务",
+            "success",
+            target_id=row.id,
+            target_code=row.task_code,
+            target_name=row.task_name,
+            message=f"{'关闭' if is_close else '重开'}填报任务：{row.task_name}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return task_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.get("/submissions")
+def api_list_form_submissions(
+    project_id: Optional[int] = None,
+    task_id: Optional[int] = None,
+    folder_id: Optional[int] = None,
+    status: Optional[str] = Query(None),
+    statuses: Optional[str] = Query(None),
+    submitter_user: Optional[str] = Query(None),
+    period_scope: Optional[str] = Query(None),
+    period_key: Optional[str] = Query(None),
+    mine: bool = False,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        return list_form_submissions(
+            db,
+            user=user,
+            project_id=project_id,
+            task_id=task_id,
+            folder_id=folder_id,
+            status=status,
+            statuses=[item.strip() for item in statuses.split(",")] if statuses else None,
+            submitter_user=submitter_user,
+            period_scope=period_scope,
+            period_key=period_key,
+            mine=mine,
+        )
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.post("/tasks/{task_id}/submissions")
+def api_create_form_submission(
+    task_id: int,
+    body: SubmissionCreateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = create_form_submission(
+            db,
+            user=user,
+            task_id=task_id,
+            folder_id=body.folder_id,
+            data=body.data,
+            submit=body.submit,
+            validation_result=body.validation_result,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "提交填报数据" if body.submit else "保存填报草稿",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"{'提交' if body.submit else '保存'}填报数据：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.get("/submissions/{submission_id}")
+def api_get_form_submission(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = get_form_submission(db, user=user, submission_id=submission_id)
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.put("/submissions/{submission_id}")
+def api_update_form_submission(
+    submission_id: int,
+    body: SubmissionUpdateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = update_form_submission(
+            db,
+            user=user,
+            submission_id=submission_id,
+            data=body.data,
+            validation_result=body.validation_result,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "更新填报草稿",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"更新填报草稿：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/submit")
+def api_submit_form_submission(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = submit_form_submission(db, user=user, submission_id=submission_id)
+        log_operation(
+            db,
+            "填报管理",
+            "提交填报数据",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"提交填报数据：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/copy-as-draft")
+def api_copy_form_submission_as_draft(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = copy_form_submission_as_draft(db, user=user, submission_id=submission_id)
+        log_operation(
+            db,
+            "填报管理",
+            "复制填报草稿",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"复制填报提交为新草稿：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/review")
+def api_review_form_submission(
+    submission_id: int,
+    body: SubmissionReviewRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = review_form_submission(
+            db,
+            user=user,
+            submission_id=submission_id,
+            action=body.action,
+            comment=body.comment,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "审核通过" if body.action == "approve" else "退回填报",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"{'审核通过' if body.action == 'approve' else '退回'}填报数据：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="审核通过" if body.action == "approve" else "退回填报",
+            exc=exc,
+            user=user,
+        )
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/writeback-preview")
+def api_generate_submission_writeback_preview(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = generate_submission_writeback_preview(
+            db,
+            user=user,
+            submission_id=submission_id,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "生成回写预演",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"生成填报回写预演：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="生成回写预演",
+            exc=exc,
+            user=user,
+        )
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/prepare-writeback-backup")
+def api_prepare_submission_writeback_backup(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = prepare_submission_writeback_backup(
+            db,
+            user=user,
+            submission_id=submission_id,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "生成回写前备份",
+            "success",
+            target_id=row.id,
+            target_code=row.submission_code,
+            target_name=row.submitter_user,
+            message=f"生成填报回写前备份：{row.submission_code}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="生成回写前备份",
+            exc=exc,
+            user=user,
+        )
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/execute-writeback")
+def api_execute_submission_writeback(
+    submission_id: int,
+    body: SubmissionWritebackExecuteRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    if not body.confirm:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="执行填报回写",
+            exc=FormFillError("执行填报回写需要确认", 400),
+            user=user,
+        )
+        raise HTTPException(400, "执行填报回写需要确认")
+    try:
+        row = execute_submission_writeback(
+            db,
+            user=user,
+            submission_id=submission_id,
+        )
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="执行填报回写",
+            exc=exc,
+            user=user,
+        )
+        _raise_form_error(exc)

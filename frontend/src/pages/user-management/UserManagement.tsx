@@ -13,9 +13,14 @@ import {
   getUserPluginPermissions, setUserPluginPermissions,
 } from '../../api/users';
 import type { UserItem } from '../../api/users';
-import { formatBeijingTime } from '../../utils/formatTime';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
+import PageHeader from '../../components/PageHeader';
+import {
+  createTableLocale,
+  renderTableTime,
+  tableScroll,
+} from '../../utils/tableUi';
 
 export default function UserManagement() {
   const { t } = useTranslation();
@@ -49,6 +54,42 @@ export default function UserManagement() {
     readonly: 'default',
   };
 
+  const manageableRoles = currentUser?.role === 'superadmin'
+    ? new Set(['admin', 'operator', 'viewer'])
+    : currentUser?.role === 'admin'
+      ? new Set(['operator', 'viewer'])
+      : new Set<string>();
+
+  const canManageUser = (record: UserItem) => (
+    record.username !== currentUser?.username && manageableRoles.has(record.role)
+  );
+  const canConfigureDatasource = (record: UserItem) => (
+    canManageUser(record) && (record.role === 'operator' || record.role === 'viewer')
+  );
+  const canConfigurePlugins = (record: UserItem) => canManageUser(record);
+  const renderPermissionScope = (record: UserItem) => {
+    const datasourceAll = record.role === 'superadmin' || record.role === 'admin';
+    const pluginAll = record.role === 'superadmin';
+    return (
+      <Space size={4} wrap>
+        <Tag color={datasourceAll ? 'green' : 'orange'}>
+          {datasourceAll ? t('userManagement.datasourceAllScope') : t('userManagement.datasourceAssignedScope')}
+        </Tag>
+        <Tag color={pluginAll ? 'green' : 'blue'}>
+          {pluginAll ? t('userManagement.pluginAllScope') : t('userManagement.pluginAssignedScope')}
+        </Tag>
+      </Space>
+    );
+  };
+  const strongPasswordRule = {
+    validator: (_: unknown, value?: string) => {
+      if (!value || /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(value)) {
+        return Promise.resolve();
+      }
+      return Promise.reject(new Error(t('userManagement.passwordStrongHint')));
+    },
+  };
+
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -77,7 +118,7 @@ export default function UserManagement() {
   const [allDatasources, setAllDatasources] = useState<{ id: number; datasource_name: string; db_type: string }[]>([]);
   const [selectedDsIds, setSelectedDsIds] = useState<number[]>([]);
 
-  // Plugin permission modal (v5.1, superadmin only)
+  // Plugin permission modal (v5.1)
   const [pluginPermOpen, setPluginPermOpen] = useState(false);
   const [pluginPermLoading, setPluginPermLoading] = useState(false);
   const [pluginPermSaveLoading, setPluginPermSaveLoading] = useState(false);
@@ -235,6 +276,12 @@ export default function UserManagement() {
       ),
     },
     {
+      title: t('userManagement.permissionScope'),
+      key: 'permission_scope',
+      width: 230,
+      render: (_: unknown, record: UserItem) => renderPermissionScope(record),
+    },
+    {
       title: t('common.status'), dataIndex: 'status', key: 'status', width: 80,
       render: (status: string) => (
         <Tag color={status === 'enabled' ? 'green' : 'red'}>
@@ -244,94 +291,107 @@ export default function UserManagement() {
     },
     {
       title: t('userManagement.createdAt'), dataIndex: 'created_at', key: 'created_at', width: 170,
-      render: (val: string) => formatBeijingTime(val),
+      render: renderTableTime,
     },
     {
       title: t('userManagement.lastLoginAt'), dataIndex: 'last_login_at', key: 'last_login_at', width: 170,
-      render: (val: string) => val ? formatBeijingTime(val) : '-',
+      render: (val: string) => val ? renderTableTime(val) : '-',
     },
     {
       title: t('common.operation'), key: 'action', width: 340,
-      render: (_: unknown, record: UserItem) => (
-        <Space size="small" wrap>
-          <Button
-            size="small"
-            icon={<EditOutlined />}
-            onClick={() => {
-              setEditingUser(record);
-              editForm.setFieldsValue({
-                display_name: record.display_name,
-                role: record.role,
-              });
-              setEditOpen(true);
-            }}
-          >
-            {t('common.edit')}
-          </Button>
-          <Button
-            size="small"
-            icon={<DatabaseOutlined />}
-            onClick={() => handleOpenPermissions(record)}
-          >
-            {t('userManagement.datasourcePermission')}
-          </Button>
-          {record.role !== 'superadmin' && (
-            currentUser?.role === 'superadmin' ||
-            (currentUser?.role === 'admin' && (record.role === 'operator' || record.role === 'viewer'))
-          ) && (
-            <Button
-              size="small"
-              icon={<AppstoreOutlined />}
-              onClick={() => handleOpenPluginPermissions(record)}
-            >
-              {t('userManagement.pluginPermission')}
-            </Button>
-          )}
-          <Button
-            size="small"
-            icon={<LockOutlined />}
-            onClick={() => {
-              setResetUser(record);
-              setResetOpen(true);
-            }}
-          >
-            {t('userManagement.resetPassword')}
-          </Button>
-          {record.username !== 'admin' && (
-            <Popconfirm
-              title={record.status === 'enabled' ? t('userManagement.confirmDisable') : t('userManagement.confirmEnable')}
-              onConfirm={() => handleToggleStatus(record)}
-            >
+      render: (_: unknown, record: UserItem) => {
+        const canManage = canManageUser(record);
+        if (!canManage && !canConfigureDatasource(record) && !canConfigurePlugins(record)) {
+          return <span style={{ color: '#999' }}>{t('userManagement.noManagePermission')}</span>;
+        }
+        return (
+          <Space size="small" wrap>
+            {canManage && (
               <Button
                 size="small"
-                danger={record.status === 'enabled'}
-                icon={record.status === 'enabled' ? <StopOutlined /> : <CheckCircleOutlined />}
+                icon={<EditOutlined />}
+                onClick={() => {
+                  setEditingUser(record);
+                  editForm.setFieldsValue({
+                    display_name: record.display_name,
+                    role: record.role,
+                  });
+                  setEditOpen(true);
+                }}
               >
-                {record.status === 'enabled' ? t('common.disable') : t('common.enable')}
+                {t('common.edit')}
               </Button>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
+            )}
+            {canConfigureDatasource(record) && (
+              <Button
+                size="small"
+                icon={<DatabaseOutlined />}
+                onClick={() => handleOpenPermissions(record)}
+              >
+                {t('userManagement.datasourcePermission')}
+              </Button>
+            )}
+            {canConfigurePlugins(record) && (
+              <Button
+                size="small"
+                icon={<AppstoreOutlined />}
+                onClick={() => handleOpenPluginPermissions(record)}
+              >
+                {t('userManagement.pluginPermission')}
+              </Button>
+            )}
+            {canManage && (
+              <Button
+                size="small"
+                icon={<LockOutlined />}
+                onClick={() => {
+                  setResetUser(record);
+                  setResetOpen(true);
+                }}
+              >
+                {t('userManagement.resetPassword')}
+              </Button>
+            )}
+            {canManage && (
+              <Popconfirm
+                title={record.status === 'enabled' ? t('userManagement.confirmDisable') : t('userManagement.confirmEnable')}
+                onConfirm={() => handleToggleStatus(record)}
+              >
+                <Button
+                  size="small"
+                  danger={record.status === 'enabled'}
+                  icon={record.status === 'enabled' ? <StopOutlined /> : <CheckCircleOutlined />}
+                >
+                  {record.status === 'enabled' ? t('common.disable') : t('common.enable')}
+                </Button>
+              </Popconfirm>
+            )}
+          </Space>
+        );
+      },
     },
   ];
 
   return (
     <div>
-      <Card
+      <PageHeader
         title={t('userManagement.title')}
-        extra={
+        description={t('pageIntro.userManagement', '管理平台用户、角色、数据源权限和插件权限。')}
+        actions={
           <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>
             {t('userManagement.createUser')}
           </Button>
         }
-      >
+      />
+      <Card>
         <Table
           dataSource={users}
           columns={columns}
           rowKey="id"
           loading={loading}
           pagination={false}
+          scroll={tableScroll(1350)}
+          locale={createTableLocale(t('common.noData'))}
           size="middle"
         />
       </Card>
@@ -352,7 +412,7 @@ export default function UserManagement() {
           <Form.Item name="display_name" label={t('userManagement.displayName')}>
             <Input placeholder={t('userManagement.displayNamePlaceholder')} />
           </Form.Item>
-          <Form.Item name="password" label={t('userManagement.passwordLabel')} rules={[{ required: true, message: t('userManagement.passwordRequired') }, { min: 4, message: t('userManagement.passwordMinLength') }]}>
+          <Form.Item name="password" label={t('userManagement.passwordLabel')} rules={[{ required: true, message: t('userManagement.passwordRequired') }, strongPasswordRule]}>
             <Input.Password placeholder={t('userManagement.passwordPlaceholder')} />
           </Form.Item>
           <Form.Item name="role" label={t('userManagement.roleLabel')} rules={[{ required: true, message: t('userManagement.roleRequired') }]}>
@@ -400,14 +460,14 @@ export default function UserManagement() {
           <Form.Item
             name="new_password"
             label={t('userManagement.newPassword')}
-            rules={[{ required: true, message: t('userManagement.newPasswordRequired') }, { min: 4, message: t('userManagement.passwordMinLength') }]}
+            rules={[{ required: true, message: t('userManagement.newPasswordRequired') }, strongPasswordRule]}
           >
             <Input.Password placeholder={t('userManagement.newPasswordPlaceholder')} />
           </Form.Item>
         </Form>
       </Modal>
 
-      {/* Plugin permission modal (v5.1, superadmin only) */}
+      {/* Plugin permission modal (v5.1) */}
       <Modal
         title={`${t('userManagement.pluginPermissionTitle')} - ${pluginPermUser?.display_name || pluginPermUser?.username || ''}`}
         open={pluginPermOpen}

@@ -15,6 +15,7 @@ export interface MaintenanceTable {
   field_count?: number;
   allow_insert_rows?: number;
   allow_delete_rows?: number;
+  effective_actions?: string[];
   updated_by?: string;
   updated_at?: string;
 }
@@ -36,6 +37,7 @@ export interface BrowseResponse {
   page: number;
   page_size: number;
   allow_delete_rows?: number;
+  effective_actions?: string[];
 }
 
 export interface ExportInfo {
@@ -113,6 +115,13 @@ export interface DiffResponse {
   new_count: number;
   diff_rows: DiffRow[];
   new_rows?: Array<{ row_num: number; data: Record<string, string | null>; pk_key: string; change_type: string }>;
+  errors?: Array<{
+    row: number;
+    field: string;
+    type: string;
+    value?: string;
+    message: string;
+  }>;
   validation_status: string;
 }
 
@@ -165,9 +174,19 @@ export interface DeleteRowsResult {
   status: string;
   deleted: number;
   failed: number;
+  writeback_batch_no: string;
   backup_version_no: string;
   backup_table: string;
   failed_details: Array<{ pk_key: string; error: string }>;
+}
+
+export interface ClearTableResult {
+  deleted_count: number;
+  writeback_batch_no: string;
+  backup_version_no: string;
+  status: string;
+  backup_table: string;
+  backup_record_count: number;
 }
 
 // 可维护表列表
@@ -220,7 +239,7 @@ export const deleteRows = (tableConfigId: number, pkValues: string[]) =>
 
 // 清空表
 export const clearTable = (tableConfigId: number) =>
-  api.delete<{ deleted_count: number }>(`/data-maintenance/${tableConfigId}/clear`);
+  api.delete<ClearTableResult>(`/data-maintenance/${tableConfigId}/clear`);
 
 // v2.1: 在线编辑 — 行内更新
 export interface InlineChange {

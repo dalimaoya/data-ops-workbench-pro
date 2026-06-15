@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   Card, Switch, Radio, Select, Input, InputNumber, Slider, Button, Form,
-  Space, Divider, Typography, message, Spin, Alert, Tag,
+  Space, Divider, Typography, message, Spin, Alert, Tag, Tabs,
 } from 'antd';
 import {
   RobotOutlined, ApiOutlined, CheckCircleOutlined, CloseCircleOutlined,
@@ -17,6 +17,8 @@ import {
   type CleaningRules,
 } from '../../api/aiConfig';
 import { useNetworkStatus } from '../../hooks/useNetworkStatus';
+import PageHeader from '../../components/PageHeader';
+import ProjectMemoryPanel from './ProjectMemoryPanel';
 
 const { Title, Text } = Typography;
 
@@ -313,16 +315,33 @@ export default function AIConfigPage() {
   }
 
   return (
-    <Card
-      title={
-        <Space>
-          <RobotOutlined />
-          <span>{t('aiConfig.title')}</span>
-        </Space>
-      }
-      style={{ margin: 0 }}
-      styles={{ body: { padding: '16px 24px' } }}
-    >
+    <>
+      <PageHeader
+        title={t('aiConfig.title')}
+        description={t('pageIntro.aiConfig', isZh ? '配置 AI 引擎、模型连接、功能开关、智能校验和导入清洗规则。' : 'Configure AI engines, model connections, feature switches, smart validation, and import cleaning rules.')}
+      />
+      <Alert
+        type="info"
+        showIcon
+        message={t('aiConfig.securityAuditHint')}
+        style={{ marginBottom: 16 }}
+      />
+      <Tabs
+        items={[
+          {
+            key: 'connection',
+            label: isZh ? '连接与规则' : 'Connection & Rules',
+            children: (
+      <Card
+        title={
+          <Space>
+            <RobotOutlined />
+            <span>{isZh ? '连接与功能配置' : 'Connection & Feature Settings'}</span>
+          </Space>
+        }
+        style={{ margin: 0 }}
+        styles={{ body: { padding: '16px 24px' } }}
+      >
       {/* ── Network Status ── */}
       <div style={{ marginBottom: 16, padding: '8px 12px', background: '#fafafa', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
         <span style={{ fontWeight: 500 }}>网络状态：</span>
@@ -745,6 +764,16 @@ export default function AIConfigPage() {
           </Button>
         </Space>
       </Form>
-    </Card>
+      </Card>
+            ),
+          },
+          {
+            key: 'project-memory',
+            label: isZh ? '项目记忆' : 'Project Memory',
+            children: <ProjectMemoryPanel />,
+          },
+        ]}
+      />
+    </>
   );
 }

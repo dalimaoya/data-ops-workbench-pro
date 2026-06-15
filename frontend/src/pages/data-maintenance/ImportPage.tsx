@@ -304,8 +304,8 @@ export default function ImportPage() {
                 showIcon
                 icon={<InfoCircleOutlined />}
                 message={isZh
-                  ? 'AI 警告仅为参考提示，不阻断导入。可在「AI 配置」中调整警告行为。'
-                  : 'AI warnings are advisory only and do not block import. You can adjust behavior in AI Settings.'
+                  ? 'AI 警告仅为参考提示，不阻断导入。可在「规则配置」中调整警告行为。'
+                  : 'AI warnings are advisory only and do not block import. You can adjust behavior in Rules Config.'
                 }
               />
             </Card>

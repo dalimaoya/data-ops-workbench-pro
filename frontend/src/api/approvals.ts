@@ -15,6 +15,7 @@ export interface ApprovalItem {
   approve_time: string | null;
   reject_reason: string | null;
   created_at: string | null;
+  can_review: boolean;
 }
 
 export interface ApprovalDetail extends ApprovalItem {

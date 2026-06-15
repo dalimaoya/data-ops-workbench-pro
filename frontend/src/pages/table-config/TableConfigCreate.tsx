@@ -7,12 +7,21 @@ import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import { getRemoteTables, createTableConfig, type RemoteTableInfo } from '../../api/tableConfig';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import { getPreferredDatabase } from '../../utils/databaseOptions';
 import { api } from '../../api/request';
+import { useProjectContext } from '../../context/ProjectContext';
 import { useTranslation } from 'react-i18next';
+import {
+  DENSE_PAGE_SIZE_OPTIONS,
+  createStandardPagination,
+  createTableLocale,
+  tableScroll,
+} from '../../utils/tableUi';
 
 interface RemoteColumn {
   column_name: string;
   data_type: string;
+  column_comment?: string;
   is_primary_key: boolean;
   is_nullable: boolean;
 }
@@ -21,6 +30,7 @@ export default function TableConfigCreate() {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
+  const { projectId, folderId } = useProjectContext();
   const [datasources, setDatasources] = useState<Datasource[]>([]);
   const [selectedDs, setSelectedDs] = useState<number | undefined>();
   const [remoteTables, setRemoteTables] = useState<RemoteTableInfo[]>([]);
@@ -40,18 +50,25 @@ export default function TableConfigCreate() {
   const [loadingPreview, setLoadingPreview] = useState(false);
 
   useEffect(() => {
-    listDatasources({ page_size: 100 }).then(r => {
+    if (!projectId) return;
+    setSelectedDs(undefined);
+    setSelectedDb(undefined);
+    setSelectedTable(undefined);
+    setRemoteTables([]);
+    setPreviewColumns([]);
+    setSampleRows([]);
+    listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = r.data || [];
       setDatasources(list);
       // 默认选中第1个连接正常的数据源
-      if (list.length > 0 && !selectedDs) {
+      if (list.length > 0) {
         const healthy = findFirstHealthyDs(list, onlineStatus);
-        if (healthy) handleDsChange(healthy.id);
+        if (healthy) handleDsChange(healthy.id, list);
       }
     });
-  }, []);
+  }, [projectId]);
 
-  const handleDsChange = async (dsId: number) => {
+  const handleDsChange = async (dsId: number, sourceDatasources = datasources) => {
     setSelectedDs(dsId);
     setSelectedDb(undefined);
     setSelectedTable(undefined);
@@ -59,22 +76,32 @@ export default function TableConfigCreate() {
     setPreviewColumns([]);
     setSampleRows([]);
     setDatabases([]);
+    const selectedDatasource = sourceDatasources.find(ds => ds.id === dsId);
+    let preferredDb = selectedDatasource?.database_name;
+    let availableDbs: string[] = [];
 
     // Fetch available databases
     setLoadingDbs(true);
     try {
       const dbRes = await getDatasourceDatabases(dsId);
-      setDatabases(dbRes.data.databases || []);
+      const dbs = dbRes.data.databases || [];
+      availableDbs = dbs;
+      preferredDb = getPreferredDatabase(dbs, selectedDatasource?.database_name);
+      setDatabases(dbs);
+      setSelectedDb(preferredDb);
     } catch {
+      setSelectedDb(preferredDb);
       // Ignore — some db types may not support listing databases
     } finally {
       setLoadingDbs(false);
     }
 
-    // Also fetch tables using datasource default database
+    if (availableDbs.length > 0 && !preferredDb) return;
+
+    // Also fetch tables using datasource default or preferred database.
     setLoadingTables(true);
     try {
-      const res = await getRemoteTables(dsId);
+      const res = await getRemoteTables(dsId, preferredDb ? { db_name: preferredDb } : undefined);
       setRemoteTables(res.data.tables);
     } catch (e: any) {
       message.error(e?.response?.data?.detail || t('tableConfig.getTablesFailed'));
@@ -138,6 +165,7 @@ export default function TableConfigCreate() {
 
   const handleSave = async () => {
     const values = await form.validateFields();
+    if (!projectId) { message.warning('请先选择项目'); return; }
     if (!selectedDs) { message.error(t('tableConfig.selectDatasource')); return; }
     setSaving(true);
     try {
@@ -145,6 +173,8 @@ export default function TableConfigCreate() {
         ? values.primary_key_fields.join(',')
         : values.primary_key_fields;
       const res = await createTableConfig({
+        project_id: projectId,
+        folder_id: folderId,
         datasource_id: selectedDs,
         db_name: selectedDb || undefined,
         table_name: values.table_name,
@@ -208,13 +238,31 @@ export default function TableConfigCreate() {
     },
   ];
 
+  const getSampleColumnAlias = (columnName: string) => {
+    const column = previewColumns.find(c => c.column_name === columnName)
+      || previewColumns.find(c => c.column_name.toLowerCase() === columnName.toLowerCase());
+    const alias = column?.column_comment?.trim();
+    return alias && alias !== columnName ? alias : columnName;
+  };
+
+  const renderSampleColumnTitle = (columnName: string) => {
+    const alias = getSampleColumnAlias(columnName);
+    if (alias === columnName) return columnName;
+    return (
+      <div style={{ lineHeight: 1.25 }}>
+        <div>{alias}</div>
+        <div style={{ color: '#8c8c8c', fontSize: 12, fontWeight: 400 }}>{columnName}</div>
+      </div>
+    );
+  };
+
   // Sample data table columns
   const sampleTableColumns = sampleColumns.map(col => ({
-    title: col,
+    title: renderSampleColumnTitle(col),
     dataIndex: col,
     key: col,
     ellipsis: true,
-    width: 140,
+    width: 170,
   }));
   const sampleTableData = sampleRows.map((row, idx) => {
     const obj: Record<string, unknown> = { _key: idx };
@@ -231,13 +279,13 @@ export default function TableConfigCreate() {
   return (
     <div>
       <Card title={t('tableConfig.createStep1')} style={{ marginBottom: 16 }}>
-        <Space direction="vertical" style={{ width: '100%' }}>
-          <Space>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Space>
             <Select
               placeholder={t('tableConfig.selectDatasource')} style={{ width: 400 }}
               value={selectedDs}
               options={buildDatasourceOptions(datasources, onlineStatus)}
-              onChange={handleDsChange}
+              onChange={(value) => handleDsChange(value)}
             />
             {selectedDs && databases.length > 0 && (
               <Select
@@ -255,7 +303,7 @@ export default function TableConfigCreate() {
           {selectedDs && (
             <Spin spinning={loadingTables}>
               <Input
-                placeholder={t('tableConfig.searchTable')}
+                placeholder={t('tableConfig.searchTableOrAlias')}
                 prefix={<SearchOutlined />}
                 allowClear
                 style={{ width: 300, marginTop: 16, marginBottom: 8 }}
@@ -270,12 +318,13 @@ export default function TableConfigCreate() {
                   || (tbl.table_comment && tbl.table_comment.toLowerCase().includes(tableSearch.toLowerCase()))
                 )}
                 size="small"
-                pagination={{
+                pagination={createStandardPagination({
                   defaultPageSize: 20,
-                  pageSizeOptions: ['10', '20', '50', '100'],
-                  showSizeChanger: true,
+                  pageSizeOptions: DENSE_PAGE_SIZE_OPTIONS,
                   showTotal: (total) => `共 ${total} 张表`,
-                }}
+                })}
+                scroll={tableScroll(1000)}
+                locale={createTableLocale(t('common.noData'))}
               />
             </Spin>
           )}
@@ -301,6 +350,8 @@ export default function TableConfigCreate() {
                     dataSource={previewColumns}
                     size="small"
                     pagination={false}
+                    scroll={tableScroll(800)}
+                    locale={createTableLocale(t('common.noData'))}
                   />
                 </Card>
 
@@ -312,7 +363,8 @@ export default function TableConfigCreate() {
                       dataSource={sampleTableData}
                       size="small"
                       pagination={false}
-                      scroll={{ x: sampleTableColumns.length * 140 }}
+                      scroll={tableScroll(sampleTableColumns.length * 170)}
+                      locale={createTableLocale(t('common.noData'))}
                     />
                   </Card>
                 )}

@@ -13,11 +13,14 @@ from sqlalchemy import Column, Integer, String, Text, DateTime
 from pydantic import BaseModel
 
 from app.database import get_db, engine, Base
-from app.models import DatasourceConfig, UserAccount
+from app.models import DatasourceConfig, TableConfig, UserAccount
 from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect, list_columns
 from app.utils.audit import log_operation
+from app.services.project_context import infer_project_id_from_datasource, infer_project_id_from_table
+from app.services.project_permissions import has_resource_permission, is_admin_scope
+from app.services.db_ops import qualified_table, quote_col
 
 _BJT = timezone(timedelta(hours=8))
 
@@ -65,13 +68,53 @@ def _fetch_all(ds: DatasourceConfig, table: str, database: Optional[str], schema
                     database or ds.database_name, schema, ds.charset, ds.connect_timeout_seconds or 10)
     try:
         cur = conn.cursor()
-        col_str = ",".join(cols)
-        sql = f"SELECT {col_str} FROM {table}"
+        col_str = ", ".join(quote_col(ds.db_type, col) for col in cols)
+        table_sql = qualified_table(ds.db_type, table, schema or ds.schema_name)
+        sql = f"SELECT {col_str} FROM {table_sql}"
         cur.execute(sql)
         rows = list(cur.fetchmany(max_rows))
         return rows
     finally:
         conn.close()
+
+
+def _ensure_compare_table_permission(
+    db: Session,
+    *,
+    datasource_id: int,
+    table_name: str,
+    user: UserAccount,
+) -> Optional[TableConfig]:
+    table_config = db.query(TableConfig).filter(
+        TableConfig.datasource_id == datasource_id,
+        TableConfig.table_name == table_name,
+        TableConfig.is_deleted == 0,
+        TableConfig.status == "enabled",
+    ).first()
+    if not table_config:
+        if is_admin_scope(user):
+            return None
+        raise HTTPException(403, "非管理员只能对比已纳管且已授权的表")
+    if is_admin_scope(user):
+        return table_config
+    project_id = table_config.project_id or infer_project_id_from_table(db, table_config.id)
+    if not has_resource_permission(
+        db,
+        user=user,
+        project_id=project_id,
+        resource_type="table_config",
+        resource_id=table_config.id,
+        action="view",
+    ):
+        raise HTTPException(403, "无权查看该纳管表")
+    return table_config
+
+
+def _ensure_compare_result_owner(record: DataCompareResult, user: UserAccount) -> None:
+    if is_admin_scope(user):
+        return
+    if record.operator_user != user.username:
+        raise HTTPException(403, "无权查看该对比结果")
 
 
 @router.post("/run")
@@ -85,6 +128,18 @@ def run_compare(
     tgt_ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == body.target_ds_id, DatasourceConfig.is_deleted == 0).first()
     if not src_ds or not tgt_ds:
         raise HTTPException(404, "数据源不存在")
+    source_table_config = _ensure_compare_table_permission(
+        db,
+        datasource_id=body.source_ds_id,
+        table_name=body.source_table,
+        user=user,
+    )
+    target_table_config = _ensure_compare_table_permission(
+        db,
+        datasource_id=body.target_ds_id,
+        table_name=body.target_table,
+        user=user,
+    )
 
     # Get columns from both tables
     src_pwd = decrypt_password(src_ds.password_encrypted)
@@ -178,9 +233,26 @@ def run_compare(
     db.add(record)
     db.commit()
 
+    source_project_id = (
+        source_table_config.project_id
+        if source_table_config and source_table_config.project_id
+        else infer_project_id_from_datasource(db, body.source_ds_id)
+    )
+    target_project_id = (
+        target_table_config.project_id
+        if target_table_config and target_table_config.project_id
+        else infer_project_id_from_datasource(db, body.target_ds_id)
+    )
     log_operation(db, "数据对比", "跨库对比", "success",
-                  message=f"对比 {body.source_table} vs {body.target_table}, 差异 {len(different)} 行",
-                  operator=user.username)
+                  target_id=source_table_config.id if source_table_config else None,
+                  target_name=f"{body.source_table} vs {body.target_table}",
+                  message=(
+                      f"对比 {body.source_table} vs {body.target_table}, 差异 {len(different)} 行，"
+                      f"目标项目 {target_project_id}"
+                  ),
+                  operator=user.username,
+                  project_id=source_project_id)
+    db.commit()
 
     return {"compare_id": compare_id, "result": result_data}
 
@@ -195,6 +267,7 @@ def get_compare_result(
     record = db.query(DataCompareResult).filter(DataCompareResult.compare_id == compare_id).first()
     if not record:
         raise HTTPException(404, "对比结果不存在")
+    _ensure_compare_result_owner(record, user)
     result = json.loads(record.result_json) if record.result_json else {}
     return {
         "compare_id": record.compare_id,

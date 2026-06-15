@@ -15,6 +15,8 @@ from app.utils.auth import get_current_user
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
+from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
+from app.services.db_ops import qualified_table, quote_col
 
 router = APIRouter(prefix="/api/ai-predict", tags=["ai-predict"])
 
@@ -32,9 +34,10 @@ async def generate_prediction(
     user: UserAccount = Depends(get_current_user),
 ):
     """Use AI to predict next period data based on historical records."""
-    tc = db.query(TableConfig).filter(TableConfig.id == body.table_id, TableConfig.is_deleted == 0).first()
-    if not tc:
-        raise HTTPException(404, "表配置不存在")
+    try:
+        tc = get_table_config(db, body.table_id, user, action="export")
+    except MaintenanceLookupError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
     ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == tc.datasource_id, DatasourceConfig.is_deleted == 0).first()
     if not ds:
         raise HTTPException(404, "数据源不存在")
@@ -56,6 +59,8 @@ async def generate_prediction(
             if any(kw in fn for kw in ["year", "date", "time", "month", "quarter", "period", "日期", "年份", "月份"]):
                 time_field = f.field_name
                 break
+    if time_field and time_field not in col_names:
+        raise HTTPException(400, "时间字段不在纳管字段中")
 
     # Fetch recent data
     pwd = decrypt_password(ds.password_encrypted)
@@ -63,9 +68,10 @@ async def generate_prediction(
                     tc.db_name, tc.schema_name, ds.charset, ds.connect_timeout_seconds or 10)
     try:
         cur = conn.cursor()
-        col_str = ",".join(col_names)
-        order = f"ORDER BY {time_field} DESC" if time_field else ""
-        sql = f"SELECT {col_str} FROM {tc.table_name} {order}"
+        col_str = ", ".join(quote_col(ds.db_type, name) for name in col_names)
+        table_sql = qualified_table(ds.db_type, tc.table_name, tc.schema_name)
+        order = f"ORDER BY {quote_col(ds.db_type, time_field)} DESC" if time_field else ""
+        sql = f"SELECT {col_str} FROM {table_sql} {order}".strip()
         cur.execute(sql)
         rows = list(cur.fetchmany(body.rows_for_context))
         rows.reverse()  # chronological order
@@ -171,7 +177,9 @@ async def generate_prediction(
     log_operation(db, "AI预填", "数据预测", "success",
                   target_id=body.table_id, target_name=tc.table_name,
                   message=f"AI 预测了 {len(predicted)} 个字段",
-                  operator=user.username)
+                  operator=user.username,
+                  project_id=tc.project_id)
+    db.commit()
 
     return {"predicted": predicted, "fields": col_names, "display_names": display_names}
 

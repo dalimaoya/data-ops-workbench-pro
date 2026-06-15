@@ -92,7 +92,7 @@
   "user.status_updated": "{action}",
   "user.password_reset": "Password has been reset",
   "user.old_password_wrong": "Old password is incorrect",
-  "user.password_too_short": "New password must be at least 4 characters",
+  "user.password_too_short": "New password must be at least 8 characters",
   "user.password_changed": "Password changed successfully",
   "user.profile_updated": "Display name updated successfully",
   "user.datasource_perm_updated": "Datasource permissions updated",

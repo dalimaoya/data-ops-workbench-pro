@@ -92,7 +92,7 @@
   "user.status_updated": "已{action}",
   "user.password_reset": "密码已重置",
   "user.old_password_wrong": "旧密码错误",
-  "user.password_too_short": "新密码长度不能少于4位",
+  "user.password_too_short": "新密码长度不能少于8位",
   "user.password_changed": "密码修改成功",
   "user.profile_updated": "显示名修改成功",
   "user.datasource_perm_updated": "数据源权限已更新",

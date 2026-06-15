@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { aiDataValidate } from '../../api/aiValidate';
 import type { AIValidationIssue, AIValidateStats } from '../../api/aiValidate';
 import type { ParsedTable } from './SmartImportPage';
+import BatchActionBar from '../../components/BatchActionBar';
 
 const { Text } = Typography;
 
@@ -365,16 +366,19 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
           showIcon
           icon={<InfoCircleOutlined />}
           message={isZh
-            ? 'AI 智能校验基于历史数据统计分析，警告仅为参考提示，不阻断导入。可在「AI 配置」中调整。'
+            ? 'AI 智能校验基于历史数据统计分析，警告仅为参考提示，不阻断导入。可在「规则配置」中调整。'
             : 'AI smart validation is based on historical data statistics. Warnings are advisory and do not block import.'}
           style={{ marginBottom: 16 }}
         />
       </div>
 
-      <div style={{ marginTop: 8, textAlign: 'center' }}>
-        <Space size="large">
+      <BatchActionBar
+        visible={readyTables.length > 0}
+        selectedCount={readyTables.length}
+        label={t('smartImport.readyImportCount', { count: readyTables.length })}
+        actions={(
           <Button
-            size="large"
+            size="small"
             icon={<ExportOutlined />}
             type="primary"
             onClick={handleSubmit}
@@ -383,10 +387,11 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
           >
             {t('smartImport.confirmImport')}
           </Button>
-        </Space>
-        <div style={{ marginTop: 8 }}>
-          <Text type="secondary">{t('smartImport.confirmHint')}</Text>
-        </div>
+        )}
+        style={{ marginTop: 16 }}
+      />
+      <div style={{ marginTop: 8 }}>
+        <Text type="secondary">{t('smartImport.confirmHint')}</Text>
       </div>
     </div>
   );

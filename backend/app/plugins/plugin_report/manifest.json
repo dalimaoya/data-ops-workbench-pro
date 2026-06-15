@@ -3,7 +3,7 @@
   "version": "3.2.0",
   "display_name": "数据对比报告",
   "display_name_en": "Data Comparison Report",
-  "description": "Excel/PDF报告生成、多表变更对比报告",
+  "description": "数据对比结果报告增强能力，生成 Excel/PDF 差异报告，不单独显示导航入口",
   "author": "dalimaoya",
   "license": "proprietary",
   "requires_core": ">=3.0.0",
