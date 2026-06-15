@@ -4,7 +4,7 @@ import { Card, Row, Col, Statistic, List, Tag, Space, Typography, Empty, Segment
 import {
   DatabaseOutlined, TableOutlined, ExportOutlined, ImportOutlined,
   EditOutlined, PlusOutlined, SettingOutlined,
-  ToolOutlined, FileTextOutlined, HistoryOutlined,
+  ToolOutlined, FileTextOutlined, HistoryOutlined, FormOutlined,
   CheckCircleOutlined, CloseCircleOutlined, QuestionCircleOutlined,
   TrophyOutlined, ThunderboltOutlined, AlertOutlined,
 } from '@ant-design/icons';
@@ -23,6 +23,7 @@ import type {
 import { useTranslation } from 'react-i18next';
 import { useDatasourceOnline } from '../context/DatasourceOnlineContext';
 import { useProjectContext } from '../context/ProjectContext';
+import { useWorkbench } from '../context/WorkbenchContext';
 import { renderTableTime } from '../utils/tableUi';
 
 const { Text } = Typography;
@@ -32,6 +33,7 @@ export default function Home() {
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
   const { projectId, folderId } = useProjectContext();
+  const { mode: workbenchMode } = useWorkbench();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [operations, setOperations] = useState<RecentOperation[]>([]);
   const [trends, setTrends] = useState<TrendDay[]>([]);
@@ -73,13 +75,26 @@ export default function Home() {
   const statusColor = (s: string) =>
     s === 'success' ? 'green' : s === 'failed' ? 'red' : 'orange';
 
-  const shortcuts = [
+  // Shortcuts are projected by workbench so each role sees only entries it can act on.
+  const opsShortcuts = [
     { label: t('home.shortcutNewDs'), icon: <PlusOutlined />, path: '/datasource/create' },
     { label: t('home.shortcutTableConfig'), icon: <SettingOutlined />, path: '/table-config' },
     { label: t('home.shortcutMaintenance'), icon: <ToolOutlined />, path: '/data-maintenance' },
     { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center' },
     { label: t('home.shortcutRollback'), icon: <HistoryOutlined />, path: '/version-rollback' },
   ];
+  const manageShortcuts = [
+    { label: t('home.shortcutFormManage'), icon: <FormOutlined />, path: '/form-fill' },
+    { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center' },
+  ];
+  const fillShortcuts = [
+    { label: t('home.shortcutMyFilling'), icon: <FormOutlined />, path: '/form-fill' },
+  ];
+  const shortcuts = workbenchMode === 'ops'
+    ? opsShortcuts
+    : workbenchMode === 'manage'
+      ? manageShortcuts
+      : fillShortcuts;
 
   const healthIcon = (status: string) => {
     if (status === 'ok') return <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 18 }} />;

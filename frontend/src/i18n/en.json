@@ -245,7 +245,9 @@
     "alertAction": "Handle",
     "recentOps": "Recent Operations",
     "statusSuccess": "Success",
-    "statusFailed": "Failed"
+    "statusFailed": "Failed",
+    "shortcutFormManage": "Forms & Tasks",
+    "shortcutMyFilling": "My Filling"
   },
   "datasource": {
     "title": "Datasource Management",
