@@ -206,6 +206,19 @@ def test_update_form_submit_mode():
             db.close()
 
 
+def test_completeness_review_passes_when_folder_filled():
+    with tempfile.TemporaryDirectory() as tmp:
+        db, project, folder, table, _bdb, users = _env(Path(tmp))
+        try:
+            _form, task = _form_and_task(db, project, folder, table, users)
+            create_form_submission(db, user=users["filler"], task_id=task.id, folder_id=folder.id,
+                                   data={"report_date": "2026-06-07", "amount": 3}, submit=True)
+            rec = run_data_review(db, user=users["reviewer"], task_id=task.id, review_type="completeness", folder_id=folder.id)
+            assert rec.review_status == "passed"  # the only folder is filled -> not flagged
+        finally:
+            db.close()
+
+
 if __name__ == "__main__":
     test_review_writeback_creates_pending_and_decide_transitions()
     test_direct_mode_auto_writes_back()

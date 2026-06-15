@@ -22,6 +22,8 @@ import FieldConfigPage from './pages/table-config/FieldConfigPage';
 import MaintenanceList from './pages/data-maintenance/MaintenanceList';
 import FormFillPage from './pages/form-fill/FormFillPage';
 import FormDesignerPage from './pages/form-design/FormDesignerPage';
+import ReviewDashboardPage from './pages/review/ReviewDashboardPage';
+import FillApprovalPage from './pages/fill-approval/FillApprovalPage';
 import DataBrowse from './pages/data-maintenance/DataBrowse';
 import ImportPage from './pages/data-maintenance/ImportPage';
 import DiffPreview from './pages/data-maintenance/DiffPreview';
@@ -115,6 +117,8 @@ function App() {
           <Route path="/data-maintenance" element={<MaintenanceList />} />
           <Route path="/form-fill" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><FormFillPage /></RequireAction>} />
           <Route path="/form-design" element={<RequireAction actions={['manage_form']}><FormDesignerPage /></RequireAction>} />
+          <Route path="/review" element={<RequireAction actions={['approve', 'manage_form']}><ReviewDashboardPage /></RequireAction>} />
+          <Route path="/fill-approval" element={<RequireAction actions={['approve']}><FillApprovalPage /></RequireAction>} />
           <Route path="/data-scene" element={<RequireRole roles={['admin']}><DataScenePage /></RequireRole>} />
           <Route path="/db-maintenance" element={<RequireRole roles={['admin', 'operator']}><DatabaseMaintenance /></RequireRole>} />
           <Route path="/data-maintenance/browse/:id" element={<DataBrowse />} />

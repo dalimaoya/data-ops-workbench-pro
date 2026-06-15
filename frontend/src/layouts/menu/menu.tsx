@@ -32,6 +32,7 @@ import {
   FundProjectionScreenOutlined,
   FormOutlined,
   ProfileOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 
 export type WorkbenchMode = 'fill' | 'manage' | 'ops';
@@ -220,7 +221,10 @@ function buildManageMenu(can: (action: string) => boolean): MenuGroup[] {
     groups.push({
       groupLabel: '审查与审批',
       groupLabelKey: 'menu.reviewApprovalGroup',
-      items: [{ key: '/approval-center', icon: <AuditOutlined />, labelKey: 'menu.dataApproval' }],
+      items: [
+        { key: '/review', icon: <SafetyCertificateOutlined />, labelKey: 'menu.dataReviewBoard' },
+        { key: '/fill-approval', icon: <AuditOutlined />, labelKey: 'menu.fillApproval' },
+      ],
     });
   }
   return groups;

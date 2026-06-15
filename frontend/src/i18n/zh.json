@@ -105,7 +105,9 @@
     "myFilling": "我的填报",
     "formManage": "表单与任务",
     "dataApproval": "数据审批",
-    "formDesign": "表单设计"
+    "formDesign": "表单设计",
+    "dataReviewBoard": "完成率与审查",
+    "fillApproval": "填报审批"
   },
   "aiConfig": {
     "title": "规则配置",

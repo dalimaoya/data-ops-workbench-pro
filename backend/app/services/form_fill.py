@@ -2550,9 +2550,11 @@ def run_data_review(db: Session, *, user: UserAccount, task_id: int, review_type
     metric: dict[str, Any] = {}
     if review_type == "completeness":
         metric = compute_task_completion_rate(db, user=user, task_id=task_id, period_id=period_id)
+        # done = snapshot completed statuses OR the legacy fallback's "completed" label
+        done_statuses = _COMPLETED_ASSIGNEE_STATUSES | {"completed"}
         missing = [
             f.get("folder_id") for f in metric.get("folders", [])
-            if f.get("status") not in _COMPLETED_ASSIGNEE_STATUSES and f.get("status") != "exempt"
+            if f.get("status") not in done_statuses and f.get("status") != "exempt"
         ]
         finding = {"missing_folders": missing}
         flagged = bool(missing)

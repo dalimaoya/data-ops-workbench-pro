@@ -105,7 +105,9 @@
     "myFilling": "My Filling",
     "formManage": "Forms & Tasks",
     "dataApproval": "Data Approval",
-    "formDesign": "Form Designer"
+    "formDesign": "Form Designer",
+    "dataReviewBoard": "Completion & Review",
+    "fillApproval": "Fill Approval"
   },
   "aiConfig": {
     "title": "Rules Config",
