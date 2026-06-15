@@ -185,6 +185,7 @@ def run_project_compat_migration(db_path: str) -> None:
     conn = sqlite3.connect(db_path)
     try:
         cur = conn.cursor()
+        _ensure_schema_migration_table(cur)
         _ensure_default_project_sql(cur)
         _ensure_project_folder_permission_sql(cur)
         for table in (
@@ -203,6 +204,7 @@ def run_project_compat_migration(db_path: str) -> None:
             _add_project_id_if_missing(cur, table)
             _backfill_project_id(cur, table)
         _seed_project_resource_bindings(cur)
+        _run_form_design_columns_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -216,6 +218,45 @@ def _table_exists(cur: sqlite3.Cursor, table_name: str) -> bool:
 def _column_names(cur: sqlite3.Cursor, table_name: str) -> set[str]:
     cur.execute(f"PRAGMA table_info({table_name})")
     return {row[1] for row in cur.fetchall()}
+
+
+def _ensure_schema_migration_table(cur: sqlite3.Cursor) -> None:
+    cur.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migration ("
+        "migration_key TEXT PRIMARY KEY, applied_at TEXT NOT NULL)"
+    )
+
+
+def _migration_applied(cur: sqlite3.Cursor, key: str) -> bool:
+    if not _table_exists(cur, "schema_migration"):
+        return False
+    cur.execute("SELECT 1 FROM schema_migration WHERE migration_key = ?", (key,))
+    return cur.fetchone() is not None
+
+
+def _record_migration(cur: sqlite3.Cursor, key: str) -> None:
+    cur.execute(
+        "INSERT OR IGNORE INTO schema_migration (migration_key, applied_at) VALUES (?, ?)",
+        (key, datetime.now().isoformat(timespec="seconds")),
+    )
+
+
+def _add_column_if_missing(cur: sqlite3.Cursor, table: str, column: str, coldef: str) -> None:
+    if not _table_exists(cur, table):
+        return
+    if column not in _column_names(cur, table):
+        cur.execute(f"ALTER TABLE {table} ADD COLUMN {column} {coldef}")
+
+
+def _run_form_design_columns_migration(cur: sqlite3.Cursor) -> None:
+    """P1: add form-design columns to project_form, default-preserving. Ledger-tracked + idempotent."""
+    key = "p1_form_design_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "project_form", "current_version_id", "INTEGER")
+    _add_column_if_missing(cur, "project_form", "design_mode", "VARCHAR(16) NOT NULL DEFAULT 'schema'")
+    _add_column_if_missing(cur, "project_form", "multi_row_enabled", "SMALLINT NOT NULL DEFAULT 0")
+    _record_migration(cur, key)
 
 
 def _add_project_id_if_missing(cur: sqlite3.Cursor, table_name: str) -> None:

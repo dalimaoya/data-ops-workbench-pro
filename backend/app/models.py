@@ -121,6 +121,12 @@ class ProjectForm(AuditMixin, Base):
     submit_mode = Column(String(32), nullable=False, default="review_writeback")
     status = Column(String(32), nullable=False, default="draft", index=True)
     remark = Column(String(500), nullable=True)
+    # P1: form-design-as-first-class. NULL current_version_id = legacy form (renders/submits
+    # via form_schema_json exactly as the baseline). design_mode "schema" preserves old behavior;
+    # "designer" routes through form_design_version. multi_row_enabled is gated (P5, default off).
+    current_version_id = Column(Integer, nullable=True)
+    design_mode = Column(String(16), nullable=False, default="schema")
+    multi_row_enabled = Column(SmallInteger, nullable=False, default=0)
 
 
 class FormFillTask(AuditMixin, Base):
@@ -721,3 +727,65 @@ class TrialActivation(Base):
 
 
 ## UserPluginPermission already defined at line 257 (v5.1)
+
+
+# ── P1: form design as a first-class object ──
+class FormDesignVersion(AuditMixin, Base):
+    """A versioned snapshot of a form's design. project_form.current_version_id points at the active one."""
+    __tablename__ = "form_design_version"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    form_id = Column(Integer, nullable=False, index=True)
+    version_no = Column(Integer, nullable=False, default=1)
+    status = Column(String(16), nullable=False, default="draft", index=True)  # draft | active | archived
+    design_json = Column(Text, nullable=False, default="{}")  # layout/meta snapshot (not field rows)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (UniqueConstraint("form_id", "version_no", name="uq_form_design_version"),)
+
+
+class FormFieldDef(AuditMixin, Base):
+    """A field inside a form design version. 8.5 decision: every field maps a physical column."""
+    __tablename__ = "form_field_def"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    version_id = Column(Integer, nullable=False, index=True)
+    field_key = Column(String(64), nullable=False)
+    label = Column(String(128), nullable=False)
+    field_type = Column(String(32), nullable=False, default="string")  # string|number|date|datetime|enum|bool
+    db_mapping_field = Column(String(128), nullable=False)  # physical column in the managed table
+    default_value = Column(Text, nullable=True)
+    default_reuse_last = Column(SmallInteger, nullable=False, default=0)  # 上次填报复用
+    enum_values_json = Column(Text, nullable=True)
+    display_order = Column(Integer, nullable=False, default=0)
+    is_required = Column(SmallInteger, nullable=False, default=0)
+    is_readonly = Column(SmallInteger, nullable=False, default=0)
+    is_visible = Column(SmallInteger, nullable=False, default=1)
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (UniqueConstraint("version_id", "field_key", name="uq_field_def_version_key"),)
+
+
+class FormFieldValidation(AuditMixin, Base):
+    """A validation rule. field_def_id NULL = a form-level cross-field rule."""
+    __tablename__ = "form_field_validation"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    version_id = Column(Integer, nullable=False, index=True)
+    field_def_id = Column(Integer, nullable=True, index=True)
+    rule_type = Column(String(32), nullable=False)  # required|unique|enum|range|format|cross_field
+    rule_config_json = Column(Text, nullable=False, default="{}")
+    error_message = Column(String(255), nullable=True)
+    severity = Column(String(16), nullable=False, default="error")  # error | warning
+    sort_no = Column(Integer, nullable=False, default=0)
+
+
+# ── P1: schema migration ledger (records applied compat/DDL steps for replayable upgrades) ──
+class SchemaMigration(Base):
+    __tablename__ = "schema_migration"
+
+    migration_key = Column(String(128), primary_key=True)
+    applied_at = Column(DateTime, nullable=False, default=_now_bjt)
