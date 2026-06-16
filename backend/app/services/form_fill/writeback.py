@@ -22,9 +22,9 @@ from app.services.table_backup import (
     create_table_backup,
     generate_batch_no,
 )
+from app.services.online_write_ops import _open_connection
 from app.services.writeback_recording import record_writeback_activity
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
 from app.i18n import t
 
 from ._common import (
@@ -154,17 +154,7 @@ def prepare_submission_writeback_backup(
     backup = None
     writeback_batch_no = row.writeback_batch_no or generate_batch_no("FFWB")
     try:
-        conn = _connect(
-            datasource.db_type,
-            datasource.host,
-            datasource.port,
-            datasource.username,
-            decrypt_password(datasource.password_encrypted),
-            table_config.db_name,
-            table_config.schema_name,
-            datasource.charset,
-            datasource.connect_timeout_seconds or 10,
-        )
+        conn = _open_connection(datasource, table_config, decrypt_password(datasource.password_encrypted))
         cur = conn.cursor()
         source_qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)
         backup = create_table_backup(
@@ -258,17 +248,7 @@ def execute_submission_writeback(
     started_at = _now_bjt()
     conn = None
     try:
-        conn = _connect(
-            datasource.db_type,
-            datasource.host,
-            datasource.port,
-            datasource.username,
-            decrypt_password(datasource.password_encrypted),
-            table_config.db_name,
-            table_config.schema_name,
-            datasource.charset,
-            datasource.connect_timeout_seconds or 10,
-        )
+        conn = _open_connection(datasource, table_config, decrypt_password(datasource.password_encrypted))
         cur = conn.cursor()
         table_qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)
         if operation_type == "insert_candidate":
