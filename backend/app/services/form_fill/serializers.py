@@ -11,6 +11,8 @@ from app.models import (
     FormApprovalRecord,
     FormFillTask,
     FormSubmission,
+    FormSubmissionBatch,
+    FormSubmissionRow,
     ProjectForm,
     TableConfig,
     UserAccount,
@@ -241,8 +243,48 @@ def _build_submission_period_summary(items: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+def batch_row_to_item(row: FormSubmissionRow) -> dict[str, Any]:
+    return {
+        "id": row.id, "row_no": row.row_no, "row_uid": row.row_uid, "row_status": row.row_status,
+        "row_pk_value": row.row_pk_value, "operation_type": row.operation_type,
+        "data": _json_loads(row.data_json, {}), "diff": _json_loads(row.diff_json, None),
+        "validation_result": _json_loads(row.validation_result_json, None),
+        "error_message": row.error_message, "writeback_log_id": row.writeback_log_id,
+    }
+
+
+def batch_to_item(db: Session, batch: FormSubmissionBatch, *, user: UserAccount,
+                  include_rows: bool = False) -> dict[str, Any]:
+    item = {
+        "id": batch.id, "batch_code": batch.batch_code, "status": batch.status,
+        "partial_policy": batch.partial_policy, "form_id": batch.form_id, "task_id": batch.task_id,
+        "folder_id": batch.folder_id, "form_version_id": batch.form_version_id,
+        "submitter_user": batch.submitter_user,
+        "row_total": batch.row_total, "row_draft": batch.row_draft, "row_submitted": batch.row_submitted,
+        "row_approved": batch.row_approved, "row_written_back": batch.row_written_back,
+        "row_failed": batch.row_failed,
+        "writeback_batch_no": batch.writeback_batch_no, "backup_version_no": batch.backup_version_no,
+        "validation_summary": _json_loads(batch.validation_summary_json, None),
+        "submitted_at": batch.submitted_at.isoformat() if batch.submitted_at else None,
+        "reviewed_by": batch.reviewed_by,
+        "reviewed_at": batch.reviewed_at.isoformat() if batch.reviewed_at else None,
+        "review_comment": batch.review_comment,
+    }
+    if include_rows:
+        rows = db.query(FormSubmissionRow).filter(
+            FormSubmissionRow.batch_id == batch.id, FormSubmissionRow.is_deleted == 0
+        ).order_by(FormSubmissionRow.row_no.asc()).all()
+        item["rows"] = [batch_row_to_item(r) for r in rows]
+    return item
+
+
 def _approval_to_item(db: Session, rec: FormApprovalRecord, *, user: UserAccount) -> dict[str, Any]:
-    sub = db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
+    # target_id is scoped per approval_target (a submission id and a batch id can collide),
+    # so query the right table by target.
+    sub = (db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
+           if rec.approval_target == "submission" else None)
+    batch = (db.query(FormSubmissionBatch).filter(FormSubmissionBatch.id == rec.target_id).first()
+             if rec.approval_target == "batch" else None)
     return {
         "id": rec.id, "approval_code": rec.approval_code, "approval_target": rec.approval_target,
         "target_id": rec.target_id, "approval_type": rec.approval_type, "status": rec.status,
@@ -254,4 +296,5 @@ def _approval_to_item(db: Session, rec: FormApprovalRecord, *, user: UserAccount
         "decision_comment": rec.decision_comment,
         "row_decisions": _json_loads(rec.row_decisions_json, None),
         "submission": submission_to_item(sub, db=db, user=user) if sub else None,
+        "batch": batch_to_item(db, batch, user=user) if batch else None,
     }

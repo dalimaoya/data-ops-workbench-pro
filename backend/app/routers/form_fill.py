@@ -10,15 +10,24 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import FormSubmission, UserAccount
+from app.models import FormSubmission, FormSubmissionBatch, UserAccount
 from app.services.form_fill import (
     FormFillError,
+    batch_to_item,
     copy_form_submission_as_draft,
+    create_form_batch,
     create_form_submission,
     create_form_task,
     create_project_form,
+    decide_batch_approval,
+    execute_form_batch_writeback,
     execute_submission_writeback,
     form_to_item,
+    get_form_batch,
+    list_form_batches,
+    save_batch_rows,
+    submit_form_batch,
+    validate_batch,
     generate_submission_writeback_preview,
     get_form_submission,
     get_form_task,
@@ -647,4 +656,176 @@ def api_execute_submission_writeback(
             exc=exc,
             user=user,
         )
+        _raise_form_error(exc)
+
+
+# ── P5-3: multi-row / batch fill endpoints (gated on form.multi_row_enabled) ──
+
+class BatchRowInput(BaseModel):
+    data: dict[str, Any] = Field(default_factory=dict)
+    row_uid: Optional[str] = None
+    row_pk_value: Optional[str] = None
+    operation_type: Optional[str] = None
+    validation_result: Optional[dict[str, Any]] = None
+
+
+class BatchCreateRequest(BaseModel):
+    folder_id: Optional[int] = None
+    task_id: Optional[int] = None
+    partial_policy: str = "all_or_nothing"
+    rows: list[BatchRowInput] = Field(default_factory=list)
+    submit: bool = False
+
+
+class BatchRowsUpdateRequest(BaseModel):
+    rows: list[BatchRowInput] = Field(default_factory=list)
+    partial_policy: Optional[str] = None
+
+
+class BatchReviewRequest(BaseModel):
+    action: str
+    comment: Optional[str] = None
+    row_decisions: Optional[list[dict[str, Any]]] = None
+
+
+class BatchWritebackExecuteRequest(BaseModel):
+    confirm: bool = False
+
+
+def _log_failed_batch_action(db: Session, *, batch_id: int, operation_type: str,
+                             exc: FormFillError, user: UserAccount) -> None:
+    """Persist a failure audit even when the business transaction is rolled back."""
+    try:
+        db.rollback()
+        batch = db.query(FormSubmissionBatch).filter(FormSubmissionBatch.id == batch_id).first()
+        log_operation(
+            db, "填报管理", operation_type, "failed",
+            target_id=batch_id, target_code=batch.batch_code if batch else None,
+            target_name=batch.submitter_user if batch else None,
+            message=f"{operation_type}失败：{str(exc)}",
+            operator=_username(user), project_id=batch.project_id if batch else None,
+        )
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
+@router.post("/forms/{form_id}/batches")
+def api_create_form_batch(form_id: int, body: BatchCreateRequest,
+                          db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    try:
+        batch = create_form_batch(
+            db, user=user, form_id=form_id, folder_id=body.folder_id, task_id=body.task_id,
+            partial_policy=body.partial_policy, rows=[r.model_dump() for r in body.rows], submit=body.submit)
+        log_operation(db, "填报管理", "提交批量填报" if body.submit else "保存批量草稿", "success",
+                      target_id=batch.id, target_code=batch.batch_code, target_name=batch.submitter_user,
+                      message=f"批量填报：{batch.batch_code} 状态 {batch.status}",
+                      operator=_username(user), project_id=batch.project_id)
+        db.commit()
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.get("/forms/{form_id}/batches")
+def api_list_form_batches(form_id: int, status: Optional[str] = Query(None),
+                          task_id: Optional[int] = Query(None), mine: bool = Query(False),
+                          db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    try:
+        batches = list_form_batches(db, user=user, form_id=form_id, status=status, task_id=task_id, mine=mine)
+        return {"items": [batch_to_item(db, b, user=user) for b in batches]}
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.get("/batches/{batch_id}")
+def api_get_form_batch(batch_id: int, db: Session = Depends(get_db),
+                       user: UserAccount = Depends(get_current_user)):
+    try:
+        batch, _rows = get_form_batch(db, user=user, batch_id=batch_id)
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        _raise_form_error(exc)
+
+
+@router.put("/batches/{batch_id}/rows")
+def api_save_batch_rows(batch_id: int, body: BatchRowsUpdateRequest,
+                        db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    try:
+        batch = save_batch_rows(db, user=user, batch_id=batch_id,
+                                rows=[r.model_dump() for r in body.rows], partial_policy=body.partial_policy)
+        log_operation(db, "填报管理", "保存批量草稿", "success", target_id=batch.id,
+                      target_code=batch.batch_code, target_name=batch.submitter_user,
+                      message=f"保存批量草稿：{batch.batch_code}", operator=_username(user),
+                      project_id=batch.project_id)
+        db.commit()
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/batches/{batch_id}/validate")
+def api_validate_batch(batch_id: int, db: Session = Depends(get_db),
+                       user: UserAccount = Depends(get_current_user)):
+    try:
+        report = validate_batch(db, user=user, batch_id=batch_id)
+        db.commit()
+        return report
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/batches/{batch_id}/submit")
+def api_submit_form_batch(batch_id: int, db: Session = Depends(get_db),
+                          user: UserAccount = Depends(get_current_user)):
+    try:
+        batch = submit_form_batch(db, user=user, batch_id=batch_id)
+        log_operation(db, "填报管理", "提交批量填报", "success", target_id=batch.id,
+                      target_code=batch.batch_code, target_name=batch.submitter_user,
+                      message=f"提交批量填报：{batch.batch_code} 状态 {batch.status}",
+                      operator=_username(user), project_id=batch.project_id)
+        db.commit()
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        _log_failed_batch_action(db, batch_id=batch_id, operation_type="提交批量填报", exc=exc, user=user)
+        _raise_form_error(exc)
+
+
+@router.post("/batches/{batch_id}/review")
+def api_decide_batch_approval(batch_id: int, body: BatchReviewRequest,
+                              db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    try:
+        batch = decide_batch_approval(db, user=user, batch_id=batch_id, action=body.action,
+                                      comment=body.comment, row_decisions=body.row_decisions)
+        log_operation(db, "填报管理", "审批批量填报", "success", target_id=batch.id,
+                      target_code=batch.batch_code, target_name=batch.submitter_user,
+                      message=f"审批批量填报：{batch.batch_code} -> {batch.status}",
+                      operator=_username(user), project_id=batch.project_id)
+        db.commit()
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.post("/batches/{batch_id}/execute-writeback")
+def api_execute_form_batch_writeback(batch_id: int, body: BatchWritebackExecuteRequest,
+                                     db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    if not body.confirm:
+        _log_failed_batch_action(db, batch_id=batch_id, operation_type="执行批量填报回写",
+                                 exc=FormFillError(t("form_fill.writeback_requires_confirmation"), 400), user=user)
+        raise HTTPException(400, t("form_fill.writeback_requires_confirmation"))
+    try:
+        batch = execute_form_batch_writeback(db, user=user, batch_id=batch_id)
+        log_operation(db, "填报管理", "执行批量填报回写", "success", target_id=batch.id,
+                      target_code=batch.batch_code, target_name=batch.submitter_user,
+                      message=f"批量回写：{batch.batch_code} 状态 {batch.status}",
+                      operator=_username(user), project_id=batch.project_id)
+        db.commit()
+        return batch_to_item(db, batch, user=user, include_rows=True)
+    except FormFillError as exc:
+        _log_failed_batch_action(db, batch_id=batch_id, operation_type="执行批量填报回写", exc=exc, user=user)
         _raise_form_error(exc)

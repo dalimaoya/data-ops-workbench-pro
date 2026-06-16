@@ -88,6 +88,8 @@ from .serializers import (
     form_to_item,
     task_to_item,
     submission_to_item,
+    batch_to_item,
+    batch_row_to_item,
     _normalize_period_scope,
     _filter_submission_items_by_period,
     _build_submission_period_summary,
@@ -298,4 +300,6 @@ __all__ = [
     "execute_form_batch_writeback",
     "list_form_batches",
     "get_form_batch",
+    "batch_to_item",
+    "batch_row_to_item",
 ]
