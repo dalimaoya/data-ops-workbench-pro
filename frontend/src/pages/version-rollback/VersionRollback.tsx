@@ -143,7 +143,7 @@ export default function VersionRollback() {
       const res = await previewRollbackVersion(record.id);
       setRollbackPreview(res.data);
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '回退预演失败');
+      message.error(err?.response?.data?.detail || t('versionRollback.previewFailed'));
     } finally {
       setRollbackPreviewLoading(false);
     }
@@ -160,13 +160,13 @@ export default function VersionRollback() {
         okText: t('common.close'),
         content: (
           <ExecutionResultContent
-            message="备份版本已回退到真实业务表"
+            message={t('versionRollback.rollbackResultMessage')}
             items={[
               { label: t('versionRollback.targetTable'), value: rollbackTarget.table_alias || rollbackTarget.table_name },
-              { label: '回退批次', value: res.data.rollback_batch_no },
+              { label: t('versionRollback.rollbackBatch'), value: res.data.rollback_batch_no },
               { label: t('versionRollback.versionNo'), value: res.data.backup_version_no },
-              { label: '回退前备份', value: res.data.pre_rollback_backup_no },
-              { label: '恢复行数', value: t('versionRollback.records', { count: res.data.restored_record_count }) },
+              { label: t('versionRollback.triggerRollback'), value: res.data.pre_rollback_backup_no },
+              { label: t('versionRollback.restoredRows'), value: t('versionRollback.records', { count: res.data.restored_record_count }) },
             ]}
             onViewLog={() => {
               Modal.destroyAll();
@@ -195,12 +195,12 @@ export default function VersionRollback() {
         const map: Record<string, string> = {
           'triggered_by_writeback': t('versionRollback.triggerWriteback'),
           'triggered_by_rollback': t('versionRollback.triggerRollback'),
-          'triggered_by_import': '导入回写前备份',
-          'triggered_by_inline_update': '在线编辑前备份',
-          'triggered_by_batch_insert': '批量新增前备份',
-          'triggered_by_delete': '删除前备份',
-          'triggered_by_clear': '清空前备份',
-          'triggered_by_scene_restore': '场景恢复前备份',
+          'triggered_by_import': t('versionRollback.triggerImport'),
+          'triggered_by_inline_update': t('versionRollback.triggerInlineUpdate'),
+          'triggered_by_batch_insert': t('versionRollback.triggerBatchInsert'),
+          'triggered_by_delete': t('versionRollback.triggerDelete'),
+          'triggered_by_clear': t('versionRollback.triggerClear'),
+          'triggered_by_scene_restore': t('versionRollback.triggerSceneRestore'),
         };
         return map[v] || v;
       },
@@ -222,7 +222,7 @@ export default function VersionRollback() {
 	          <Button
 	            type="link" size="small"
 	            disabled={!record.can_rollback || record.storage_status !== 'valid' || !record.effective_actions?.includes('rollback')}
-	            title={!record.effective_actions?.includes('rollback') ? '无回退权限' : undefined}
+	            title={!record.effective_actions?.includes('rollback') ? t('versionRollback.noRollbackPermission') : undefined}
 	            onClick={() => handleRollback(record)}
 	            icon={<RollbackOutlined />}
 	          >
@@ -347,7 +347,7 @@ export default function VersionRollback() {
       >
         {rollbackTarget && (
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
-            {rollbackPreviewLoading && <Alert type="info" showIcon message="正在预演回退影响范围..." />}
+            {rollbackPreviewLoading && <Alert type="info" showIcon message={t('versionRollback.previewing')} />}
             {rollbackPreview?.blocking_warnings?.map((warning) => (
               <Alert key={warning} type="error" showIcon message={warning} />
             ))}
@@ -362,7 +362,7 @@ export default function VersionRollback() {
                 { label: t('versionRollback.versionNo'), value: rollbackTarget.backup_version_no },
                 { label: t('versionRollback.backupTime'), value: formatBeijingTime(rollbackTarget.backup_time) },
                 {
-                  label: '当前表记录数',
+                  label: t('versionRollback.currentRecordCount'),
                   value: rollbackPreview ? t('versionRollback.records', { count: rollbackPreview.current_record_count }) : '-',
                 },
                 {

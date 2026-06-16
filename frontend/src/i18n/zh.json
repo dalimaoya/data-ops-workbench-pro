@@ -242,7 +242,17 @@
     "noNotifications": "暂无通知",
     "pendingAlerts": "待处理",
     "noAlerts": "暂无待处理提醒",
-    "language": "语言"
+    "language": "语言",
+    "unifiedAuth": "统一认证",
+    "expiresAt": "到期时间：",
+    "verifyMode": "校验方式：",
+    "verifyModeOffline": "离线验签",
+    "verifyModeOnline": "在线校验",
+    "myDepartment": "我的部门",
+    "selectDepartment": "选择部门",
+    "projectSpace": "项目空间",
+    "selectProject": "选择项目",
+    "selectFolder": "选择目录"
   },
   "login": {
     "title": "数据运维工作台",
@@ -431,7 +441,9 @@
     "deleted": "已删除",
     "selected": "已选择",
     "select": "选择",
-    "fieldConfig": "字段配置"
+    "fieldConfig": "字段配置",
+    "selectProjectFirst": "请先选择项目",
+    "tableTotal": "共 {{total}} 张表"
   },
   "tableDetail": {
     "basicInfo": "表基础信息",
@@ -490,7 +502,9 @@
     "sensitivityLevel": "敏感等级",
     "sensitivityNormal": "普通",
     "sensitivitySensitive": "敏感",
-    "sensitivityHigh": "高敏感"
+    "sensitivityHigh": "高敏感",
+    "nullable": "可空",
+    "fieldList": "字段列表"
   },
   "maintenance": {
     "title": "数据维护",
@@ -736,7 +750,16 @@
     "formatExcel": "Excel 格式",
     "formatPdf": "PDF 格式",
     "reportDownloaded": "对比报告已下载",
-    "reportFailed": "下载对比报告失败"
+    "reportFailed": "下载对比报告失败",
+    "writebackDiffs": "可回写差异",
+    "itemsCount": "{{count}} 项",
+    "passedRows": "校验通过行",
+    "rowsCount": "{{count}} 行",
+    "warnRealWrite": "确认后会写入真实业务数据库，不是单纯保存预览结果。",
+    "warnBackupAudit": "系统会在写入前创建全表备份，写入结果会进入日志审计。",
+    "deletedRows": "删除行数",
+    "changeDelete": "删除",
+    "deleteRows": "删除行"
   },
   "logCenter": {
     "title": "日志中心",
@@ -898,7 +921,20 @@
     "rollbackSuccess": "回退成功",
     "rollbackFailed": "回退失败",
     "loadFailed": "加载备份版本列表失败",
-    "detailLoadFailed": "加载版本详情失败"
+    "detailLoadFailed": "加载版本详情失败",
+    "previewFailed": "回退预演失败",
+    "rollbackResultMessage": "备份版本已回退到真实业务表",
+    "rollbackBatch": "回退批次",
+    "restoredRows": "恢复行数",
+    "triggerImport": "导入回写前备份",
+    "triggerInlineUpdate": "在线编辑前备份",
+    "triggerBatchInsert": "批量新增前备份",
+    "triggerDelete": "删除前备份",
+    "triggerClear": "清空前备份",
+    "triggerSceneRestore": "场景恢复前备份",
+    "noRollbackPermission": "无回退权限",
+    "previewing": "正在预演回退影响范围...",
+    "currentRecordCount": "当前表记录数"
   },
   "userManagement": {
     "title": "用户管理",
@@ -1342,7 +1378,14 @@
     "anomalyType_high_frequency": "高频回写",
     "anomalyType_bulk_modification": "大批量修改",
     "anomalyType_consecutive_rollback": "连续回退",
-    "anomalyType_failed_import": "导入失败"
+    "anomalyType_failed_import": "导入失败",
+    "riskHigh": "高风险",
+    "riskMedium": "中风险",
+    "riskLow": "低风险",
+    "riskSafe": "安全",
+    "overallRiskAssessment": "整体风险评估：",
+    "suggestion": "建议",
+    "detailInfo": "详细信息："
   },
   "healthCheck": {
     "title": "健康巡检",
@@ -1387,7 +1430,18 @@
     "type_volume_anomaly": "修改量异常",
     "type_first_writeback": "首次回写",
     "type_full_field_modification": "全字段修改",
-    "type_normal": "正常"
+    "type_normal": "正常",
+    "levelHigh": "高风险",
+    "levelMedium": "中风险",
+    "levelLow": "低风险",
+    "levelHighCount": "高风险 {{count}}",
+    "levelMediumCount": "中风险 {{count}}",
+    "levelLowCount": "低风险 {{count}}",
+    "tipBeforeAssess": "回写前建议进行影响评估，识别潜在风险",
+    "reassess": "重新评估",
+    "overallLevel": "综合风险等级",
+    "riskDistribution": "风险分布",
+    "noRisk": "未发现风险项，可安全回写"
   },
   "smartImport": {
     "title": "智能导入",
@@ -1460,7 +1514,16 @@
     "importCompleteDesc": "共 {{count}} 个表格的数据已成功提交",
     "newImport": "新建导入",
     "noReadyTables": "没有可预览的表格",
-    "goBackToMap": "请返回上一步完成字段映射"
+    "goBackToMap": "请返回上一步完成字段映射",
+    "blockingErrorSubmit": "存在阻断性错误，请修正后再提交",
+    "errorsLower": "错误",
+    "warningsLower": "警告",
+    "aiValidating": "AI 智能校验中…",
+    "errors": "错误",
+    "revalidate": "重新校验",
+    "blockingErrorTitle": "存在阻断性错误",
+    "blockingErrorDesc": "请修正标红的数据后再提交导入。错误级别的问题将阻止导入操作。",
+    "aiValidationNote": "AI 智能校验基于历史数据统计分析，警告仅为参考提示，不阻断导入。可在「规则配置」中调整。"
   },
   "scheduler": {
     "title": "定时任务管理",

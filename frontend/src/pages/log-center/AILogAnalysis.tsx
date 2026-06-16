@@ -10,10 +10,10 @@ import dayjs from 'dayjs';
 const { RangePicker } = DatePicker;
 
 const RISK_CONFIG: Record<string, { color: string; icon: string; label: string }> = {
-  high: { color: '#ff4d4f', icon: '🔴', label: '高风险' },
-  medium: { color: '#faad14', icon: '🟡', label: '中风险' },
-  low: { color: '#52c41a', icon: '🟢', label: '低风险' },
-  safe: { color: '#52c41a', icon: '✅', label: '安全' },
+  high: { color: '#ff4d4f', icon: '🔴', label: 'aiLog.riskHigh' },
+  medium: { color: '#faad14', icon: '🟡', label: 'aiLog.riskMedium' },
+  low: { color: '#52c41a', icon: '🟢', label: 'aiLog.riskLow' },
+  safe: { color: '#52c41a', icon: '✅', label: 'aiLog.riskSafe' },
 };
 
 export default function AILogAnalysis() {
@@ -112,16 +112,16 @@ export default function AILogAnalysis() {
             <SafetyCertificateOutlined style={{ fontSize: 28, color: riskCfg.color }} />
             <div>
               <div style={{ fontWeight: 600, fontSize: 15 }}>
-                {riskCfg.icon} 整体风险评估：
+                {riskCfg.icon} {t('aiLog.overallRiskAssessment')}
                 <Tag color={overall_risk === 'safe' ? 'green' : overall_risk === 'high' ? 'red' : overall_risk === 'medium' ? 'orange' : 'green'} style={{ marginLeft: 8 }}>
-                  {riskCfg.label}
+                  {t(riskCfg.label)}
                 </Tag>
               </div>
               <div style={{ color: '#666', fontSize: 13, marginTop: 4 }}>
                 {overall_description}
                 {(error_count > 0 || warning_count > 0) && (
                   <span style={{ marginLeft: 8 }}>
-                    （🔴 高风险 {error_count} · 🟡 中风险 {warning_count}）
+                    （🔴 {t('aiLog.riskHigh')} {error_count} · 🟡 {t('aiLog.riskMedium')} {warning_count}）
                   </span>
                 )}
               </div>
@@ -156,7 +156,7 @@ export default function AILogAnalysis() {
                 dataIndex: 'message',
               },
               {
-                title: '建议',
+                title: t('aiLog.suggestion'),
                 dataIndex: 'suggestion',
                 width: 280,
                 render: (v: string) => (
@@ -170,7 +170,7 @@ export default function AILogAnalysis() {
             expandable={{
               expandedRowRender: (record: any) => (
                 <div style={{ padding: '8px 0' }}>
-                  <strong>详细信息：</strong>
+                  <strong>{t('aiLog.detailInfo')}</strong>
                   <pre style={{ margin: '4px 0', fontSize: 12, color: '#666' }}>
                     {JSON.stringify(record.detail, null, 2)}
                   </pre>

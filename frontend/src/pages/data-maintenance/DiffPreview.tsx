@@ -50,12 +50,12 @@ export default function DiffPreview() {
           items={[
             { label: t('common.tableName'), value: diffData.table_alias || diffData.table_name || '-' },
             { label: t('diffPreview.batchNo'), value: diffData.import_batch_no },
-            { label: '可回写差异', value: `${diffData.diff_rows.length} 项` },
-            { label: '校验通过行', value: `${diffData.passed_rows} 行` },
+            { label: t('diffPreview.writebackDiffs'), value: t('diffPreview.itemsCount', { count: diffData.diff_rows.length }) },
+            { label: t('diffPreview.passedRows'), value: t('diffPreview.rowsCount', { count: diffData.passed_rows }) },
           ]}
           warnings={[
-            '确认后会写入真实业务数据库，不是单纯保存预览结果。',
-            '系统会在写入前创建全表备份，写入结果会进入日志审计。',
+            t('diffPreview.warnRealWrite'),
+            t('diffPreview.warnBackupAudit'),
           ]}
         />
       ),

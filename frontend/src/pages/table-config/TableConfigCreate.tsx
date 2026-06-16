@@ -165,7 +165,7 @@ export default function TableConfigCreate() {
 
   const handleSave = async () => {
     const values = await form.validateFields();
-    if (!projectId) { message.warning('请先选择项目'); return; }
+    if (!projectId) { message.warning(t('tableConfig.selectProjectFirst')); return; }
     if (!selectedDs) { message.error(t('tableConfig.selectDatasource')); return; }
     setSaving(true);
     try {
@@ -321,7 +321,7 @@ export default function TableConfigCreate() {
                 pagination={createStandardPagination({
                   defaultPageSize: 20,
                   pageSizeOptions: DENSE_PAGE_SIZE_OPTIONS,
-                  showTotal: (total) => `共 ${total} 张表`,
+                  showTotal: (total) => t('tableConfig.tableTotal', { total }),
                 })}
                 scroll={tableScroll(1000)}
                 locale={createTableLocale(t('common.noData'))}

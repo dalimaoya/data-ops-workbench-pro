@@ -16,10 +16,10 @@ interface Props {
   }>;
 }
 
-const levelConfig: Record<string, { color: string; icon: string; label: string; bg: string }> = {
-  high: { color: 'red', icon: '🔴', label: '高风险', bg: '#fff1f0' },
-  medium: { color: 'orange', icon: '🟡', label: '中风险', bg: '#fff7e6' },
-  low: { color: 'green', icon: '🟢', label: '低风险', bg: '#f6ffed' },
+const levelConfig: Record<string, { color: string; icon: string; labelKey: string; bg: string }> = {
+  high: { color: 'red', icon: '🔴', labelKey: 'impact.levelHigh', bg: '#fff1f0' },
+  medium: { color: 'orange', icon: '🟡', labelKey: 'impact.levelMedium', bg: '#fff7e6' },
+  low: { color: 'green', icon: '🟢', labelKey: 'impact.levelLow', bg: '#f6ffed' },
 };
 
 export default function ImpactAssessPanel({ tableId, changes }: Props) {
@@ -91,7 +91,7 @@ export default function ImpactAssessPanel({ tableId, changes }: Props) {
       width: 110,
       render: (v: string) => {
         const c = levelConfig[v] || levelConfig.low;
-        return <Tag color={c.color}>{c.icon} {c.label}</Tag>;
+        return <Tag color={c.color}>{c.icon} {t(c.labelKey)}</Tag>;
       },
     },
     {
@@ -130,7 +130,7 @@ export default function ImpactAssessPanel({ tableId, changes }: Props) {
         <Space>
           <SafetyCertificateOutlined style={{ color: '#1890ff' }} />
           <span>{t('impact.title')}</span>
-          <Tag color={cfg.color} style={{ marginLeft: 4 }}>{cfg.icon} {cfg.label}</Tag>
+          <Tag color={cfg.color} style={{ marginLeft: 4 }}>{cfg.icon} {t(cfg.labelKey)}</Tag>
         </Space>
       }
       extra={
@@ -150,7 +150,7 @@ export default function ImpactAssessPanel({ tableId, changes }: Props) {
           textAlign: 'center',
         }}>
           <div style={{ fontSize: 20, fontWeight: 'bold', color: cfg.color === 'red' ? '#cf1322' : cfg.color === 'orange' ? '#d46b08' : '#389e0d' }}>
-            {cfg.icon} {cfg.label}
+            {cfg.icon} {t(cfg.labelKey)}
           </div>
           <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{t('impact.overallLevel', '综合风险等级')}</div>
         </div>
@@ -174,9 +174,9 @@ export default function ImpactAssessPanel({ tableId, changes }: Props) {
           <div style={{ marginBottom: 8 }}>
             <Space size="middle">
               <span style={{ fontSize: 13, fontWeight: 500 }}>{t('impact.riskDistribution', '风险分布')}:</span>
-              {highCount > 0 && <Tag color="red">高风险 {highCount}</Tag>}
-              {mediumCount > 0 && <Tag color="orange">中风险 {mediumCount}</Tag>}
-              {lowCount > 0 && <Tag color="green">低风险 {lowCount}</Tag>}
+              {highCount > 0 && <Tag color="red">{t('impact.levelHighCount', { count: highCount })}</Tag>}
+              {mediumCount > 0 && <Tag color="orange">{t('impact.levelMediumCount', { count: mediumCount })}</Tag>}
+              {lowCount > 0 && <Tag color="green">{t('impact.levelLowCount', { count: lowCount })}</Tag>}
             </Space>
           </div>
           <Table

@@ -277,18 +277,18 @@ export default function MainLayout() {
         <Space>
           <UserOutlined />
           {user?.display_name || user?.username}
-          <Tag>{user?.auth_source ? '统一认证' : (t(`role.${user?.role || ''}`) || user?.role)}</Tag>
+          <Tag>{user?.auth_source ? t('header.unifiedAuth') : (t(`role.${user?.role || ''}`) || user?.role)}</Tag>
         </Space>
       ),
       disabled: true,
     },
     ...(user?.account_id ? [{
       key: 'expires-at',
-      label: <span>到期时间：{user.expires_at ? new Date(user.expires_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '-'}</span>,
+      label: <span>{t('header.expiresAt')}{user.expires_at ? new Date(user.expires_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) : '-'}</span>,
       disabled: true,
     }, {
       key: 'verify-mode',
-      label: <span>校验方式：{user.verify_mode === 'offline' ? '离线验签' : '在线校验'}</span>,
+      label: <span>{t('header.verifyMode')}{user.verify_mode === 'offline' ? t('header.verifyModeOffline') : t('header.verifyModeOnline')}</span>,
       disabled: true,
     }, { type: 'divider' as const }] : [{ type: 'divider' as const }]),
     {
@@ -622,12 +622,12 @@ export default function MainLayout() {
             {workbenchMode === 'fill' ? (
               <>
                 {/* Filler sees their department (folder), never the project-space concept. */}
-                <Tag color="blue" style={{ marginRight: 0 }}>我的部门</Tag>
+                <Tag color="blue" style={{ marginRight: 0 }}>{t('header.myDepartment')}</Tag>
                 <Select
                   value={visibleFolderId}
                   loading={folderLoading}
                   disabled={projectLoading || folderLoading}
-                  placeholder="选择部门"
+                  placeholder={t('header.selectDepartment')}
                   style={{ width: 200 }}
                   options={visibleFolderOptions}
                   onChange={value => setProjectScope({ projectId, folderId: value })}
@@ -635,12 +635,12 @@ export default function MainLayout() {
               </>
             ) : (
               <>
-                <Tag color="blue" style={{ marginRight: 0 }}>项目空间</Tag>
+                <Tag color="blue" style={{ marginRight: 0 }}>{t('header.projectSpace')}</Tag>
                 <Select
                   value={visibleProjectId}
                   loading={projectLoading}
                   disabled={projectLoading || folderLoading}
-                  placeholder="选择项目"
+                  placeholder={t('header.selectProject')}
                   style={{ width: 200 }}
                   options={projectOptions}
                   onChange={value => setProjectScope({ projectId: value, folderId: undefined })}
@@ -650,7 +650,7 @@ export default function MainLayout() {
                     value={visibleFolderId}
                     loading={folderLoading}
                     disabled={projectLoading || folderLoading || !projectId}
-                    placeholder="选择目录"
+                    placeholder={t('header.selectFolder')}
                     style={{ width: 180 }}
                     options={visibleFolderOptions}
                     onChange={value => setProjectScope({ projectId, folderId: value })}

@@ -12,12 +12,12 @@ import BatchActionBar from '../../components/BatchActionBar';
 
 const { Text } = Typography;
 
-const CHECK_TYPE_LABELS: Record<string, { zh: string; en: string; color: string }> = {
-  outlier: { zh: '异常值', en: 'Outlier', color: 'orange' },
-  format: { zh: '格式不一致', en: 'Format', color: 'blue' },
-  duplicate: { zh: '重复值', en: 'Duplicate', color: 'purple' },
-  cross_field: { zh: '跨字段逻辑', en: 'Cross-field', color: 'red' },
-  ai_insight: { zh: 'AI 洞察', en: 'AI Insight', color: 'cyan' },
+const CHECK_TYPE_LABELS: Record<string, { labelKey: string; color: string }> = {
+  outlier: { labelKey: 'importPage.checkTypeOutlier', color: 'orange' },
+  format: { labelKey: 'importPage.checkTypeFormat', color: 'blue' },
+  duplicate: { labelKey: 'importPage.checkTypeDuplicate', color: 'purple' },
+  cross_field: { labelKey: 'importPage.checkTypeCrossField', color: 'red' },
+  ai_insight: { labelKey: 'importPage.checkTypeAiInsight', color: 'cyan' },
 };
 
 interface Props {
@@ -39,8 +39,7 @@ function buildIssueLookup(issues: AIValidationIssue[]) {
 }
 
 export default function StepPreview({ selectedTables, onReset }: Props) {
-  const { t, i18n } = useTranslation();
-  const isZh = i18n.language === 'zh';
+  const { t } = useTranslation();
   const [submitted, setSubmitted] = useState(false);
   const [validating, setValidating] = useState(false);
   const [validationResults, setValidationResults] = useState<
@@ -114,7 +113,7 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
 
   const handleSubmit = () => {
     if (anyBlockingError) {
-      message.error(isZh ? '存在阻断性错误，请修正后再提交' : 'Blocking errors exist, please fix before submitting');
+      message.error(t('smartImport.blockingErrorSubmit'));
       return;
     }
     message.success(t('smartImport.submitSuccess'));
@@ -191,11 +190,12 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
         const tooltipContent = (
           <div>
             {cellIssues.map((issue: any, idx: number) => {
-              const typeInfo = CHECK_TYPE_LABELS[issue.check_type] || { zh: issue.check_type, en: issue.check_type, color: 'default' };
+              const typeInfo = CHECK_TYPE_LABELS[issue.check_type];
+              const typeLabel = typeInfo ? t(typeInfo.labelKey) : issue.check_type;
               return (
                 <div key={idx} style={{ marginBottom: idx < cellIssues.length - 1 ? 8 : 0 }}>
-                  <Tag color={typeInfo.color} style={{ fontSize: 11 }}>
-                    {issue.severity === 'error' ? '⛔' : '⚠️'} {isZh ? typeInfo.zh : typeInfo.en}
+                  <Tag color={typeInfo?.color || 'default'} style={{ fontSize: 11 }}>
+                    {issue.severity === 'error' ? '⛔' : '⚠️'} {typeLabel}
                   </Tag>
                   <div style={{ marginTop: 2 }}>{issue.message}</div>
                   {issue.detail && (
@@ -249,10 +249,10 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
             {tbl.row_count} {t('smartImport.rows')}
           </Tag>
           {tblErrorCount > 0 && (
-            <Tag color="error" icon={<CloseCircleOutlined />}>{tblErrorCount} {isZh ? '错误' : 'errors'}</Tag>
+            <Tag color="error" icon={<CloseCircleOutlined />}>{tblErrorCount} {t('smartImport.errorsLower')}</Tag>
           )}
           {tblWarnCount > 0 && (
-            <Tag color="warning" icon={<WarningOutlined />}>{tblWarnCount} {isZh ? '警告' : 'warnings'}</Tag>
+            <Tag color="warning" icon={<WarningOutlined />}>{tblWarnCount} {t('smartImport.warningsLower')}</Tag>
           )}
         </Space>
       ),
@@ -262,7 +262,8 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
           {globalIssues.length > 0 && (
             <div style={{ marginBottom: 12 }}>
               {globalIssues.map((issue, idx) => {
-                const typeInfo = CHECK_TYPE_LABELS[issue.check_type] || { zh: issue.check_type, en: issue.check_type, color: 'default' };
+                const typeInfo = CHECK_TYPE_LABELS[issue.check_type];
+                const typeLabel = typeInfo ? t(typeInfo.labelKey) : issue.check_type;
                 return (
                   <Alert
                     key={idx}
@@ -271,7 +272,7 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
                     icon={issue.check_type === 'ai_insight' ? <RobotOutlined /> : undefined}
                     message={
                       <Space>
-                        <Tag color={typeInfo.color}>{isZh ? typeInfo.zh : typeInfo.en}</Tag>
+                        <Tag color={typeInfo?.color || 'default'}>{typeLabel}</Tag>
                         {issue.column && <Text type="secondary">{issue.column}</Text>}
                       </Space>
                     }
@@ -303,7 +304,7 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
           type="info"
           showIcon
           icon={<Spin size="small" />}
-          message={isZh ? 'AI 智能校验中…' : 'Running AI smart validation…'}
+          message={t('smartImport.aiValidating')}
           style={{ marginBottom: 16 }}
         />
       ) : validationResults.size > 0 ? (
@@ -319,18 +320,18 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
               style={{ backgroundColor: totalStats.errors > 0 ? '#ff4d4f' : '#d9d9d9' }}>
               <Tag color={totalStats.errors > 0 ? 'error' : 'default'} style={{ margin: 0, padding: '4px 12px' }}>
                 <CloseCircleOutlined style={{ marginRight: 4 }} />
-                {isZh ? '错误' : 'Errors'}
+                {t('smartImport.errors')}
               </Tag>
             </Badge>
             <Badge count={totalStats.warnings} showZero overflowCount={999}
               style={{ backgroundColor: totalStats.warnings > 0 ? '#faad14' : '#d9d9d9' }}>
               <Tag color={totalStats.warnings > 0 ? 'warning' : 'default'} style={{ margin: 0, padding: '4px 12px' }}>
                 <WarningOutlined style={{ marginRight: 4 }} />
-                {isZh ? '警告' : 'Warnings'}
+                {t('importPage.warnings')}
               </Tag>
             </Badge>
             <Button size="small" icon={<ReloadOutlined />} onClick={runValidation}>
-              {isZh ? '重新校验' : 'Re-validate'}
+              {t('smartImport.revalidate')}
             </Button>
           </div>
         </div>
@@ -347,10 +348,8 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
         <Alert
           type="error"
           showIcon
-          message={isZh ? '存在阻断性错误' : 'Blocking errors detected'}
-          description={isZh
-            ? '请修正标红的数据后再提交导入。错误级别的问题将阻止导入操作。'
-            : 'Please fix the red-highlighted data before submitting. Error-level issues will block the import.'}
+          message={t('smartImport.blockingErrorTitle')}
+          description={t('smartImport.blockingErrorDesc')}
           style={{ marginBottom: 16 }}
         />
       )}
@@ -365,9 +364,7 @@ export default function StepPreview({ selectedTables, onReset }: Props) {
           type="info"
           showIcon
           icon={<InfoCircleOutlined />}
-          message={isZh
-            ? 'AI 智能校验基于历史数据统计分析，警告仅为参考提示，不阻断导入。可在「规则配置」中调整。'
-            : 'AI smart validation is based on historical data statistics. Warnings are advisory and do not block import.'}
+          message={t('smartImport.aiValidationNote')}
           style={{ marginBottom: 16 }}
         />
       </div>

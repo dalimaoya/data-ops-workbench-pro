@@ -242,7 +242,17 @@
     "noNotifications": "No notifications",
     "pendingAlerts": "Pending",
     "noAlerts": "No pending alerts",
-    "language": "Language"
+    "language": "Language",
+    "unifiedAuth": "Unified Auth",
+    "expiresAt": "Expires at: ",
+    "verifyMode": "Verification: ",
+    "verifyModeOffline": "Offline signature",
+    "verifyModeOnline": "Online verification",
+    "myDepartment": "My Department",
+    "selectDepartment": "Select department",
+    "projectSpace": "Project Space",
+    "selectProject": "Select project",
+    "selectFolder": "Select folder"
   },
   "login": {
     "title": "Data Ops Workbench",
@@ -431,7 +441,9 @@
     "deleted": "Deleted",
     "selected": "Selected",
     "select": "Select",
-    "fieldConfig": "Field Config"
+    "fieldConfig": "Field Config",
+    "selectProjectFirst": "Please select a project first",
+    "tableTotal": "{{total}} tables in total"
   },
   "tableDetail": {
     "basicInfo": "Table Info",
@@ -490,7 +502,9 @@
     "sensitivityLevel": "Sensitivity",
     "sensitivityNormal": "Normal",
     "sensitivitySensitive": "Sensitive",
-    "sensitivityHigh": "High Sensitive"
+    "sensitivityHigh": "High Sensitive",
+    "nullable": "Nullable",
+    "fieldList": "Field list"
   },
   "maintenance": {
     "title": "Data Maintenance",
@@ -736,7 +750,16 @@
     "formatExcel": "Excel Format",
     "formatPdf": "PDF Format",
     "reportDownloaded": "Report downloaded",
-    "reportFailed": "Failed to download report"
+    "reportFailed": "Failed to download report",
+    "writebackDiffs": "Writeback Diffs",
+    "itemsCount": "{{count}} items",
+    "passedRows": "Validation-Passed Rows",
+    "rowsCount": "{{count}} rows",
+    "warnRealWrite": "Once confirmed, data is written to the real business database, not merely saving the preview result.",
+    "warnBackupAudit": "The system creates a full-table backup before writing, and the write result is recorded in the audit log.",
+    "deletedRows": "Deleted rows",
+    "changeDelete": "Delete",
+    "deleteRows": "Delete rows"
   },
   "logCenter": {
     "title": "Log Center",
@@ -898,7 +921,20 @@
     "rollbackSuccess": "Rollback successful",
     "rollbackFailed": "Rollback failed",
     "loadFailed": "Failed to load backup version list",
-    "detailLoadFailed": "Failed to load version detail"
+    "detailLoadFailed": "Failed to load version detail",
+    "previewFailed": "Failed to preview rollback",
+    "rollbackResultMessage": "Backup version has been rolled back to the live business table",
+    "rollbackBatch": "Rollback batch",
+    "restoredRows": "Restored rows",
+    "triggerImport": "Backup before import writeback",
+    "triggerInlineUpdate": "Backup before inline edit",
+    "triggerBatchInsert": "Backup before batch insert",
+    "triggerDelete": "Backup before delete",
+    "triggerClear": "Backup before clear",
+    "triggerSceneRestore": "Backup before scene restore",
+    "noRollbackPermission": "No rollback permission",
+    "previewing": "Previewing rollback impact scope...",
+    "currentRecordCount": "Current table record count"
   },
   "userManagement": {
     "title": "User Management",
@@ -1342,7 +1378,14 @@
     "anomalyType_high_frequency": "High Frequency",
     "anomalyType_bulk_modification": "Bulk Modification",
     "anomalyType_consecutive_rollback": "Consecutive Rollback",
-    "anomalyType_failed_import": "Failed Import"
+    "anomalyType_failed_import": "Failed Import",
+    "riskHigh": "High Risk",
+    "riskMedium": "Medium Risk",
+    "riskLow": "Low Risk",
+    "riskSafe": "Safe",
+    "overallRiskAssessment": "Overall Risk Assessment:",
+    "suggestion": "Suggestion",
+    "detailInfo": "Details:"
   },
   "healthCheck": {
     "title": "Health Check",
@@ -1387,7 +1430,18 @@
     "type_volume_anomaly": "Volume Anomaly",
     "type_first_writeback": "First Writeback",
     "type_full_field_modification": "Full Field Modification",
-    "type_normal": "Normal"
+    "type_normal": "Normal",
+    "levelHigh": "High Risk",
+    "levelMedium": "Medium Risk",
+    "levelLow": "Low Risk",
+    "levelHighCount": "High Risk {{count}}",
+    "levelMediumCount": "Medium Risk {{count}}",
+    "levelLowCount": "Low Risk {{count}}",
+    "tipBeforeAssess": "Run an impact assessment before writeback to identify potential risks",
+    "reassess": "Reassess",
+    "overallLevel": "Overall risk level",
+    "riskDistribution": "Risk distribution",
+    "noRisk": "No risk items found; safe to write back"
   },
   "smartImport": {
     "title": "Smart Import",
@@ -1460,7 +1514,16 @@
     "importCompleteDesc": "{{count}} table(s) submitted successfully",
     "newImport": "New Import",
     "noReadyTables": "No tables ready for preview",
-    "goBackToMap": "Go back to complete field mapping"
+    "goBackToMap": "Go back to complete field mapping",
+    "blockingErrorSubmit": "Blocking errors exist, please fix before submitting",
+    "errorsLower": "errors",
+    "warningsLower": "warnings",
+    "aiValidating": "Running AI smart validation…",
+    "errors": "Errors",
+    "revalidate": "Re-validate",
+    "blockingErrorTitle": "Blocking errors detected",
+    "blockingErrorDesc": "Please fix the red-highlighted data before submitting. Error-level issues will block the import.",
+    "aiValidationNote": "AI smart validation is based on historical data statistics. Warnings are advisory and do not block import."
   },
   "scheduler": {
     "title": "Scheduled Tasks",
