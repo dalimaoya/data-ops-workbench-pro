@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from pydantic import BaseModel
 
 from app.database import get_db
-from app.models import FieldConfig, UserAccount
+from app.models import DatasourceConfig, FieldConfig, UserAccount
 from app.utils.auth import get_current_user
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
