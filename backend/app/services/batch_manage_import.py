@@ -17,6 +17,7 @@ from app.models import TableConfig, UserAccount
 from app.services.maintenance_import_upload import import_template_upload_action
 from app.services.maintenance_paths import UPLOAD_DIR
 from app.utils.audit import log_operation
+from app.i18n import t
 
 _IMPORT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "data", "imports")
 
@@ -76,7 +77,7 @@ async def validate_batch_import(file: UploadFile, datasource_id: int, db: Sessio
                             "message": str(e)[:200],
                         })
         except zipfile.BadZipFile:
-            raise HTTPException(400, "无效的ZIP文件")
+            raise HTTPException(400, t("batch_manage.invalid_zip_file"))
     else:
         # Single xlsx (possibly multi-sheet)
         try:
@@ -85,7 +86,7 @@ async def validate_batch_import(file: UploadFile, datasource_id: int, db: Sessio
                 wb, file_name, datasource_id, db
             )
         except Exception as e:
-            raise HTTPException(400, f"文件解析失败: {str(e)[:200]}")
+            raise HTTPException(400, t("batch_manage.file_parse_failed", detail=str(e)[:200]))
 
     matched_count = sum(1 for item in tables_result if item.get("status") == "matched")
     validation_status = _batch_import_status(matched_count, len(tables_result))
@@ -253,12 +254,12 @@ async def confirm_batch_import(body: BatchImportConfirmRequest, db: Session, use
     """Confirm batch import: execute import for each selected table."""
     save_dir = os.path.join(_IMPORT_DIR, body.batch_import_id)
     if not os.path.isdir(save_dir):
-        raise HTTPException(404, "批量导入会话不存在或已过期")
+        raise HTTPException(404, t("batch_manage.import_session_not_found"))
 
     # Collect all xlsx files in the import directory
     xlsx_files = [f for f in os.listdir(save_dir) if f.lower().endswith(".xlsx")]
     if not xlsx_files:
-        raise HTTPException(400, "未找到可导入的文件")
+        raise HTTPException(400, t("batch_manage.no_importable_file"))
 
     import openpyxl
 

@@ -19,6 +19,7 @@ from app.models import (
 from app.services.data_scene_dates import calc_date_rule_value, json_value, parse_date_like
 from app.services.data_scene_db_context import connect_scene_datasource, item_db_context
 from app.services.db_ops import cast_to_text, exec_sql, qualified_table, quote_col
+from app.i18n import t
 
 
 class DataSceneCopyDataError(RuntimeError):
@@ -48,7 +49,7 @@ def get_scene_copy_rows(
     try:
         conn = connect_scene_datasource(datasource, context)
     except Exception as exc:
-        raise DataSceneCopyDataError(f"连接场景副本失败: {exc}") from exc
+        raise DataSceneCopyDataError(t("data_scene.connect_scene_copy_failed", exc=exc)) from exc
     try:
         cur = conn.cursor()
         scene_qt = qualified_table(datasource.db_type, item.scene_table_name, context.schema)
@@ -122,15 +123,15 @@ def update_scene_copy_rows(
     editable_names = field_names - set(pk_fields)
 
     if not changes:
-        raise DataSceneCopyDataError("没有需要保存的副本数据变更", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.no_copy_data_changes_to_save"), status_code=400)
     if not pk_fields:
-        raise DataSceneCopyDataError("当前纳管表未配置主键，无法编辑场景副本", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.managed_table_no_pk_cannot_edit_copy"), status_code=400)
 
     context = item_db_context(datasource, item, table_config)
     try:
         conn = connect_scene_datasource(datasource, context)
     except Exception as exc:
-        raise DataSceneCopyDataError(f"连接场景副本失败: {exc}") from exc
+        raise DataSceneCopyDataError(t("data_scene.connect_scene_copy_failed", exc=exc)) from exc
     updated = 0
     try:
         cur = conn.cursor()
@@ -143,14 +144,14 @@ def update_scene_copy_rows(
             where_params = []
             for pk in pk_fields:
                 if pk not in change.pk_values:
-                    raise DataSceneCopyDataError(f"缺少主键字段: {pk}", status_code=400)
+                    raise DataSceneCopyDataError(t("data_scene.missing_primary_key_field", pk=pk), status_code=400)
                 where_parts.append(f"{cast_to_text(datasource.db_type, quote_col(datasource.db_type, pk))} = %s")
                 where_params.append(str(change.pk_values.get(pk) or ""))
             set_parts = [f"{quote_col(datasource.db_type, name)} = %s" for name in updates.keys()]
             params = list(updates.values()) + where_params
             exec_sql(cur, datasource.db_type, f"UPDATE {scene_qt} SET {', '.join(set_parts)} WHERE {' AND '.join(where_parts)}", params)
             if getattr(cur, "rowcount", None) == 0:
-                raise DataSceneCopyDataError("未找到要更新的副本数据行", status_code=400)
+                raise DataSceneCopyDataError(t("data_scene.copy_data_row_to_update_not_found"), status_code=400)
             updated += 1
         conn.commit()
     except DataSceneCopyDataError:
@@ -158,12 +159,12 @@ def update_scene_copy_rows(
         raise
     except Exception as exc:
         conn.rollback()
-        raise DataSceneCopyDataError(f"保存场景副本失败: {exc}") from exc
+        raise DataSceneCopyDataError(t("data_scene.save_scene_copy_failed", exc=exc)) from exc
     finally:
         conn.close()
 
     if updated == 0:
-        raise DataSceneCopyDataError("没有可保存的可编辑字段变更", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.no_editable_field_changes_to_save"), status_code=400)
 
     db.add(SystemOperationLog(
         project_id=scene.project_id,
@@ -198,15 +199,15 @@ def bulk_adjust_scene_copy_date_field(
     field_map = {field.field_name: field for field in fields}
     target_field = field_map.get(field_name)
     if not target_field:
-        raise DataSceneCopyDataError("批量调整字段不存在", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.batch_adjust_field_not_exist"), status_code=400)
     if rule_type not in ("shift_by_apply_date", "set_apply_date"):
-        raise DataSceneCopyDataError("批量调整规则不支持", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.batch_adjust_rule_not_supported"), status_code=400)
 
     pk_fields = [field.strip() for field in (table_config.primary_key_fields or "").split(",") if field.strip()]
     if not pk_fields:
-        raise DataSceneCopyDataError("当前纳管表未配置主键，无法批量调整场景副本", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.managed_table_no_pk_cannot_batch_adjust_copy"), status_code=400)
     if field_name in pk_fields:
-        raise DataSceneCopyDataError("主键字段不允许批量调整", status_code=400)
+        raise DataSceneCopyDataError(t("data_scene.pk_field_not_allowed_batch_adjust"), status_code=400)
 
     baseline_dt = parse_date_like(baseline_date) or parse_date_like(scene.baseline_date) or _now_bjt()
     apply_dt = parse_date_like(apply_date) or _now_bjt()
@@ -214,7 +215,7 @@ def bulk_adjust_scene_copy_date_field(
     try:
         conn = connect_scene_datasource(datasource, context)
     except Exception as exc:
-        raise DataSceneCopyDataError(f"连接场景副本失败: {exc}") from exc
+        raise DataSceneCopyDataError(t("data_scene.connect_scene_copy_failed", exc=exc)) from exc
     total = 0
     updated = 0
     skipped = 0
@@ -265,7 +266,7 @@ def bulk_adjust_scene_copy_date_field(
         conn.rollback()
         if isinstance(exc, DataSceneCopyDataError):
             raise
-        raise DataSceneCopyDataError(f"批量调整场景副本失败: {exc}") from exc
+        raise DataSceneCopyDataError(t("data_scene.batch_adjust_scene_copy_failed", exc=exc)) from exc
     finally:
         conn.close()
 

@@ -22,6 +22,7 @@ from app.services.project_permissions import (
     is_admin_scope,
     resolve_resource_actions,
 )
+from app.i18n import t
 
 
 class DataSceneCatalogError(RuntimeError):
@@ -71,7 +72,7 @@ def list_data_scenes(
 def get_data_scene_detail(db: Session, scene_id: int, user: UserAccount | None = None) -> dict:
     scene = db.query(DataSceneSnapshot).filter(DataSceneSnapshot.id == scene_id).first()
     if not scene:
-        raise DataSceneCatalogError("场景版本不存在", status_code=404)
+        raise DataSceneCatalogError(t("data_scene.scene_version_not_exist"), status_code=404)
 
     datasource = db.query(DatasourceConfig).filter(DatasourceConfig.id == scene.datasource_id).first()
     rows = db.query(DataSceneSnapshotItem).filter(
@@ -87,7 +88,7 @@ def get_data_scene_detail(db: Session, scene_id: int, user: UserAccount | None =
             action="view",
         )]
         if not rows:
-            raise DataSceneCatalogError("无权查看该场景版本", status_code=403)
+            raise DataSceneCatalogError(t("data_scene.no_permission_view_scene_version"), status_code=403)
     jobs = db.query(DataSceneApplyJob).filter(
         DataSceneApplyJob.scene_id == scene.id
     ).order_by(DataSceneApplyJob.id.desc()).limit(10).all()

@@ -8,6 +8,7 @@ from typing import Iterable, Optional
 from app.models import DataSceneSnapshotItem, DatasourceConfig, TableConfig
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
+from app.i18n import t
 
 
 @dataclass(frozen=True)
@@ -37,11 +38,11 @@ def item_db_context(
 def require_single_context(contexts: Iterable[DataSceneDbContext], action_label: str) -> DataSceneDbContext:
     resolved = list(contexts)
     if not resolved:
-        raise ValueError("没有可用的库表上下文")
+        raise ValueError(t("data_scene.no_available_db_table_context"))
 
     keys = {(ctx.database or "", ctx.schema or "") for ctx in resolved}
     if len(keys) > 1:
-        raise ValueError(f"{action_label}暂不支持跨库/跨 Schema 同批执行，请按库或 Schema 分批操作")
+        raise ValueError(t("data_scene.cross_db_schema_batch_not_supported", action_label=action_label))
     return resolved[0]
 
 

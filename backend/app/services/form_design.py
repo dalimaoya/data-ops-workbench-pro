@@ -26,6 +26,7 @@ from app.services.form_fill import (
     get_project_form,
 )
 from app.services.form_validation import fields_from_defs, rules_from_validations
+from app.i18n import t
 
 VALID_RULE_TYPES = {"required", "unique", "enum", "range", "format", "cross_field"}
 
@@ -49,25 +50,25 @@ def create_design_version(
     _ensure_form_action(db, user, form, "manage_form")
 
     if not fields:
-        raise FormFillError("表单设计至少需要一个字段")
+        raise FormFillError(t("form_design.at_least_one_field_required"))
 
     keys = [(f.get("field_key") or "").strip() for f in fields]
     if any(not k for k in keys):
-        raise FormFillError("字段 key 不能为空")
+        raise FormFillError(t("form_design.field_key_empty"))
     if len(set(keys)) != len(keys):
-        raise FormFillError("字段 key 必须唯一")
+        raise FormFillError(t("form_design.field_key_must_be_unique"))
 
     known_cols = _known_columns(db, form.table_config_id)
     for field in fields:
         mapping = (field.get("db_mapping_field") or "").strip()
         if not mapping:
-            raise FormFillError(f"字段 {field.get('field_key')} 必须映射物理列(8.5)")
+            raise FormFillError(t("form_design.field_must_map_physical_column", field_key=field.get('field_key')))
         if known_cols and mapping not in known_cols:
-            raise FormFillError(f"字段 {field.get('field_key')} 映射的列 {mapping} 不在纳管表中")
+            raise FormFillError(t("form_design.mapped_column_not_in_managed_table", field_key=field.get('field_key'), mapping=mapping))
 
     for rule in validations or []:
         if rule.get("rule_type") not in VALID_RULE_TYPES:
-            raise FormFillError(f"非法校验规则类型: {rule.get('rule_type')}")
+            raise FormFillError(t("form_design.invalid_validation_rule_type", rule_type=rule.get('rule_type')))
 
     last = (
         db.query(FormDesignVersion)
@@ -110,7 +111,7 @@ def create_design_version(
         field_key = rule.get("field_key")
         field_def = key_to_def.get(field_key) if field_key else None
         if field_key and field_def is None:
-            raise FormFillError(f"校验规则引用了不存在的字段 {field_key}")
+            raise FormFillError(t("form_design.validation_references_unknown_field", field_key=field_key))
         db.add(FormFieldValidation(
             project_id=form.project_id, version_id=version.id,
             field_def_id=field_def.id if field_def else None,
@@ -133,7 +134,7 @@ def activate_design_version(db: Session, *, user: UserAccount, version_id: int) 
         .first()
     )
     if version is None:
-        raise FormFillError("表单设计版本不存在", 404)
+        raise FormFillError(t("form_design.design_version_not_found"), 404)
     form = get_project_form(db, user=user, form_id=version.form_id)
     _ensure_form_action(db, user, form, "manage_form")
 

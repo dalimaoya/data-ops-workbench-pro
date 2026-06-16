@@ -40,6 +40,7 @@ from app.services.data_scene_db_context import (
 from app.services.data_scene_dates import calc_date_rule_value, parse_date_like
 from app.services.table_backup import generate_batch_no
 from app.services.writeback_recording import record_writeback_activity
+from app.i18n import t
 
 
 class DataSceneRestoreError(RuntimeError):
@@ -129,7 +130,7 @@ def execute_data_scene_restore(
             project_id=scene.project_id,
         )
         db.commit()
-        raise DataSceneRestoreError(f"恢复场景版本失败: {exc}") from exc
+        raise DataSceneRestoreError(t("data_scene.restore_scene_version_failed", exc=exc)) from exc
     restored_tables = 0
     restored_rows = 0
     pre_backups: list[dict] = []

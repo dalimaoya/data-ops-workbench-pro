@@ -22,6 +22,7 @@ from app.models import (
     UserAccount,
     _now_bjt,
 )
+from app.i18n import t
 
 
 PROJECT_PERMISSION_ACTIONS = (
@@ -75,11 +76,11 @@ def normalize_actions(actions: Iterable[str]) -> list[str]:
         if not value:
             continue
         if value not in PROJECT_PERMISSION_ACTIONS:
-            raise ProjectPermissionError(400, f"不支持的项目权限动作：{value}")
+            raise ProjectPermissionError(400, t("project_permission.unsupported_action", value=value))
         if value not in normalized:
             normalized.append(value)
     if not normalized:
-        raise ProjectPermissionError(400, "至少需要选择一个权限动作")
+        raise ProjectPermissionError(400, t("project_permission.at_least_one_action_required"))
     return normalized
 
 
@@ -109,7 +110,7 @@ def _ensure_project(db: Session, project_id: int) -> ProjectSpace:
         ProjectSpace.is_deleted == 0,
     ).first()
     if project is None:
-        raise ProjectPermissionError(404, "项目不存在")
+        raise ProjectPermissionError(404, t("project_permission.project_not_found"))
     return project
 
 
@@ -122,25 +123,25 @@ def _ensure_folder(db: Session, project_id: int, folder_id: Optional[int]) -> Op
         ProjectFolder.is_deleted == 0,
     ).first()
     if folder is None:
-        raise ProjectPermissionError(404, "项目目录不存在")
+        raise ProjectPermissionError(404, t("project_permission.folder_not_found"))
     return folder
 
 
 def _validate_subject(db: Session, subject_type: str, subject_id: str) -> None:
     if subject_type not in VALID_SUBJECT_TYPES:
-        raise ProjectPermissionError(400, "授权主体类型只能是 user 或 role")
+        raise ProjectPermissionError(400, t("project_permission.invalid_subject_type"))
     if not str(subject_id or "").strip():
-        raise ProjectPermissionError(400, "授权主体不能为空")
+        raise ProjectPermissionError(400, t("project_permission.subject_id_empty"))
     if subject_type == "role" and subject_id not in VALID_ROLES:
-        raise ProjectPermissionError(400, f"未知角色：{subject_id}")
+        raise ProjectPermissionError(400, t("project_permission.unknown_role", subject_id=subject_id))
     if subject_type == "user":
         try:
             user_id = int(subject_id)
         except Exception:
-            raise ProjectPermissionError(400, "用户授权主体必须是用户 ID")
+            raise ProjectPermissionError(400, t("project_permission.user_subject_must_be_user_id"))
         exists = db.query(UserAccount.id).filter(UserAccount.id == user_id).first()
         if exists is None:
-            raise ProjectPermissionError(404, "用户不存在")
+            raise ProjectPermissionError(404, t("project_permission.user_not_found"))
 
 
 def permission_to_item(row: ProjectFolderPermission) -> dict:
@@ -252,11 +253,11 @@ def update_folder_permission(
         ProjectFolderPermission.is_deleted == 0,
     ).first()
     if row is None:
-        raise ProjectPermissionError(404, "文件夹授权不存在")
+        raise ProjectPermissionError(404, t("project_permission.folder_permission_not_found"))
     row.actions_json = json.dumps(normalize_actions(actions), ensure_ascii=False)
     if status is not None:
         if status not in {"enabled", "disabled"}:
-            raise ProjectPermissionError(400, "授权状态只能是 enabled 或 disabled")
+            raise ProjectPermissionError(400, t("project_permission.invalid_status"))
         row.status = status
     row.remark = remark
     row.updated_by = operator
@@ -270,7 +271,7 @@ def delete_folder_permission(db: Session, *, permission_id: int, operator: str) 
         ProjectFolderPermission.is_deleted == 0,
     ).first()
     if row is None:
-        raise ProjectPermissionError(404, "文件夹授权不存在")
+        raise ProjectPermissionError(404, t("project_permission.folder_permission_not_found"))
     row.is_deleted = 1
     row.status = "disabled"
     row.updated_by = operator

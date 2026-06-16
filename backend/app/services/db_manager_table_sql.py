@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 from app.models import DatasourceConfig
 from app.services.db_manager_core import DBManagerError, quote_identifier
 from app.services.db_manager_ddl_common import format_default, join_sql, sql_string_literal
+from app.i18n import t
 
 
 def build_create_table_sql(
@@ -20,7 +21,7 @@ def build_create_table_sql(
     col_names = [col.name.strip().lower() for col in columns]
     dupes = [name for name in set(col_names) if col_names.count(name) > 1]
     if dupes:
-        raise DBManagerError(f"字段名重复：{', '.join(dupes)}", status_code=400)
+        raise DBManagerError(t("db_manager.duplicate_column_names", dupes=', '.join(dupes)), status_code=400)
 
     col_defs = []
     pk_cols = []

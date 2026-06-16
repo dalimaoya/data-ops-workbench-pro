@@ -207,33 +207,33 @@ def _validate_task_config(db: Session, task_type: str, config: Dict[str, Any]) -
         try:
             due_within_hours = int(config.get("due_within_hours", 24))
         except Exception:
-            raise HTTPException(400, "填报提醒窗口需在 1 到 720 小时之间")
+            raise HTTPException(400, t("scheduler.reminder_window_out_of_range"))
         if due_within_hours < 1 or due_within_hours > 720:
-            raise HTTPException(400, "填报提醒窗口需在 1 到 720 小时之间")
+            raise HTTPException(400, t("scheduler.reminder_window_out_of_range"))
         try:
             suppress_within_hours = int(config.get("suppress_within_hours", 12))
         except Exception:
-            raise HTTPException(400, "填报提醒去重窗口需在 1 到 720 小时之间")
+            raise HTTPException(400, t("scheduler.reminder_suppress_window_out_of_range"))
         if suppress_within_hours < 1 or suppress_within_hours > 720:
-            raise HTTPException(400, "填报提醒去重窗口需在 1 到 720 小时之间")
+            raise HTTPException(400, t("scheduler.reminder_suppress_window_out_of_range"))
         project_id = config.get("project_id")
         if project_id is not None:
             try:
                 project_id = int(project_id)
             except Exception:
-                raise HTTPException(400, "填报提醒关联的项目不存在")
+                raise HTTPException(400, t("scheduler.reminder_project_not_found"))
             project = db.query(ProjectSpace.id).filter(
                 ProjectSpace.id == project_id,
                 ProjectSpace.is_deleted == 0,
             ).first()
             if project is None:
-                raise HTTPException(400, "填报提醒关联的项目不存在")
+                raise HTTPException(400, t("scheduler.reminder_project_not_found"))
         folder_id = config.get("folder_id")
         if folder_id is not None:
             try:
                 folder_id = int(folder_id)
             except Exception:
-                raise HTTPException(400, "填报提醒关联的目录不存在")
+                raise HTTPException(400, t("scheduler.reminder_folder_not_found"))
             folder_query = db.query(ProjectFolder.id).filter(
                 ProjectFolder.id == folder_id,
                 ProjectFolder.is_deleted == 0,
@@ -241,24 +241,24 @@ def _validate_task_config(db: Session, task_type: str, config: Dict[str, Any]) -
             if project_id is not None:
                 folder_query = folder_query.filter(ProjectFolder.project_id == project_id)
             if folder_query.first() is None:
-                raise HTTPException(400, "填报提醒关联的目录不存在")
+                raise HTTPException(400, t("scheduler.reminder_folder_not_found"))
         return
     if task_type != "data_export":
         return
     table_config_id = config.get("table_config_id")
     if not table_config_id:
-        raise HTTPException(400, "数据导出任务需要配置纳管表 ID")
+        raise HTTPException(400, t("scheduler.data_export_table_id_required"))
     try:
         table_config_id = int(table_config_id)
     except Exception:
-        raise HTTPException(400, "数据导出任务关联的纳管表不存在或未启用")
+        raise HTTPException(400, t("scheduler.data_export_table_not_found_or_disabled"))
     table_config = db.query(TableConfig).filter(
         TableConfig.id == table_config_id,
         TableConfig.is_deleted == 0,
         TableConfig.status == "enabled",
     ).first()
     if not table_config:
-        raise HTTPException(400, "数据导出任务关联的纳管表不存在或未启用")
+        raise HTTPException(400, t("scheduler.data_export_table_not_found_or_disabled"))
     config["table_config_id"] = table_config_id
 
 

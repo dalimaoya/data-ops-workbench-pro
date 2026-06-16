@@ -18,6 +18,7 @@ from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
 from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 from app.services.db_ops import qualified_table, quote_col
+from app.i18n import t
 
 router = APIRouter(prefix="/api/data-maintenance", tags=["data-mask"])
 
@@ -142,7 +143,7 @@ def update_mask_config(
         raise HTTPException(exc.status_code, str(exc)) from exc
     for rule in body.rules:
         if rule.rule_type not in MASK_RULES:
-            raise HTTPException(400, f"不支持的脱敏规则类型：{rule.rule_type}")
+            raise HTTPException(400, t("data_mask.unsupported_mask_rule_type", rule_type=rule.rule_type))
         field = db.query(FieldConfig).filter(
             FieldConfig.table_config_id == table_id,
             FieldConfig.field_name == rule.field_name,
@@ -185,13 +186,13 @@ def export_masked(
         raise HTTPException(exc.status_code, str(exc)) from exc
     ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == tc.datasource_id, DatasourceConfig.is_deleted == 0).first()
     if not ds:
-        raise HTTPException(404, "数据源不存在")
+        raise HTTPException(404, t("data_mask.datasource_not_found"))
 
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_id, FieldConfig.is_deleted == 0, FieldConfig.is_displayed == 1
     ).order_by(FieldConfig.field_order_no).all()
     if not fields:
-        raise HTTPException(400, "无可导出字段")
+        raise HTTPException(400, t("data_mask.no_exportable_fields"))
 
     # Load mask rules
     mask_map: Dict[str, dict] = {}

@@ -51,11 +51,11 @@ def _assess_impact(db: Session, table_id: int, changes: List[ChangeItem], user: 
         tc = get_table_config(db, table_id, user, action="view")
     except MaintenanceLookupError as exc:
         if exc.status_code == 404:
-            raise HTTPException(404, "纳管表不存在") from exc
+            raise HTTPException(404, t("ai_impact.managed_table_not_found")) from exc
         raise HTTPException(exc.status_code, str(exc)) from exc
 
     if not tc:
-        raise HTTPException(404, "纳管表不存在")
+        raise HTTPException(404, t("ai_impact.managed_table_not_found"))
 
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_id,
@@ -213,7 +213,7 @@ def update_field_sensitivity(
     """Update field sensitivity level (admin only)."""
     field = db.query(FieldConfig).filter(FieldConfig.id == body.field_id).first()
     if not field:
-        raise HTTPException(404, "字段不存在")
+        raise HTTPException(404, t("ai_impact.field_not_found"))
 
     field.sensitivity_level = body.sensitivity_level
     field.sensitivity_note = body.sensitivity_note

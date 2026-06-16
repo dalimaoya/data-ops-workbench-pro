@@ -131,28 +131,28 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
 
     # 1. Check format
     if not req.code.startswith("ACT:"):
-        raise HTTPException(status_code=400, detail="激活码格式无效，应以 ACT: 开头")
+        raise HTTPException(status_code=400, detail=t("activation.code_format_invalid"))
 
     # 1.5 Check required fields for signed activation
     if not req.signature or not req.product or not req.plugin_keys:
         raise HTTPException(
             status_code=400,
-            detail="请输入完整的激活码（包含产品、插件和签名信息）。请联系管理员获取完整激活码。"
+            detail=t("activation.code_incomplete")
         )
 
     # 2. Check duplicate
     existing = db.query(ActivationRecord).filter(ActivationRecord.code == req.code).first()
     if existing:
-        raise HTTPException(status_code=409, detail="该激活码已被使用")
+        raise HTTPException(status_code=409, detail=t("activation.code_already_used"))
 
     # 3. Check product match
     if req.product != "data-ops-workbench":
-        raise HTTPException(status_code=400, detail="激活码产品不匹配")
+        raise HTTPException(status_code=400, detail=t("activation.code_product_mismatch"))
 
     # 4. Verify Ed25519 signature
     payload = req.model_dump()
     if not _verify_activation_code(payload):
-        raise HTTPException(status_code=400, detail="激活码签名验证失败")
+        raise HTTPException(status_code=400, detail=t("activation.code_signature_failed"))
 
     # 5. Check expiration
     expires_dt = None
@@ -160,9 +160,9 @@ def activate(req: ActivateRequest, db: Session = Depends(get_db)):
         try:
             expires_dt = datetime.fromisoformat(req.expires_at.replace("Z", "+00:00"))
             if expires_dt < datetime.now(timezone.utc):
-                raise HTTPException(status_code=400, detail="激活码已过期")
+                raise HTTPException(status_code=400, detail=t("activation.code_expired"))
         except ValueError:
-            raise HTTPException(status_code=400, detail="激活码到期时间格式无效")
+            raise HTTPException(status_code=400, detail=t("activation.code_expiry_format_invalid"))
 
     # 6. Write activation record
     record = ActivationRecord(

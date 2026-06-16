@@ -17,6 +17,7 @@ from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
 from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 from app.services.db_ops import qualified_table, quote_col
+from app.i18n import t
 
 router = APIRouter(prefix="/api/ai-predict", tags=["ai-predict"])
 
@@ -40,13 +41,13 @@ async def generate_prediction(
         raise HTTPException(exc.status_code, str(exc)) from exc
     ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == tc.datasource_id, DatasourceConfig.is_deleted == 0).first()
     if not ds:
-        raise HTTPException(404, "数据源不存在")
+        raise HTTPException(404, t("ai_predict.datasource_not_found"))
 
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == body.table_id, FieldConfig.is_deleted == 0, FieldConfig.is_displayed == 1
     ).order_by(FieldConfig.field_order_no).all()
     if not fields:
-        raise HTTPException(400, "无可用字段")
+        raise HTTPException(400, t("ai_predict.no_available_fields"))
 
     col_names = [f.field_name for f in fields]
     display_names = [f.field_alias or f.field_name for f in fields]
@@ -60,7 +61,7 @@ async def generate_prediction(
                 time_field = f.field_name
                 break
     if time_field and time_field not in col_names:
-        raise HTTPException(400, "时间字段不在纳管字段中")
+        raise HTTPException(400, t("ai_predict.time_field_not_in_managed_fields"))
 
     # Fetch recent data
     pwd = decrypt_password(ds.password_encrypted)
@@ -79,7 +80,7 @@ async def generate_prediction(
         conn.close()
 
     if not rows:
-        raise HTTPException(400, "表中无数据，无法预测")
+        raise HTTPException(400, t("ai_predict.no_data_to_predict"))
 
     # Format data for AI
     data_lines = []
@@ -104,7 +105,7 @@ async def generate_prediction(
     # Call AI
     ai_cfg = db.query(AIConfig).first()
     if not ai_cfg:
-        raise HTTPException(400, "请先配置 AI 模型")
+        raise HTTPException(400, t("ai_predict.configure_ai_model_first"))
 
     # Determine which AI config to use
     api_url = ai_cfg.cloud_api_url or ai_cfg.local_api_url or ai_cfg.api_url
@@ -121,7 +122,7 @@ async def generate_prediction(
                 continue
 
     if not api_url or not api_key:
-        raise HTTPException(400, "AI 模型未正确配置")
+        raise HTTPException(400, t("ai_predict.ai_model_misconfigured"))
 
     import httpx
     headers = {"Content-Type": "application/json"}
@@ -154,7 +155,7 @@ async def generate_prediction(
     async with httpx.AsyncClient(timeout=60) as client:
         resp = await client.post(url, json=payload, headers=headers)
         if resp.status_code != 200:
-            raise HTTPException(502, f"AI 调用失败: {resp.text[:200]}")
+            raise HTTPException(502, t("ai_predict.ai_call_failed", detail=resp.text[:200]))
         result = resp.json()
 
     # Extract AI response

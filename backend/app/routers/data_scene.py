@@ -51,6 +51,7 @@ from app.services.data_scene_restore import (
     build_restore_table_map,
     execute_data_scene_restore,
 )
+from app.i18n import t
 
 router = APIRouter(prefix="/api/data-scenes", tags=["数据场景版本"])
 
@@ -176,7 +177,7 @@ def create_scene(
         raise HTTPException(400, str(exc))
 
     if result.status == "failed":
-        raise HTTPException(500, result.error_message or "创建场景版本失败")
+        raise HTTPException(500, result.error_message or t("data_scene.create_scene_version_failed"))
     return get_data_scene_detail(db, result.scene_id, user=user)
 
 
@@ -438,16 +439,16 @@ def preview_scene_restore(
     user: UserAccount = Depends(require_role("admin")),
 ):
     if body.source_type not in ("scene", "snapshot"):
-        raise HTTPException(400, "恢复来源必须是 scene 或 snapshot")
+        raise HTTPException(400, t("data_scene.restore_source_must_be_scene_or_snapshot"))
 
     scene = _lookup_or_http(get_scene_or_error, db, scene_id)
     if scene.status not in ("ready", "restored", "partial"):
-        raise HTTPException(400, f"当前场景状态不可预演恢复: {scene.status}")
+        raise HTTPException(400, t("data_scene.scene_status_cannot_preview_restore", status=scene.status))
 
     ds = _lookup_or_http(get_enabled_datasource, db, scene.datasource_id)
     items = list_success_scene_items(db, scene.id)
     if not items:
-        raise HTTPException(400, "没有可预演恢复的场景表")
+        raise HTTPException(400, t("data_scene.no_scene_tables_to_preview_restore"))
     _lookup_or_http(
         assert_scene_items_action_allowed,
         db,
@@ -477,17 +478,17 @@ def restore_scene(
     user: UserAccount = Depends(require_role("admin")),
 ):
     if not body.confirm:
-        raise HTTPException(400, "恢复真实表前需要确认")
+        raise HTTPException(400, t("data_scene.confirm_required_before_restore_real_tables"))
     if body.source_type not in ("scene", "snapshot"):
-        raise HTTPException(400, "恢复来源必须是 scene 或 snapshot")
+        raise HTTPException(400, t("data_scene.restore_source_must_be_scene_or_snapshot"))
 
     scene = _lookup_or_http(get_scene_or_error, db, scene_id)
     if scene.status not in ("ready", "restored", "partial"):
-        raise HTTPException(400, f"当前场景状态不可恢复: {scene.status}")
+        raise HTTPException(400, t("data_scene.scene_status_cannot_restore", status=scene.status))
     ds = _lookup_or_http(get_enabled_datasource, db, scene.datasource_id)
     items = list_success_scene_items(db, scene.id)
     if not items:
-        raise HTTPException(400, "没有可恢复的场景表")
+        raise HTTPException(400, t("data_scene.no_scene_tables_to_restore"))
     _lookup_or_http(
         assert_scene_items_action_allowed,
         db,

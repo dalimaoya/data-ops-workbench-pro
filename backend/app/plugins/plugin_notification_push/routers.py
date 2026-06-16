@@ -23,6 +23,7 @@ from app.models import UserAccount
 from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import encrypt_password, decrypt_password
 from app.utils.audit import log_operation
+from app.i18n import t
 
 _BJT = timezone(timedelta(hours=8))
 
@@ -283,7 +284,7 @@ def list_channels(db: Session = Depends(get_db), user: UserAccount = Depends(req
 @router.post("/channels")
 def create_channel(body: ChannelCreate, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     if body.channel_type not in CHANNEL_TYPES:
-        raise HTTPException(400, f"不支持的渠道类型: {body.channel_type}")
+        raise HTTPException(400, t("notification_push.unsupported_channel_type", channel_type=body.channel_type))
     cfg = _prepare_channel_config(body.channel_type, body.config)
     ch = NotificationChannel(
         channel_type=body.channel_type,
@@ -309,7 +310,7 @@ def create_channel(body: ChannelCreate, db: Session = Depends(get_db), user: Use
 def update_channel(channel_id: int, body: ChannelUpdate, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     ch = db.query(NotificationChannel).filter(NotificationChannel.id == channel_id).first()
     if not ch:
-        raise HTTPException(404, "渠道不存在")
+        raise HTTPException(404, t("notification_push.channel_not_found"))
     if body.name is not None:
         ch.name = body.name
     if body.config is not None:
@@ -332,7 +333,7 @@ def update_channel(channel_id: int, body: ChannelUpdate, db: Session = Depends(g
 def delete_channel(channel_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     ch = db.query(NotificationChannel).filter(NotificationChannel.id == channel_id).first()
     if not ch:
-        raise HTTPException(404, "渠道不存在")
+        raise HTTPException(404, t("notification_push.channel_not_found"))
     channel_name = ch.name
     db.query(NotificationSubscription).filter(NotificationSubscription.channel_id == channel_id).delete()
     db.delete(ch)
@@ -411,7 +412,7 @@ def get_logs(
 def test_channel(channel_id: int, body: TestChannelRequest, db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     ch = db.query(NotificationChannel).filter(NotificationChannel.id == channel_id).first()
     if not ch:
-        raise HTTPException(404, "渠道不存在")
+        raise HTTPException(404, t("notification_push.channel_not_found"))
     cfg = json.loads(ch.config) if ch.config else {}
     result = _dispatch_single(ch.channel_type, cfg, "test", body.message)
     # Log

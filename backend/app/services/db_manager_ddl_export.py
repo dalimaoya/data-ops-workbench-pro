@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.models import DatasourceConfig
 from app.services.db_manager_core import DBManagerError, connect_datasource, get_schema_or_owner
+from app.i18n import t
 
 
 def export_db_manager_table_ddl(
@@ -33,7 +34,7 @@ def export_db_manager_table_ddl(
             """, (schema, table_name))
             cols = cursor.fetchall()
             if not cols:
-                raise DBManagerError("表不存在或无字段", status_code=404)
+                raise DBManagerError(t("db_manager.table_not_found_or_no_columns"), status_code=404)
             col_lines = []
             for c in cols:
                 col_name, dtype, nullable, default, char_len, num_prec, num_scale = c
@@ -138,6 +139,6 @@ def export_db_manager_table_ddl(
     except DBManagerError:
         raise
     except Exception as exc:
-        raise DBManagerError(f"导出 DDL 失败: {str(exc)}", status_code=500)
+        raise DBManagerError(t("db_manager.export_ddl_failed", err=str(exc)), status_code=500)
     finally:
         conn.close()

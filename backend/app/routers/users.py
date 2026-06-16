@@ -27,11 +27,11 @@ def validate_password_strength(password: str) -> None:
     if len(password) < 8:
         raise HTTPException(400, t("user.password_too_short"))
     if not re.search(r'[A-Z]', password):
-        raise HTTPException(400, "密码必须包含至少一个大写字母")
+        raise HTTPException(400, t("user.password_need_uppercase"))
     if not re.search(r'[a-z]', password):
-        raise HTTPException(400, "密码必须包含至少一个小写字母")
+        raise HTTPException(400, t("user.password_need_lowercase"))
     if not re.search(r'[0-9]', password):
-        raise HTTPException(400, "密码必须包含至少一个数字")
+        raise HTTPException(400, t("user.password_need_digit"))
 
 
 # ── Schemas ──
@@ -64,9 +64,9 @@ def _manageable_roles_for(user: UserAccount) -> set[str]:
 
 def _ensure_can_manage_target(actor: UserAccount, target: UserAccount, action: str = "管理") -> None:
     if actor.id == target.id:
-        raise HTTPException(400, "请通过个人设置维护自己的账号")
+        raise HTTPException(400, t("user.manage_self_via_settings"))
     if target.role not in _manageable_roles_for(actor):
-        raise HTTPException(403, f"权限不足：{actor.role} 不能{action} {target.role} 用户")
+        raise HTTPException(403, t("user.no_permission_manage_target", actor_role=actor.role, action=action, target_role=target.role))
 
 
 def _send_external_user_change(message: str) -> None:
@@ -145,10 +145,10 @@ def create_user(
     # Enforce role hierarchy: can only create roles you're allowed to manage
     allowed = _MANAGEABLE_ROLES.get(user.role, set())
     if body.role not in allowed:
-        raise HTTPException(403, f"权限不足：{user.role} 不能创建 {body.role} 用户")
+        raise HTTPException(403, t("user.no_permission_create", user_role=user.role, target_role=body.role))
     # v3.6: Validate username format
     if not re.match(r'^[a-zA-Z0-9_]{4,32}$', body.username):
-        raise HTTPException(400, "用户名必须为4-32位英文字母、数字或下划线")
+        raise HTTPException(400, t("user.username_format_invalid"))
     validate_password_strength(body.password)
     existing = db.query(UserAccount).filter(UserAccount.username == body.username).first()
     if existing:
@@ -206,10 +206,10 @@ def update_user(
             raise HTTPException(400, t("user.role_invalid"))
         # superadmin cannot be demoted
         if target.role == "superadmin":
-            raise HTTPException(400, "超级管理员角色不可修改")
+            raise HTTPException(400, t("user.superadmin_role_immutable"))
         # Enforce role hierarchy
         if body.role not in _manageable_roles_for(user):
-            raise HTTPException(403, f"权限不足：{user.role} 不能设置 {body.role} 角色")
+            raise HTTPException(403, t("user.no_permission_set_role", user_role=user.role, target_role=body.role))
         # Prevent demoting the last admin
         if target.role == "admin" and body.role != "admin":
             admin_count = db.query(UserAccount).filter(
@@ -217,7 +217,7 @@ def update_user(
                 UserAccount.status == "enabled",
             ).count()
             if admin_count <= 1:
-                raise HTTPException(400, "不能修改最后一个管理员的角色")
+                raise HTTPException(400, t("user.cannot_change_last_admin_role"))
         target.role = body.role
     target.updated_at = _now_bjt()
     log_operation(
@@ -256,10 +256,10 @@ def update_user_status(
     _ensure_can_manage_target(user, target, "启停")
     # Cannot disable superadmin
     if target.role == "superadmin" and body.status == "disabled":
-        raise HTTPException(400, "超级管理员不可被禁用")
+        raise HTTPException(400, t("user.superadmin_cannot_disable"))
     # v3.6: Cannot disable yourself
     if target.id == user.id and body.status == "disabled":
-        raise HTTPException(400, "不可禁用自己的账号")
+        raise HTTPException(400, t("user.cannot_disable_self"))
     # v3.6: Cannot disable the last admin
     if target.role == "admin" and body.status == "disabled":
         admin_count = db.query(UserAccount).filter(
@@ -364,7 +364,7 @@ def get_user_datasource_permissions(
     if not target:
         raise HTTPException(404, t("user.not_found"))
     if target.role not in ("operator", "viewer"):
-        raise HTTPException(400, "超级管理员和管理员默认拥有全部数据源权限，无需单独配置")
+        raise HTTPException(400, t("user.admin_has_all_datasource_perms"))
     _ensure_can_manage_target(user, target, "查看数据源权限")
     perms = db.query(UserDatasourcePermission).filter(
         UserDatasourcePermission.user_id == user_id
@@ -398,7 +398,7 @@ def set_user_datasource_permissions(
     if not target:
         raise HTTPException(404, t("user.not_found"))
     if target.role not in ("operator", "viewer"):
-        raise HTTPException(400, "超级管理员和管理员默认拥有全部数据源权限，无需单独配置")
+        raise HTTPException(400, t("user.admin_has_all_datasource_perms"))
     _ensure_can_manage_target(user, target, "配置数据源权限")
     # Delete existing permissions
     db.query(UserDatasourcePermission).filter(

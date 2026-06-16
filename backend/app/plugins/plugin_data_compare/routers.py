@@ -21,6 +21,7 @@ from app.utils.audit import log_operation
 from app.services.project_context import infer_project_id_from_datasource, infer_project_id_from_table
 from app.services.project_permissions import has_resource_permission, is_admin_scope
 from app.services.db_ops import qualified_table, quote_col
+from app.i18n import t
 
 _BJT = timezone(timedelta(hours=8))
 
@@ -94,7 +95,7 @@ def _ensure_compare_table_permission(
     if not table_config:
         if is_admin_scope(user):
             return None
-        raise HTTPException(403, "非管理员只能对比已纳管且已授权的表")
+        raise HTTPException(403, t("data_compare.non_admin_managed_authorized_only"))
     if is_admin_scope(user):
         return table_config
     project_id = table_config.project_id or infer_project_id_from_table(db, table_config.id)
@@ -106,7 +107,7 @@ def _ensure_compare_table_permission(
         resource_id=table_config.id,
         action="view",
     ):
-        raise HTTPException(403, "无权查看该纳管表")
+        raise HTTPException(403, t("data_compare.no_permission_view_managed_table"))
     return table_config
 
 
@@ -114,7 +115,7 @@ def _ensure_compare_result_owner(record: DataCompareResult, user: UserAccount) -
     if is_admin_scope(user):
         return
     if record.operator_user != user.username:
-        raise HTTPException(403, "无权查看该对比结果")
+        raise HTTPException(403, t("data_compare.no_permission_view_compare_result"))
 
 
 @router.post("/run")
@@ -127,7 +128,7 @@ def run_compare(
     src_ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == body.source_ds_id, DatasourceConfig.is_deleted == 0).first()
     tgt_ds = db.query(DatasourceConfig).filter(DatasourceConfig.id == body.target_ds_id, DatasourceConfig.is_deleted == 0).first()
     if not src_ds or not tgt_ds:
-        raise HTTPException(404, "数据源不存在")
+        raise HTTPException(404, t("data_compare.datasource_not_found"))
     source_table_config = _ensure_compare_table_permission(
         db,
         datasource_id=body.source_ds_id,
@@ -158,7 +159,7 @@ def run_compare(
     # Match by same name
     matched = [c for c in src_col_names if c in tgt_col_names]
     if not matched:
-        raise HTTPException(400, "两个表没有同名字段，无法对比")
+        raise HTTPException(400, t("data_compare.no_common_fields"))
 
     key_fields = body.key_fields or matched[:1]  # Use first matched field as key
 
@@ -266,7 +267,7 @@ def get_compare_result(
     """Get previously run comparison result."""
     record = db.query(DataCompareResult).filter(DataCompareResult.compare_id == compare_id).first()
     if not record:
-        raise HTTPException(404, "对比结果不存在")
+        raise HTTPException(404, t("data_compare.compare_result_not_found"))
     _ensure_compare_result_owner(record, user)
     result = json.loads(record.result_json) if record.result_json else {}
     return {

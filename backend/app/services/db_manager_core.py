@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models import DatasourceConfig
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
+from app.i18n import t
 
 
 class DBManagerError(RuntimeError):
@@ -21,7 +22,7 @@ def get_datasource_or_error(db: Session, datasource_id: int) -> DatasourceConfig
         DatasourceConfig.is_deleted == 0,
     ).first()
     if not datasource:
-        raise DBManagerError("数据源不存在", status_code=404)
+        raise DBManagerError(t("db_manager.datasource_not_found"), status_code=404)
     return datasource
 
 

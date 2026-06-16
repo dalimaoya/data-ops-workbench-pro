@@ -22,6 +22,7 @@ from app.services.data_scene_db_context import (
     require_single_context,
 )
 from app.services.db_ops import count_rows, qualified_table, quote_col, sample_select_sql
+from app.i18n import t
 
 
 class DataScenePreviewError(RuntimeError):
@@ -38,7 +39,7 @@ def preview_data_scene_restore(
     apply_date: Optional[str],
 ) -> dict:
     if not items:
-        raise DataScenePreviewError("没有可预演恢复的场景表")
+        raise DataScenePreviewError(t("data_scene.no_scene_tables_to_preview_restore"))
 
     rules_by_item: dict[int, list[DataSceneDateRule]] = {}
     if source_type == "scene":
@@ -202,7 +203,7 @@ def preview_data_scene_restore(
                 "blocking_warnings": item_blocking,
             })
     except Exception as exc:
-        raise DataScenePreviewError(f"预演场景恢复失败: {exc}") from exc
+        raise DataScenePreviewError(t("data_scene.preview_scene_restore_failed", exc=exc)) from exc
     finally:
         if conn:
             conn.close()

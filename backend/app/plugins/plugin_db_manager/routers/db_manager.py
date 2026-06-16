@@ -34,6 +34,7 @@ from app.services.db_manager_inspection import (
     list_db_manager_tables,
     preview_db_manager_table_data,
 )
+from app.i18n import t
 
 router = APIRouter(prefix="/api/db-manager", tags=["库表管理"])
 
@@ -274,13 +275,13 @@ def drop_table(
     user: UserAccount = Depends(require_role("admin")),
 ):
     if not req.confirm:
-        raise HTTPException(400, "请确认删除操作（confirm=true）")
+        raise HTTPException(400, t("db_manager.confirm_drop_required"))
 
     ds = _get_context_datasource(db, req.datasource_id, req.db_name, req.schema_name)
     try:
         return drop_table_action(db, ds, user, table_name=req.table_name, backup_first=req.backup_first)
     except Exception as e:
-        raise HTTPException(500, f"删除失败: {str(e)}")
+        raise HTTPException(500, t("db_manager.drop_table_failed", err=str(e)))
 
 
 # ── GET /api/db-manager/indexes ── List indexes for a table
@@ -310,7 +311,7 @@ def create_index(
     ds = _get_context_datasource(db, req.datasource_id, req.db_name, req.schema_name)
 
     if not req.columns:
-        raise HTTPException(400, "请至少选择一个字段")
+        raise HTTPException(400, t("db_manager.select_at_least_one_column"))
 
     return create_index_action(
         db,

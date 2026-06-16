@@ -552,7 +552,7 @@ def execute_clear_table(
             conn.rollback()
         if conn and not business_committed:
             _cleanup_unrecorded_backup(db, conn, datasource.db_type, backup)
-        raise OnlineWriteError(f"清空表失败: {str(exc)}") from exc
+        raise OnlineWriteError(t("online_write_ops.truncate_table_failed", error=str(exc))) from exc
     finally:
         if conn:
             conn.close()

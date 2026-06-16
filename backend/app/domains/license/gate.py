@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models import LicenseGrant, ProjectSpace, UserAccount, _now_bjt
 from app.domains.license.fingerprint import fingerprint_match
 from app.domains.license.verify import PRODUCT, verify_license_signature
+from app.i18n import t
 
 
 @dataclass
@@ -150,9 +151,9 @@ def enforce_module(db, name: str) -> None:
     if st.status == "grace":
         return  # read continues during grace
     if st.status == "expired":
-        raise HTTPException(402, f"授权已过期，模块 {name} 不可用")
+        raise HTTPException(402, t("license.module_expired", name=name))
     if name not in st.modules:  # active
-        raise HTTPException(402, f"当前授权未包含模块：{name}")
+        raise HTTPException(402, t("license.module_not_included", name=name))
 
 
 def _count(db, kind: str) -> int:
@@ -168,12 +169,12 @@ def enforce_capacity(db, kind: str) -> None:
     if st.status in ("grace", "expired"):
         _audit_block(db, kind, "capacity_block", st.status)
         db.commit()
-        raise HTTPException(402, f"授权处于 {st.status} 状态，禁止新建")
+        raise HTTPException(402, t("license.capacity_blocked_status", status=st.status))
     limit = st.max_projects if kind == "projects" else st.max_users
     if limit is not None and _count(db, kind) >= limit:
         _audit_block(db, kind, "capacity_exceeded", limit)
         db.commit()
-        raise HTTPException(402, f"已达授权上限（{limit}），无法新建")
+        raise HTTPException(402, t("license.capacity_limit_reached", limit=limit))
 
 
 def require_module(name: str):

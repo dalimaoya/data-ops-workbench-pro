@@ -120,7 +120,7 @@ def preview_backup_rollback(
             blocking_warnings=blocking_warnings,
         )
     except Exception as exc:
-        raise BackupRollbackError(f"回退预演失败: {exc}") from exc
+        raise BackupRollbackError(t("backup_rollback.rollback_dry_run_failed", error=exc)) from exc
     finally:
         if conn:
             conn.close()

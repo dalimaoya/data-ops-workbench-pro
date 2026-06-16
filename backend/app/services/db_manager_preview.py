@@ -7,6 +7,7 @@ from typing import Optional
 
 from app.models import DatasourceConfig
 from app.services.db_manager_core import DBManagerError, connect_datasource, quote_identifier
+from app.i18n import t
 
 
 def preview_db_manager_table_data(
@@ -89,6 +90,6 @@ def preview_db_manager_table_data(
             "offset": offset,
         }
     except Exception as exc:
-        raise DBManagerError(f"查询失败: {str(exc)}", status_code=500)
+        raise DBManagerError(t("db_manager.query_failed", err=str(exc)), status_code=500)
     finally:
         conn.close()

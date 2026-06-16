@@ -32,6 +32,7 @@ from app.services.data_scene_db_context import (
     require_single_context,
     table_db_context,
 )
+from app.i18n import t
 
 
 class DataSceneCreationError(RuntimeError):
@@ -61,7 +62,7 @@ def create_data_scene_snapshot(
     operator_user: str,
 ) -> DataSceneCreationResult:
     if not tables:
-        raise DataSceneCreationError("当前范围内没有可创建场景版本的纳管表")
+        raise DataSceneCreationError(t("data_scene.no_managed_tables_to_create_scene_version"))
 
     baseline = baseline_date or date.today().isoformat()
     scene = DataSceneSnapshot(
@@ -184,9 +185,9 @@ def add_tables_to_data_scene(
     operator_user: str,
 ) -> None:
     if scene.status not in MUTABLE_SCENE_STATUSES:
-        raise DataSceneCreationError(f"当前场景状态不可新增表: {scene.status}")
+        raise DataSceneCreationError(t("data_scene.scene_status_cannot_add_tables", status=scene.status))
     if not tables:
-        raise DataSceneCreationError("请选择至少一张要新增的纳管表")
+        raise DataSceneCreationError(t("data_scene.select_at_least_one_table_to_add"))
 
     existing_items = db.query(DataSceneSnapshotItem).filter(
         DataSceneSnapshotItem.scene_id == scene.id,
@@ -194,7 +195,7 @@ def add_tables_to_data_scene(
     existing_table_ids = {item.table_config_id for item in existing_items}
     duplicated_tables = [table.table_name for table in tables if table.id in existing_table_ids]
     if duplicated_tables:
-        raise DataSceneCreationError(f"以下表已在场景版本中：{', '.join(duplicated_tables[:5])}")
+        raise DataSceneCreationError(t("data_scene.tables_already_in_scene_version", tables=', '.join(duplicated_tables[:5])))
 
     conn = None
     success_count = 0
@@ -277,13 +278,13 @@ def remove_table_from_data_scene(
     operator_user: str,
 ) -> None:
     if scene.status not in MUTABLE_SCENE_STATUSES:
-        raise DataSceneCreationError(f"当前场景状态不可移除表: {scene.status}")
+        raise DataSceneCreationError(t("data_scene.scene_status_cannot_remove_tables", status=scene.status))
 
     item_count = db.query(DataSceneSnapshotItem).filter(
         DataSceneSnapshotItem.scene_id == scene.id,
     ).count()
     if item_count <= 1:
-        raise DataSceneCreationError("场景版本至少需要保留一张表")
+        raise DataSceneCreationError(t("data_scene.scene_version_must_keep_one_table"))
 
     context = item_db_context(datasource, item)
     conn = None
@@ -296,7 +297,7 @@ def remove_table_from_data_scene(
     except Exception as exc:
         if conn:
             conn.rollback()
-        raise DataSceneCreationError(f"移除场景表失败：{exc}") from exc
+        raise DataSceneCreationError(t("data_scene.remove_scene_table_failed", exc=exc)) from exc
     finally:
         if conn:
             conn.close()

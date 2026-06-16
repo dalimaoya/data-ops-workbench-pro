@@ -39,7 +39,7 @@ WECHAT_LOGIN_ENABLED = os.environ.get("WECHAT_LOGIN_ENABLED", "").lower() in {"1
 
 def ensure_wechat_login_enabled():
     if not WECHAT_LOGIN_ENABLED:
-        raise HTTPException(status_code=404, detail="微信登录暂未启用")
+        raise HTTPException(status_code=404, detail=t("auth.wechat_login_disabled"))
 
 
 class LoginRequest(BaseModel):
@@ -98,7 +98,7 @@ async def get_wechat_qr_params(request: Request):
     except UnifiedAuthError:
         raise
     except Exception as e:
-        raise HTTPException(status_code=502, detail=f"无法连接认证平台：{str(e)[:100]}")
+        raise HTTPException(status_code=502, detail=t("auth.platform_connect_failed", error=str(e)[:100]))
     # Parse state from the redirect URL returned by auth platform
     from urllib.parse import urlparse, parse_qs
     parsed = urlparse(redirect_url)
@@ -107,7 +107,7 @@ async def get_wechat_qr_params(request: Request):
     appid = qs.get("appid", [""])[0]
     redirect_uri = qs.get("redirect_uri", [""])[0]
     if not appid:
-        raise HTTPException(status_code=502, detail="认证平台返回的跳转地址缺少 appid 参数")
+        raise HTTPException(status_code=502, detail=t("auth.redirect_missing_appid"))
     return WechatQRParams(appid=appid, redirect_uri=redirect_uri, state=state)
 
 
@@ -183,14 +183,14 @@ async def check_update():
 @router.get("/verify")
 async def remote_verify(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
     if not credentials:
-        raise HTTPException(status_code=401, detail="缺少 token")
+        raise HTTPException(status_code=401, detail=t("auth.token_missing"))
     return await verify_token_online(credentials.credentials)
 
 
 @router.get("/offline-verify")
 async def offline_verify(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
     if not credentials:
-        raise HTTPException(status_code=401, detail="缺少 token")
+        raise HTTPException(status_code=401, detail=t("auth.token_missing"))
     return await verify_token_offline(credentials.credentials)
 
 

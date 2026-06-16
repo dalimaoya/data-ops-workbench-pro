@@ -37,6 +37,7 @@ from app.services.form_fill import (
 )
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user
+from app.i18n import t
 
 
 router = APIRouter(prefix="/api/form-fill", tags=["填报管理"])
@@ -626,10 +627,10 @@ def api_execute_submission_writeback(
             db,
             submission_id=submission_id,
             operation_type="执行填报回写",
-            exc=FormFillError("执行填报回写需要确认", 400),
+            exc=FormFillError(t("form_fill.writeback_requires_confirmation"), 400),
             user=user,
         )
-        raise HTTPException(400, "执行填报回写需要确认")
+        raise HTTPException(400, t("form_fill.writeback_requires_confirmation"))
     try:
         row = execute_submission_writeback(
             db,

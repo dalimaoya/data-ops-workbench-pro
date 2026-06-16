@@ -85,15 +85,15 @@ def import_license_doc(db: Session, *, user, doc: dict) -> dict:
     body = doc.get("body")
     signature = doc.get("signature")
     if not isinstance(body, dict) or not signature:
-        raise HTTPException(400, "license 文件缺少 body 或 signature")
+        raise HTTPException(400, t("license.file_missing_body_or_signature"))
     if body.get("product") != PRODUCT:
-        raise HTTPException(400, "产品不匹配")
+        raise HTTPException(400, t("license.product_mismatch"))
     if not verify_license_signature(body, signature):
         log_operation(db, "授权管理", "verify_fail", "failed",
                       target_code=str(body.get("license_no") or ""),
-                      message="license 签名验证失败", operator=user.username)
+                      message=t("license.signature_failed"), operator=user.username)
         db.commit()
-        raise HTTPException(400, "license 签名验证失败")
+        raise HTTPException(400, t("license.signature_failed"))
 
     license_no = str(body.get("license_no") or "")
     fp_ok = fp.fingerprint_match(body.get("machine_fingerprint") or "")
@@ -154,5 +154,5 @@ def license_import(
     try:
         doc = json.loads(file.file.read())
     except Exception:
-        raise HTTPException(400, "license 文件格式无效")
+        raise HTTPException(400, t("license.file_format_invalid"))
     return import_license_doc(db, user=user, doc=doc)

@@ -8,6 +8,7 @@ from typing import Any, Iterable, Optional
 
 from app.services.db_ops import cast_to_text, placeholder, quote_col
 from app.utils.sql_security import check_sql_injection
+from app.i18n import t
 
 
 @dataclass
@@ -68,7 +69,7 @@ def build_table_filter_clause(
 
     if keyword:
         if check_sql_injection(keyword):
-            raise ValueError("搜索关键字包含不安全字符")
+            raise ValueError(t("data_filter.keyword_unsafe_chars"))
         kw_parts = [
             f"{cast_to_text(db_type, quote_col(db_type, field.field_name))} LIKE {ph}"
             for field in fields
@@ -84,7 +85,7 @@ def build_table_filter_clause(
                 if not value or field_name not in fields_by_name:
                     continue
                 if _has_unsafe_value(value):
-                    raise ValueError(f"筛选值包含不安全字符: {field_name}")
+                    raise ValueError(t("data_filter.filter_value_unsafe_chars", field_name=field_name))
                 where_parts.append(f"{cast_to_text(db_type, quote_col(db_type, field_name))} LIKE {ph}")
                 params.append(f"%{value}%")
         except (json.JSONDecodeError, TypeError, AttributeError):

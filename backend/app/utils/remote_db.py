@@ -5,6 +5,7 @@ import json
 from typing import List, Tuple, Optional, Any, Dict
 
 from app.utils.db_connector import test_connection
+from app.i18n import t
 
 
 def _get_mysql_conn(host, port, user, password, database, charset="utf8", timeout=10):
@@ -71,7 +72,7 @@ def _get_sqlite_conn(host, port, user, password, database, timeout=10):
     import sqlite3
     db_path = database or host
     if not db_path:
-        raise ValueError("SQLite 需要指定数据库文件路径")
+        raise ValueError(t("remote_db.sqlite_path_required"))
     conn = sqlite3.connect(db_path, timeout=timeout)
     return conn
 
@@ -92,7 +93,7 @@ def _connect(db_type, host, port, user, password, database=None, schema=None, ch
     elif db_type == "sqlite":
         return _get_sqlite_conn(host, port, user, password, database, timeout)
     else:
-        raise ValueError(f"不支持的数据库类型: {db_type}")
+        raise ValueError(t("remote_db.unsupported_db_type", db_type=db_type))
 
 
 def list_databases(db_type: str, host: str, port: int, user: str, password: str,

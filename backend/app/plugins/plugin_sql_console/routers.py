@@ -20,6 +20,7 @@ from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
 from app.utils.audit import log_operation
 from app.services.project_context import infer_project_id_from_datasource
+from app.i18n import t
 
 logger = logging.getLogger("sql-console")
 _BJT = timezone(timedelta(hours=8))
@@ -40,16 +41,16 @@ def _validate_sql(sql: str):
     """Validate SQL is safe (SELECT only)."""
     cleaned = sql.strip().rstrip(";").strip()
     if not cleaned:
-        raise HTTPException(400, "SQL 不能为空")
+        raise HTTPException(400, t("sql_console.sql_empty"))
     if not ALLOWED_START.match(cleaned):
-        raise HTTPException(400, "只允许 SELECT / EXPLAIN / SHOW 查询")
+        raise HTTPException(400, t("sql_console.only_select_allowed"))
     if BLOCKED_KEYWORDS.search(cleaned):
-        raise HTTPException(400, "检测到危险关键字，只允许 SELECT 查询")
+        raise HTTPException(400, t("sql_console.dangerous_keyword_detected"))
     # Check for multiple statements
     # Simple heuristic: split by ; and check
     parts = [p.strip() for p in cleaned.split(";") if p.strip()]
     if len(parts) > 1:
-        raise HTTPException(400, "不允许执行多条 SQL 语句")
+        raise HTTPException(400, t("sql_console.multiple_statements_not_allowed"))
     return cleaned
 
 
@@ -58,7 +59,7 @@ def _get_datasource_or_404(db: Session, datasource_id: int) -> DatasourceConfig:
         DatasourceConfig.id == datasource_id, DatasourceConfig.is_deleted == 0
     ).first()
     if not ds:
-        raise HTTPException(404, "数据源不存在")
+        raise HTTPException(404, t("sql_console.datasource_not_found"))
     return ds
 
 
@@ -109,7 +110,7 @@ def execute_sql(
                 pass
 
     except Exception as e:
-        raise HTTPException(400, f"SQL 执行失败: {str(e)}")
+        raise HTTPException(400, t("sql_console.sql_execution_failed", error=str(e)))
     finally:
         conn.close()
 
@@ -155,7 +156,7 @@ def export_query_result(
         columns = [desc[0] for desc in cur.description] if cur.description else []
         rows = cur.fetchmany(body.max_rows)
     except Exception as e:
-        raise HTTPException(400, f"SQL 执行失败: {str(e)}")
+        raise HTTPException(400, t("sql_console.sql_execution_failed", error=str(e)))
     finally:
         conn.close()
 
@@ -230,7 +231,7 @@ def export_csv(
         columns = [desc[0] for desc in cur.description] if cur.description else []
         rows = cur.fetchmany(body.max_rows)
     except Exception as e:
-        raise HTTPException(400, f"SQL 执行失败: {str(e)}")
+        raise HTTPException(400, t("sql_console.sql_execution_failed", error=str(e)))
     finally:
         conn.close()
 
@@ -276,11 +277,11 @@ async def ai_generate_sql(
 
     engine = AIEngine(db)
     if not engine.is_enabled or engine.engine_mode == "builtin":
-        raise HTTPException(400, "AI 功能未启用或未配置 LLM")
+        raise HTTPException(400, t("sql_console.ai_not_enabled_or_no_llm"))
 
     client = engine.get_llm_client()
     if not client:
-        raise HTTPException(400, "LLM 客户端不可用，请检查 AI 配置")
+        raise HTTPException(400, t("sql_console.llm_client_unavailable"))
 
     ds = _get_datasource_or_404(db, body.datasource_id)
 
@@ -314,12 +315,12 @@ async def ai_generate_sql(
             for row in cur.fetchall():
                 field_info.append({"name": row[0], "type": row[1]})
     except Exception as e:
-        raise HTTPException(400, f"获取表结构失败: {str(e)}")
+        raise HTTPException(400, t("sql_console.get_table_schema_failed", error=str(e)))
     finally:
         conn.close()
 
     if not field_info:
-        raise HTTPException(400, f"表 {body.table_name} 不存在或无字段")
+        raise HTTPException(400, t("sql_console.table_not_found_or_no_fields", table_name=body.table_name))
 
     fields_desc = "\n".join(f"  - {f['name']} ({f['type']})" for f in field_info)
     now_str = datetime.now(_BJT).strftime("%Y-%m-%d %H:%M")
@@ -364,13 +365,13 @@ async def ai_generate_sql(
             explanation = ""
 
         if not generated_sql:
-            raise HTTPException(400, "AI 未能生成有效 SQL")
+            raise HTTPException(400, t("sql_console.ai_no_valid_sql"))
 
         # Validate the generated SQL is safe
         try:
             _validate_sql(generated_sql)
         except HTTPException:
-            raise HTTPException(400, f"AI 生成的 SQL 不安全，已被拦截: {generated_sql[:200]}")
+            raise HTTPException(400, t("sql_console.ai_sql_unsafe_blocked", sql=generated_sql[:200]))
 
         log_operation(db, "SQL控制台", "AI生成SQL", "success",
                       target_id=ds.id, target_name=ds.datasource_name,
@@ -389,4 +390,4 @@ async def ai_generate_sql(
         raise
     except Exception as e:
         logger.warning("AI SQL generation failed: %s", e)
-        raise HTTPException(500, f"AI 生成失败: {str(e)}")
+        raise HTTPException(500, t("sql_console.ai_generation_failed", error=str(e)))

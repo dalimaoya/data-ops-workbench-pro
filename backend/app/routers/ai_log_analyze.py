@@ -304,7 +304,7 @@ def _trace_field(db: Session, start: datetime, end: datetime,
                  row_pk: Optional[str], user: UserAccount) -> List[Dict[str, Any]]:
     """Trace who last changed a specific field/row."""
     if not table_id:
-        raise HTTPException(400, "问题溯源需要指定 table_id")
+        raise HTTPException(400, t("ai_log_analyze.trace_requires_table_id"))
     _ensure_log_table_view(db, table_id, user)
 
     # Get writeback logs for this table

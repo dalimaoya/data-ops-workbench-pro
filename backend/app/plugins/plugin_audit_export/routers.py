@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from app.database import get_db
 from app.models import SystemOperationLog, UserAccount
 from app.utils.auth import get_current_user, require_role
+from app.i18n import t
 
 router = APIRouter(prefix="/api/audit", tags=["audit-export"])
 
@@ -42,7 +43,7 @@ def export_audit_report(
         start_dt = datetime.strptime(body.time_range.start, "%Y-%m-%d")
         end_dt = datetime.strptime(body.time_range.end, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
     except ValueError:
-        raise HTTPException(400, "日期格式错误，请使用 YYYY-MM-DD")
+        raise HTTPException(400, t("audit_export.invalid_date_format"))
 
     # Query operation logs
     logs = db.query(SystemOperationLog).filter(

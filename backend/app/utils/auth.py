@@ -205,7 +205,7 @@ def get_current_user(
             _ensure_trial_activation_on_wechat_bind(db, account_id)
         elif unionid and superadmin.wechat_unionid != unionid:
             # Different WeChat trying to login as superadmin
-            raise HTTPException(status_code=403, detail="此微信账号未绑定为管理员")
+            raise HTTPException(status_code=403, detail=t("auth.wechat_not_bound_admin"))
 
         return superadmin
 

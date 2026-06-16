@@ -16,6 +16,7 @@ from app.services.project_permissions import (
     is_admin_scope,
     list_permitted_folder_ids,
 )
+from app.i18n import t
 
 MEMORY_TYPES = {
     "business_term",
@@ -67,7 +68,7 @@ def ensure_project_memory_permission(
         folder_id=resolved_folder_id,
         action="manage_memory",
     ):
-        raise ProjectMemoryError("无权维护该项目目录的项目记忆", status_code=403)
+        raise ProjectMemoryError(t("project_memory.no_permission_manage"), status_code=403)
     return resolved_project_id, resolved_folder_id
 
 
@@ -168,7 +169,7 @@ def create_project_memory_entry(
         key=memory_key,
     )
     if existing:
-        raise ProjectMemoryError("同一项目下已存在相同类型和键的项目记忆")
+        raise ProjectMemoryError(t("project_memory.duplicate_type_key"))
 
     row = ProjectMemoryEntry(
         project_id=resolved_project_id,
@@ -281,7 +282,7 @@ def update_project_memory_entry(
         ProjectMemoryEntry.is_deleted == 0,
     ).first()
     if not row:
-        raise ProjectMemoryError("项目记忆不存在", status_code=404)
+        raise ProjectMemoryError(t("project_memory.entry_not_found"), status_code=404)
 
     resolved_project_id = resolve_project_id(db, project_id or row.project_id)
     if folder_id_provided:
@@ -301,7 +302,7 @@ def update_project_memory_entry(
         exclude_id=row.id,
     )
     if duplicate:
-        raise ProjectMemoryError("同一项目下已存在相同类型和键的项目记忆")
+        raise ProjectMemoryError(t("project_memory.duplicate_type_key"))
 
     row.project_id = resolved_project_id
     row.folder_id = resolved_folder_id
@@ -337,7 +338,7 @@ def delete_project_memory_entry(
         ProjectMemoryEntry.is_deleted == 0,
     ).first()
     if not row:
-        raise ProjectMemoryError("项目记忆不存在", status_code=404)
+        raise ProjectMemoryError(t("project_memory.entry_not_found"), status_code=404)
     row.is_deleted = 1
     row.updated_by = operator
     row.updated_at = _now_bjt()
@@ -570,7 +571,7 @@ def _find_active_entry(
 def _clean_required(value: str, label: str) -> str:
     cleaned = (value or "").strip()
     if not cleaned:
-        raise ProjectMemoryError(f"{label}不能为空")
+        raise ProjectMemoryError(t("project_memory.field_required", label=label))
     return cleaned
 
 
@@ -602,20 +603,20 @@ def _decode_aliases(raw: Optional[str]) -> list[str]:
 def _normalize_confidence(value: float) -> float:
     numeric = float(value if value is not None else 1.0)
     if numeric < 0 or numeric > 1:
-        raise ProjectMemoryError("置信度必须在 0 到 1 之间")
+        raise ProjectMemoryError(t("project_memory.confidence_out_of_range"))
     return numeric
 
 
 def _validate_memory_type(memory_type: str) -> None:
     if memory_type not in MEMORY_TYPES:
-        raise ProjectMemoryError("不支持的项目记忆类型")
+        raise ProjectMemoryError(t("project_memory.unsupported_type"))
 
 
 def _validate_status(status: str) -> None:
     if status not in MEMORY_STATUSES:
-        raise ProjectMemoryError("不支持的项目记忆状态")
+        raise ProjectMemoryError(t("project_memory.unsupported_status"))
 
 
 def _validate_source_type(source_type: str) -> None:
     if source_type not in SOURCE_TYPES:
-        raise ProjectMemoryError("不支持的项目记忆来源")
+        raise ProjectMemoryError(t("project_memory.unsupported_source"))

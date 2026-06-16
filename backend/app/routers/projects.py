@@ -25,6 +25,7 @@ from app.services.project_permissions import (
 )
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user, require_role
+from app.i18n import t
 
 router = APIRouter(prefix="/api/projects", tags=["项目空间"])
 
@@ -212,7 +213,7 @@ def update_project_folder_permission(
             operator=_username(user),
         )
         if row.project_id != project_id:
-            raise ProjectPermissionError(404, "文件夹授权不存在")
+            raise ProjectPermissionError(404, t("projects.folder_permission_not_found"))
         log_operation(
             db,
             "项目空间",
@@ -242,7 +243,7 @@ def delete_project_folder_permission(
     try:
         row = delete_folder_permission(db, permission_id=permission_id, operator=_username(user))
         if row.project_id != project_id:
-            raise ProjectPermissionError(404, "文件夹授权不存在")
+            raise ProjectPermissionError(404, t("projects.folder_permission_not_found"))
         log_operation(
             db,
             "项目空间",

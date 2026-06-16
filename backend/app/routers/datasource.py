@@ -398,7 +398,7 @@ def get_datasource_databases(ds_id: int, db: Session = Depends(get_db), user: Us
             charset=row.charset, timeout=row.connect_timeout_seconds or 10,
         )
     except Exception as e:
-        raise HTTPException(400, f"获取数据库列表失败: {e}")
+        raise HTTPException(400, t("datasource.list_databases_failed", error=e))
     return {"databases": dbs}
 
 

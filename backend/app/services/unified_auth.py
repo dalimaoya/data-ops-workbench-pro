@@ -1,4 +1,5 @@
 from __future__ import annotations
+from app.i18n import t
 
 import os
 from datetime import datetime, timezone
@@ -42,7 +43,7 @@ async def build_wechat_redirect_url(redirect_uri: str) -> str:
     if response.status_code in (301, 302, 303, 307, 308):
         location = response.headers.get("location")
         if not location:
-            raise UnifiedAuthError(status_code=502, detail="认证服务未返回跳转地址")
+            raise UnifiedAuthError(status_code=502, detail=t("auth.redirect_url_missing"))
         return location
 
     if response.is_success:
@@ -54,7 +55,7 @@ async def build_wechat_redirect_url(redirect_uri: str) -> str:
             return payload.get("redirect_url") or payload.get("url") or response.text
         return response.text
 
-    raise UnifiedAuthError(status_code=502, detail="认证服务跳转地址获取失败")
+    raise UnifiedAuthError(status_code=502, detail=t("auth.redirect_url_fetch_failed"))
 
 
 async def verify_token_online(token: str) -> dict:
@@ -65,13 +66,13 @@ async def verify_token_online(token: str) -> dict:
         )
 
     if response.status_code == 401:
-        raise UnifiedAuthError(status_code=401, detail="登录状态已失效，请重新登录")
+        raise UnifiedAuthError(status_code=401, detail=t("auth.session_expired"))
     if not response.is_success:
-        raise UnifiedAuthError(status_code=503, detail="认证服务暂时不可用，请稍后重试")
+        raise UnifiedAuthError(status_code=503, detail=t("auth.service_unavailable"))
 
     data = response.json()
     if not data.get("valid"):
-        raise UnifiedAuthError(status_code=401, detail="登录状态已失效，请重新登录")
+        raise UnifiedAuthError(status_code=401, detail=t("auth.session_expired"))
     return data
 
 
@@ -85,9 +86,9 @@ async def check_plugin_license(token: str, plugin: str) -> dict:
         )
 
     if response.status_code == 401:
-        raise UnifiedAuthError(status_code=401, detail="登录状态已失效，请重新登录")
+        raise UnifiedAuthError(status_code=401, detail=t("auth.session_expired"))
     if not response.is_success:
-        raise UnifiedAuthError(status_code=503, detail="插件授权服务暂时不可用，请稍后重试")
+        raise UnifiedAuthError(status_code=503, detail=t("auth.license_service_unavailable"))
     return response.json()
 
 
@@ -99,11 +100,11 @@ async def download_public_key(force: bool = False) -> str:
         response = await client.get(AUTH_PUBLIC_KEY_URL)
 
     if not response.is_success:
-        raise UnifiedAuthError(status_code=503, detail="公钥获取失败，暂无法完成本地校验")
+        raise UnifiedAuthError(status_code=503, detail=t("auth.public_key_fetch_failed"))
 
     content = response.text.strip()
     if "BEGIN PUBLIC KEY" not in content:
-        raise UnifiedAuthError(status_code=503, detail="认证公钥格式无效")
+        raise UnifiedAuthError(status_code=503, detail=t("auth.public_key_invalid_format"))
 
     _ensure_cache_dir()
     with open(PUBLIC_KEY_CACHE_PATH, "w", encoding="utf-8") as f:
@@ -113,7 +114,7 @@ async def download_public_key(force: bool = False) -> str:
 
 def load_cached_public_key() -> str:
     if not os.path.exists(PUBLIC_KEY_CACHE_PATH):
-        raise UnifiedAuthError(status_code=404, detail="本地尚未缓存认证公钥")
+        raise UnifiedAuthError(status_code=404, detail=t("auth.public_key_not_cached"))
     with open(PUBLIC_KEY_CACHE_PATH, "r", encoding="utf-8") as f:
         return f.read().strip()
 
@@ -142,12 +143,12 @@ async def verify_token_offline(token: str, refresh_key_if_missing: bool = True) 
     try:
         payload = jwt.decode(token, public_key, algorithms=["RS256"], audience="data-ops-workbench")
     except JWTError:
-        raise UnifiedAuthError(status_code=401, detail="登录状态已失效，请重新登录")
+        raise UnifiedAuthError(status_code=401, detail=t("auth.session_expired"))
 
     exp = payload.get("exp")
     account_id = payload.get("account_id") or payload.get("sub") or payload.get("openid") or payload.get("user_id")
     if not account_id:
-        raise UnifiedAuthError(status_code=401, detail="token 缺少 account_id")
+        raise UnifiedAuthError(status_code=401, detail=t("auth.token_missing_account_id"))
 
     return {
         "valid": True,
