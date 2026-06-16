@@ -28,8 +28,8 @@ def test_current_ui_permission_source_contracts_pass():
 
 def test_missing_manage_form_disabled_contract_fails():
     form_source = FORM_FILL_PAGE.read_text(encoding="utf-8").replace(
-        "disabled={!hasProjectAction('manage_form')}>新建表单</Button>",
-        "disabled={false}>新建表单</Button>",
+        "disabled={!hasProjectAction('manage_form')}>{t('formFill.newForm')}</Button>",
+        "disabled={false}>{t('formFill.newForm')}</Button>",
     )
     items = verify_source_texts(form_source, APP_PAGE.read_text(encoding="utf-8"))
     assert "form_fill_manage_form_buttons_disabled" in _failed_keys(items)

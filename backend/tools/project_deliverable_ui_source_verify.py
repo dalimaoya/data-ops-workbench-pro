@@ -75,14 +75,14 @@ def verify_source_texts(form_fill_source: str, app_source: str) -> list[SourceCh
     checks.append(_check(
         "form_fill_manage_form_buttons_disabled",
         _contains_all(form_fill_source, [
-            "disabled={!hasProjectAction('manage_form')}>新建表单</Button>",
-            "disabled={!hasProjectAction('manage_form') || forms.length === 0}>新建任务</Button>",
+            "disabled={!hasProjectAction('manage_form')}>{t('formFill.newForm')}</Button>",
+            "disabled={!hasProjectAction('manage_form') || forms.length === 0}>{t('formFill.newTask')}</Button>",
         ]),
         "form and task creation buttons must be disabled without manage_form.",
         {
             "required_snippets": [
-                "disabled={!hasProjectAction('manage_form')}>新建表单</Button>",
-                "disabled={!hasProjectAction('manage_form') || forms.length === 0}>新建任务</Button>",
+                "disabled={!hasProjectAction('manage_form')}>{t('formFill.newForm')}</Button>",
+                "disabled={!hasProjectAction('manage_form') || forms.length === 0}>{t('formFill.newTask')}</Button>",
             ]
         },
     ))
@@ -115,11 +115,11 @@ def verify_source_texts(form_fill_source: str, app_source: str) -> list[SourceCh
         "form_fill_empty_scope_feedback",
         _contains_all(form_fill_source, [
             "formScopeActions.length === 0",
-            "暂无填报授权",
+            "formFill.noScopePermissionTitle",
             "getFormFillEmptyText",
         ]),
         "form fill page must keep explicit empty-scope feedback for accounts without folder actions.",
-        {"required_snippets": ["formScopeActions.length === 0", "暂无填报授权", "getFormFillEmptyText"]},
+        {"required_snippets": ["formScopeActions.length === 0", "formFill.noScopePermissionTitle", "getFormFillEmptyText"]},
     ))
 
     route_contracts = [
