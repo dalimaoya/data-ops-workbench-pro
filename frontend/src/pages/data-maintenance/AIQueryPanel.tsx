@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Input, Button, Space, Tag, Tooltip, message, Spin, Alert, Table, Typography } from 'antd';
 import {
   RobotOutlined, SearchOutlined, CheckOutlined, EditOutlined,
@@ -19,6 +20,7 @@ interface AIQueryPanelProps {
   onClose: () => void;
 }
 
+// Chinese values converted to i18n keys; symbol values stay literal (t() passes them through).
 const OPERATOR_LABELS: Record<string, string> = {
   eq: '=',
   neq: '≠',
@@ -26,13 +28,13 @@ const OPERATOR_LABELS: Record<string, string> = {
   gte: '≥',
   lt: '<',
   lte: '≤',
-  like: '包含',
-  not_like: '不包含',
-  is_null: '为空',
-  is_not_null: '不为空',
-  in: '在',
-  not_in: '不在',
-  between: '介于',
+  like: 'aiQuery.opLike',
+  not_like: 'aiQuery.opNotLike',
+  is_null: 'aiQuery.opIsNull',
+  is_not_null: 'aiQuery.opIsNotNull',
+  in: 'aiQuery.opIn',
+  not_in: 'aiQuery.opNotIn',
+  between: 'aiQuery.opBetween',
 };
 
 const OPERATOR_COLORS: Record<string, string> = {
@@ -49,6 +51,7 @@ const OPERATOR_COLORS: Record<string, string> = {
 };
 
 export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, onClose }: AIQueryPanelProps) {
+  const { t } = useTranslation();
   const [queryText, setQueryText] = useState('');
   const [loading, setLoading] = useState(false);
   const [executing, setExecuting] = useState(false);
@@ -71,7 +74,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
   const handleQuery = async () => {
     const text = queryText.trim();
     if (!text) {
-      message.warning('请输入查询描述');
+      message.warning(t('aiQuery.queryDescRequired'));
       return;
     }
     setLoading(true);
@@ -91,13 +94,13 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
         setResult(res.data.data);
         setEditingFilters(null);
         if (!res.data.data.filters || res.data.data.filters.length === 0) {
-          message.info('未能解析出筛选条件，请尝试换个方式描述');
+          message.info(t('aiQuery.noFiltersParsedRetry'));
         }
       } else {
-        message.error('查询解析失败');
+        message.error(t('aiQuery.parseFailed'));
       }
     } catch {
-      message.error('AI 查询服务异常');
+      message.error(t('aiQuery.serviceError'));
     } finally {
       setLoading(false);
     }
@@ -106,7 +109,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
   const handleExecute = async (page = 1) => {
     const filters = isEditing && editingFilters ? editingFilters : result?.filters;
     if (!filters || filters.length === 0) {
-      message.warning('没有可执行的筛选条件');
+      message.warning(t('aiQuery.noFiltersToExecute'));
       return;
     }
     setExecuting(true);
@@ -121,12 +124,12 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
       if (res.data.success && res.data.data) {
         setExecResult(res.data.data);
         setExecPage(page);
-        message.success(`查询完成，共 ${res.data.data.total} 条结果`);
+        message.success(t('aiQuery.queryDoneTotal', { n: res.data.data.total }));
       } else {
-        message.error('查询执行失败');
+        message.error(t('aiQuery.executeFailed'));
       }
     } catch (e: any) {
-      message.error(e?.response?.data?.detail || '查询执行失败');
+      message.error(e?.response?.data?.detail || t('aiQuery.executeFailed'));
     } finally {
       setExecuting(false);
     }
@@ -136,9 +139,9 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
     const filters = isEditing && editingFilters ? editingFilters : result?.filters;
     if (filters && filters.length > 0) {
       onApplyFilters(filters);
-      message.success(`已应用 ${filters.length} 个筛选条件`);
+      message.success(t('aiQuery.appliedFilters', { n: filters.length }));
     } else {
-      message.warning('没有可应用的筛选条件');
+      message.warning(t('aiQuery.noFiltersToApply'));
     }
   };
 
@@ -193,10 +196,10 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
         <Space>
           <RobotOutlined style={{ fontSize: 18, color: '#1677ff' }} />
-          <span style={{ fontWeight: 600, fontSize: 14 }}>AI 自然语言查询</span>
+          <span style={{ fontWeight: 600, fontSize: 14 }}>{t('aiQuery.title')}</span>
           {result?.engine && (
             <Tag color="default" style={{ fontSize: 11 }}>
-              {result.engine === 'llm' ? '🧠 LLM' : '📐 规则引擎'}
+              {result.engine === 'llm' ? '🧠 LLM' : t('aiQuery.ruleEngine')}
             </Tag>
           )}
         </Space>
@@ -206,7 +209,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
       {/* Input */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
         <Input.TextArea
-          placeholder="用自然语言描述你想查的数据，例如：找出最近7天更新过的、状态不是正常的记录"
+          placeholder={t('aiQuery.inputPlaceholder')}
           value={queryText}
           onChange={e => setQueryText(e.target.value)}
           onPressEnter={e => {
@@ -226,14 +229,14 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
           onClick={handleQuery}
           style={{ alignSelf: 'flex-end' }}
         >
-          解析
+          {t('aiQuery.parse')}
         </Button>
       </div>
 
       {/* Loading */}
       {loading && (
         <div style={{ textAlign: 'center', padding: '12px 0' }}>
-          <Spin tip="AI 分析中..." />
+          <Spin tip={t('aiQuery.analyzing')} />
         </div>
       )}
 
@@ -249,7 +252,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                   color={result.confidence >= 0.8 ? 'green' : result.confidence >= 0.5 ? 'orange' : 'red'}
                   style={{ marginLeft: 8, fontSize: 11 }}
                 >
-                  置信度 {Math.round(result.confidence * 100)}%
+                  {t('aiQuery.confidence')} {Math.round(result.confidence * 100)}%
                 </Tag>
               )}
             </div>
@@ -265,7 +268,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
               border: '1px solid #e8e8e8',
             }}>
               <div style={{ fontSize: 12, color: '#999', marginBottom: 6 }}>
-                AI 理解的筛选条件：
+                {t('aiQuery.parsedFiltersLabel')}
               </div>
               {displayFilters.map((filter, idx) => (
                 <div key={idx} style={{
@@ -275,7 +278,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                   borderBottom: idx < displayFilters.length - 1 ? '1px dashed #f0f0f0' : undefined,
                 }}>
                   <Tag color={OPERATOR_COLORS[filter.operator] || 'default'} style={{ minWidth: 28, textAlign: 'center' }}>
-                    {OPERATOR_LABELS[filter.operator] || filter.operator}
+                    {OPERATOR_LABELS[filter.operator] ? t(OPERATOR_LABELS[filter.operator]) : filter.operator}
                   </Tag>
                   <span style={{ flex: 1, fontSize: 13 }}>{filter.display}</span>
                   {isEditing && (
@@ -302,7 +305,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                 onClick={() => setShowSql(!showSql)}
                 style={{ padding: 0, fontSize: 12 }}
               >
-                {showSql ? '隐藏 SQL 预览' : '查看 SQL 预览'}
+                {showSql ? t('aiQuery.hideSqlPreview') : t('aiQuery.showSqlPreview')}
               </Button>
               {showSql && (
                 <div style={{
@@ -329,8 +332,8 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
             <Alert
               type="info"
               showIcon
-              message="未能解析出筛选条件"
-              description={'请尝试使用更明确的描述，例如："最近7天的数据"、"状态不是正常的"、"金额大于1000"'}
+              message={t('aiQuery.noFiltersParsed')}
+              description={t('aiQuery.noFiltersParsedDesc')}
               style={{ marginBottom: 12 }}
             />
           )}
@@ -344,26 +347,26 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                 loading={executing}
                 onClick={() => handleExecute(1)}
               >
-                ✅ 确认执行查询
+                {t('aiQuery.confirmExecute')}
               </Button>
               <Button onClick={handleConfirm}>
-                📋 应用为筛选条件
+                {t('aiQuery.applyAsFilters')}
               </Button>
               {!isEditing ? (
                 <Button icon={<EditOutlined />} onClick={handleEditMode}>
-                  ✏️ 修改条件
+                  {t('aiQuery.editConditions')}
                 </Button>
               ) : (
                 <Button icon={<CheckOutlined />} onClick={() => { setIsEditing(false); }}>
-                  完成修改
+                  {t('aiQuery.doneEditing')}
                 </Button>
               )}
               <Button icon={<ReloadOutlined />} onClick={handleReset}>
-                🔄 重新描述
+                {t('aiQuery.redescribe')}
               </Button>
-              <Tooltip title="在已有条件基础上继续补充">
+              <Tooltip title={t('aiQuery.followUpTooltip')}>
                 <Button icon={<PlusOutlined />} onClick={handleFollowUp}>
-                  ➕ 追问补充
+                  {t('aiQuery.followUp')}
                 </Button>
               </Tooltip>
             </Space>
@@ -379,7 +382,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
             }}>
               <div style={{ padding: '8px 12px', borderBottom: '1px solid #f0f0f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <Text strong style={{ fontSize: 13 }}>
-                  🔍 查询结果（共 {execResult.total} 条）
+                  {t('aiQuery.queryResultTotal', { n: execResult.total })}
                 </Text>
               </div>
               <Table
@@ -392,7 +395,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
                   current: execPage,
                   pageSize: execResult.page_size,
                   total: execResult.total,
-                  showTotal: total => `共 ${total} 条`,
+                  showTotal: total => t('aiQuery.paginationTotal', { n: total }),
                   showSizeChanger: false,
                   onChange: page => handleExecute(page),
                 })}
@@ -406,8 +409,7 @@ export default function AIQueryPanel({ tableConfigId, columns, onApplyFilters, o
       {/* Hints when no result yet */}
       {!loading && !result && (
         <div style={{ color: '#999', fontSize: 12 }}>
-          💡 提示：支持时间范围（最近7天/本月/今年）、状态筛选（不是正常/停用的）、数值比较（大于100）、空值检查（为空/不为空）等查询方式。
-          AI 会先解析您的意图并展示 SQL 预览，确认后再执行查询。
+          {t('aiQuery.hint')}
         </div>
       )}
     </div>

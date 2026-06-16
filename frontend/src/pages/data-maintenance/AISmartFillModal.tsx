@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Modal, Button, Table, Tag, Space, Alert, Statistic, Row, Col, message, Spin, Typography,
   Checkbox, Collapse, Progress, Tooltip, Badge,
@@ -35,6 +36,7 @@ type FillSelection = Record<string, Record<number, boolean>>; // field -> rowInd
 export default function AISmartFillModal({
   open, onClose, tableConfigId, tableAlias, columns,
 }: AISmartFillModalProps) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [step, setStep] = useState<'select' | 'detect' | 'preview'>('select');
   const [selectedFields, setSelectedFields] = useState<string[]>([]);
@@ -65,7 +67,7 @@ export default function AISmartFillModal({
 
   const handleDetect = async () => {
     if (selectedFields.length === 0) {
-      message.warning('请至少选择一列');
+      message.warning(t('aiSmartFill.selectAtLeastOneColumn'));
       return;
     }
     setLoading(true);
@@ -89,7 +91,7 @@ export default function AISmartFillModal({
       setStep('preview');
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } };
-      setError(err?.response?.data?.detail || '模式检测失败');
+      setError(err?.response?.data?.detail || t('aiSmartFill.patternDetectFailed'));
     } finally {
       setLoading(false);
     }
@@ -110,19 +112,19 @@ export default function AISmartFillModal({
     }
 
     if (fills.length === 0) {
-      message.warning('请至少选择一条填充建议');
+      message.warning(t('aiSmartFill.selectAtLeastOneSuggestion'));
       return;
     }
 
     setApplying(true);
     try {
       const res = await smartFillApply(tableConfigId, fills);
-      message.success(`已生成填充任务（${res.data.fill_count} 个单元格），正在跳转到差异预览...`);
+      message.success(t('aiSmartFill.fillTaskGenerated', { count: res.data.fill_count }));
       onClose();
       navigate(`/data-maintenance/diff/${res.data.task_id}`);
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } };
-      message.error(err?.response?.data?.detail || '应用填充失败');
+      message.error(err?.response?.data?.detail || t('aiSmartFill.applyFillFailed'));
     } finally {
       setApplying(false);
     }
@@ -164,11 +166,11 @@ export default function AISmartFillModal({
 
   const patternTypeLabel = (type: string) => {
     const map: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
-      numeric_increment: { label: '数字递增', color: 'blue', icon: <SyncOutlined /> },
-      date_increment: { label: '日期递增', color: 'cyan', icon: <SyncOutlined /> },
-      frequency: { label: '频率填充', color: 'green', icon: <ThunderboltOutlined /> },
-      association: { label: '关联填充', color: 'purple', icon: <BulbOutlined /> },
-      llm: { label: 'AI 模式', color: 'magenta', icon: <ExperimentOutlined /> },
+      numeric_increment: { label: t('aiSmartFill.patternNumericIncrement'), color: 'blue', icon: <SyncOutlined /> },
+      date_increment: { label: t('aiSmartFill.patternDateIncrement'), color: 'cyan', icon: <SyncOutlined /> },
+      frequency: { label: t('aiSmartFill.patternFrequency'), color: 'green', icon: <ThunderboltOutlined /> },
+      association: { label: t('aiSmartFill.patternAssociation'), color: 'purple', icon: <BulbOutlined /> },
+      llm: { label: t('aiSmartFill.patternLlm'), color: 'magenta', icon: <ExperimentOutlined /> },
     };
     return map[type] || { label: type, color: 'default', icon: null };
   };
@@ -184,7 +186,7 @@ export default function AISmartFillModal({
       title={
         <Space>
           <RobotOutlined style={{ color: '#722ed1' }} />
-          <span>🧠 AI 智能填充</span>
+          <span>{t('aiSmartFill.title')}</span>
           {tableAlias && <Tag>{tableAlias}</Tag>}
         </Space>
       }
@@ -199,8 +201,8 @@ export default function AISmartFillModal({
         <>
           <Alert
             type="info"
-            message="AI 智能填充会分析已有数据的模式，为空白单元格推荐填充值"
-            description="支持：数字/日期递增检测、频率分布填充、字段关联推断"
+            message={t('aiSmartFill.introMessage')}
+            description={t('aiSmartFill.introDescription')}
             showIcon
             icon={<BulbOutlined />}
             style={{ marginBottom: 16 }}
@@ -208,7 +210,7 @@ export default function AISmartFillModal({
 
           <div style={{ marginBottom: 16 }}>
             <Text strong style={{ display: 'block', marginBottom: 8 }}>
-              选择需要填充的列：
+              {t('aiSmartFill.selectColumnsToFill')}
             </Text>
             <Checkbox.Group
               value={selectedFields}
@@ -225,7 +227,7 @@ export default function AISmartFillModal({
               ))}
             </Checkbox.Group>
             {editableColumns.length === 0 && (
-              <Text type="secondary">没有可编辑的字段</Text>
+              <Text type="secondary">{t('aiSmartFill.noEditableFields')}</Text>
             )}
           </div>
 
@@ -236,9 +238,9 @@ export default function AISmartFillModal({
             >
               <Space>
                 <ExperimentOutlined />
-                <span>启用 AI 增强模式</span>
+                <span>{t('aiSmartFill.enableAiEnhanced')}</span>
                 <Text type="secondary" style={{ fontSize: 12 }}>
-                  （需要已配置大模型，更智能但较慢）
+                  {t('aiSmartFill.enableAiEnhancedHint')}
                 </Text>
               </Space>
             </Checkbox>
@@ -250,10 +252,10 @@ export default function AISmartFillModal({
                 size="small"
                 onClick={() => setSelectedFields(editableColumns.map(c => c.field_name))}
               >
-                全选
+                {t('aiSmartFill.selectAll')}
               </Button>
               <Button size="small" onClick={() => setSelectedFields([])}>
-                清空
+                {t('aiSmartFill.clear')}
               </Button>
             </Space>
             <Button
@@ -263,7 +265,7 @@ export default function AISmartFillModal({
               onClick={handleDetect}
               disabled={selectedFields.length === 0}
             >
-              开始检测模式
+              {t('aiSmartFill.startDetect')}
             </Button>
           </div>
         </>
@@ -274,7 +276,7 @@ export default function AISmartFillModal({
         <div style={{ textAlign: 'center', padding: '40px 0' }}>
           <Spin size="large" />
           <div style={{ marginTop: 16, color: '#666' }}>
-            正在分析数据模式，检测 {selectedFields.length} 个字段...
+            {t('aiSmartFill.analyzing', { count: selectedFields.length })}
           </div>
         </div>
       )}
@@ -283,7 +285,7 @@ export default function AISmartFillModal({
       {error && (
         <Alert
           type="error"
-          message="检测失败"
+          message={t('aiSmartFill.detectFailed')}
           description={error}
           showIcon
           closable
@@ -297,24 +299,24 @@ export default function AISmartFillModal({
         <>
           <Row gutter={16} style={{ marginBottom: 16 }}>
             <Col span={6}>
-              <Statistic title="表总行数" value={totalRows} suffix="行" />
+              <Statistic title={t('aiSmartFill.statTotalRows')} value={totalRows} suffix={t('aiSmartFill.unitRows')} />
             </Col>
             <Col span={6}>
-              <Statistic title="检测字段数" value={Object.keys(results).length} suffix="个" />
+              <Statistic title={t('aiSmartFill.statDetectedFields')} value={Object.keys(results).length} suffix={t('aiSmartFill.unitItems')} />
             </Col>
             <Col span={6}>
               <Statistic
-                title="可填充数"
+                title={t('aiSmartFill.statFillable')}
                 value={Object.values(results).reduce((acc, r) => acc + r.suggestions.length, 0)}
-                suffix="处"
+                suffix={t('aiSmartFill.unitPlaces')}
                 valueStyle={{ color: '#722ed1' }}
               />
             </Col>
             <Col span={6}>
               <Statistic
-                title="已选填充"
+                title={t('aiSmartFill.statSelected')}
                 value={totalSelectedFills}
-                suffix="处"
+                suffix={t('aiSmartFill.unitPlaces')}
                 valueStyle={{ color: '#1677ff' }}
               />
             </Col>
@@ -332,7 +334,7 @@ export default function AISmartFillModal({
                     <Space>
                       <Text strong>{result.field_alias}</Text>
                       <Text type="secondary">({field})</Text>
-                      <Tag>空白 {result.blank_count} / 已填 {result.filled_count}</Tag>
+                      <Tag>{t('aiSmartFill.blankFilledCount', { blank: result.blank_count, filled: result.filled_count })}</Tag>
                       {bestPattern && (
                         <Tag
                           color={patternTypeLabel(bestPattern.type).color}
@@ -343,7 +345,7 @@ export default function AISmartFillModal({
                       )}
                       {result.suggestions.length > 0 && (
                         <Badge
-                          count={`已选 ${fieldSelCount}/${result.suggestions.length}`}
+                          count={t('aiSmartFill.selectedCount', { selected: fieldSelCount, total: result.suggestions.length })}
                           style={{ backgroundColor: fieldSelCount > 0 ? '#722ed1' : '#d9d9d9' }}
                         />
                       )}
@@ -356,9 +358,9 @@ export default function AISmartFillModal({
                       type="info"
                       message={
                         <Space>
-                          <span>检测到模式：</span>
+                          <span>{t('aiSmartFill.patternDetected')}</span>
                           <Text strong>{bestPattern.description}</Text>
-                          <Tooltip title={`置信度 ${(bestPattern.confidence * 100).toFixed(0)}%`}>
+                          <Tooltip title={t('aiSmartFill.confidenceTooltip', { percent: (bestPattern.confidence * 100).toFixed(0) })}>
                             <Progress
                               type="circle"
                               percent={Math.round(bestPattern.confidence * 100)}
@@ -385,13 +387,13 @@ export default function AISmartFillModal({
                             size="small"
                             onClick={() => selectAllForField(field, true)}
                           >
-                            全选
+                            {t('aiSmartFill.selectAll')}
                           </Button>
                           <Button
                             size="small"
                             onClick={() => selectAllForField(field, false)}
                           >
-                            取消全选
+                            {t('aiSmartFill.deselectAll')}
                           </Button>
                           <Button
                             size="small"
@@ -406,7 +408,7 @@ export default function AISmartFillModal({
                               });
                             }}
                           >
-                            仅选高置信度
+                            {t('aiSmartFill.selectHighConfidence')}
                           </Button>
                         </Space>
                       </div>
@@ -429,14 +431,14 @@ export default function AISmartFillModal({
                             ),
                           },
                           {
-                            title: '行号',
+                            title: t('aiSmartFill.colRowNumber'),
                             dataIndex: 'row_index',
                             key: 'row_index',
                             width: 70,
                             render: (v: number) => v + 1,
                           },
                           {
-                            title: '建议填充值',
+                            title: t('aiSmartFill.colSuggestedValue'),
                             dataIndex: 'suggested_value',
                             key: 'suggested_value',
                             render: (v: string) => (
@@ -454,7 +456,7 @@ export default function AISmartFillModal({
                             ),
                           },
                           {
-                            title: '置信度',
+                            title: t('aiSmartFill.colConfidence'),
                             dataIndex: 'confidence',
                             key: 'confidence',
                             width: 100,
@@ -479,8 +481,8 @@ export default function AISmartFillModal({
           {totalSelectedFills > 0 && (
             <Alert
               type="warning"
-              message="⚠️ 填充后将进入差异预览，确认无误后再回写数据库"
-              description="系统会自动创建备份，确认后通过标准回写流程写入"
+              message={t('aiSmartFill.confirmWarning')}
+              description={t('aiSmartFill.confirmWarningDescription')}
               style={{ marginBottom: 16 }}
               showIcon
             />
@@ -488,10 +490,10 @@ export default function AISmartFillModal({
 
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
             <Button onClick={() => setStep('select')} icon={<CloseOutlined />}>
-              ← 重新选择
+              {t('aiSmartFill.reselect')}
             </Button>
             <Space>
-              <Button onClick={handleClose}>取消</Button>
+              <Button onClick={handleClose}>{t('aiSmartFill.cancel')}</Button>
               <Button
                 type="primary"
                 icon={<CheckCircleOutlined />}
@@ -499,7 +501,7 @@ export default function AISmartFillModal({
                 onClick={handleApply}
                 disabled={totalSelectedFills === 0}
               >
-                ✅ 确认填充 ({totalSelectedFills} 处)
+                {t('aiSmartFill.confirmFill', { count: totalSelectedFills })}
               </Button>
             </Space>
           </div>

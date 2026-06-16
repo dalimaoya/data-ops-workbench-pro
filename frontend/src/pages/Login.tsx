@@ -2,6 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react';
 import { Card, Input, Form, Tabs, Alert, message, Button, Spin } from 'antd';
 import { UserOutlined, LockOutlined, SafetyCertificateOutlined, GithubOutlined, GlobalOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { api } from '../api/request';
 import { useAuth } from '../context/AuthContext';
 
@@ -11,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 const WECHAT_LOGIN_ENABLED = import.meta.env.VITE_WECHAT_LOGIN_ENABLED === 'true';
 
 export default function Login() {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { isAuthenticated, authReady, login } = useAuth();
   const [loginLoading, setLoginLoading] = useState(false);
@@ -74,7 +76,7 @@ export default function Login() {
     if (!qrContainerRef.current || qrLoadedRef.current) return;
 
     const container = qrContainerRef.current;
-    container.innerHTML = '<div style="text-align:center;padding:40px;"><div class="ant-spin ant-spin-lg ant-spin-spinning"><span class="ant-spin-dot ant-spin-dot-spin"></span></div><div style="margin-top:12px;color:#999;">正在加载微信二维码...</div></div>';
+    container.innerHTML = '<div style="text-align:center;padding:40px;"><div class="ant-spin ant-spin-lg ant-spin-spinning"><span class="ant-spin-dot ant-spin-dot-spin"></span></div><div style="margin-top:12px;color:#999;">' + t('login.loadingWechatQr') + '</div></div>';
 
     // Get QR params from backend (creates state in auth platform)
     api.get('/auth/wechat/qr-params').then(({ data }) => {
@@ -106,9 +108,9 @@ export default function Login() {
         document.head.appendChild(script);
       }
     }).catch(() => {
-      container.innerHTML = '<div style="text-align:center;padding:40px;color:#999;">微信登录服务暂时不可用</div>';
+      container.innerHTML = '<div style="text-align:center;padding:40px;color:#999;">' + t('login.wechatUnavailable') + '</div>';
     });
-  }, []);
+  }, [t]);
 
   // Load QR when switching to online tab
   useEffect(() => {
@@ -134,13 +136,13 @@ export default function Login() {
         username,
         role,
         display_name,
-        auth_source: '本地账号',
+        auth_source: t('login.localAccount'),
       });
-      message.success('登录成功');
+      message.success(t('login.loginSuccess'));
       navigate('/', { replace: true });
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      setError(detail || '登录失败，请检查账号密码');
+      setError(detail || t('login.loginFailed'));
       loadCaptcha();
     } finally {
       setLoginLoading(false);
@@ -149,19 +151,19 @@ export default function Login() {
 
   const offlineLoginTab = {
     key: 'offline',
-    label: '离线登录',
+    label: t('login.offlineLogin'),
     children: (
       <Form form={form} onFinish={handleLocalLogin} size="large" autoComplete="off">
-        <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
+        <Form.Item name="username" rules={[{ required: true, message: t('login.usernameRequired') }]}>
           <Input prefix={<UserOutlined />} placeholder="admin" />
         </Form.Item>
-        <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }]}>
+        <Form.Item name="password" rules={[{ required: true, message: t('login.passwordRequired') }]}>
           <Input.Password prefix={<LockOutlined />} placeholder="dalimaoya" />
         </Form.Item>
         <Form.Item>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Form.Item name="captcha_code" noStyle rules={[{ required: true, message: '请输入验证码' }]}>
-              <Input prefix={<SafetyCertificateOutlined />} placeholder="验证码" />
+            <Form.Item name="captcha_code" noStyle rules={[{ required: true, message: t('login.captchaRequired') }]}>
+              <Input prefix={<SafetyCertificateOutlined />} placeholder={t('login.captchaPlaceholder')} />
             </Form.Item>
             {captcha && (
               <img
@@ -169,14 +171,14 @@ export default function Login() {
                 alt="captcha"
                 onClick={loadCaptcha}
                 style={{ height: 40, cursor: 'pointer', borderRadius: 6, border: '1px solid #d9d9d9', flexShrink: 0 }}
-                title="点击刷新验证码"
+                title={t('login.refreshCaptcha')}
               />
             )}
           </div>
         </Form.Item>
         <Form.Item>
           <Button type="primary" htmlType="submit" loading={loginLoading} block style={{ height: 46, borderRadius: 10 }}>
-            登录
+            {t('login.login')}
           </Button>
         </Form.Item>
       </Form>
@@ -186,14 +188,14 @@ export default function Login() {
   // 微信扫码登录暂不进入默认产品路径。开启 WECHAT_LOGIN_ENABLED 后再把该 Tab 暴露给用户。
   const onlineLoginTab = {
     key: 'online',
-    label: '联网登录',
+    label: t('login.onlineLogin'),
     disabled: !networkOnline,
     children: (
       <div style={{ textAlign: 'center' }}>
         {!networkOnline ? (
           <div style={{ padding: '40px 0', color: '#999' }}>
             <GlobalOutlined style={{ fontSize: 32, marginBottom: 12, display: 'block' }} />
-            当前网络不可用，请使用离线登录
+            {t('login.networkUnavailableUseOffline')}
           </div>
         ) : (
           <>
@@ -202,12 +204,12 @@ export default function Login() {
               ref={qrContainerRef}
               style={{ width: '100%', height: 215, overflow: 'hidden', display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}
             >
-              <Spin size="large" tip="正在加载微信二维码..." style={{ marginTop: 80 }} />
+              <Spin size="large" tip={t('login.loadingWechatQr')} style={{ marginTop: 80 }} />
             </div>
             <div style={{ color: '#666', fontSize: 15, marginTop: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-              请使用微信扫描二维码登录
+              {t('login.scanWechatToLogin')}
               <Button size="small" type="link" onClick={() => { qrLoadedRef.current = false; loadWechatQR(); }}>
-                刷新二维码
+                {t('login.refreshQr')}
               </Button>
             </div>
           </>
@@ -227,7 +229,7 @@ export default function Login() {
 
         {!networkChecked && (
           <div style={{ textAlign: 'center', marginBottom: 12 }}>
-            <Spin size="small" /> <span style={{ color: '#999', fontSize: 13, marginLeft: 8 }}>正在检测网络环境...</span>
+            <Spin size="small" /> <span style={{ color: '#999', fontSize: 13, marginLeft: 8 }}>{t('login.detectingNetwork')}</span>
           </div>
         )}
 
@@ -242,8 +244,8 @@ export default function Login() {
               border: `1px solid ${WECHAT_LOGIN_ENABLED && networkOnline ? '#b7eb8f' : '#ffd591'}`,
             }}>
               {!WECHAT_LOGIN_ENABLED
-                ? '联网登录已关闭 · 使用本地账号'
-                : networkOnline ? '外网可用 · 支持联网登录' : '内网环境 · 仅支持离线登录'}
+                ? t('login.onlineLoginDisabled')
+                : networkOnline ? t('login.externalNetworkAvailable') : t('login.intranetOfflineOnly')}
             </span>
           </div>
         )}

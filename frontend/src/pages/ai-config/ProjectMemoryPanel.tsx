@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Alert,
   Button,
@@ -43,29 +44,29 @@ import {
 } from '../../utils/tableUi';
 
 const MEMORY_TYPE_OPTIONS = [
-  { value: 'business_term', label: '业务术语' },
-  { value: 'table_alias', label: '表别名' },
-  { value: 'field_alias', label: '字段别名' },
-  { value: 'department_alias', label: '部门别名' },
-  { value: 'enum_dict', label: '枚举字典' },
-  { value: 'date_rule', label: '日期规则' },
-  { value: 'import_mapping', label: '导入映射' },
-  { value: 'validation_rule', label: '校验规则' },
-  { value: 'project_doc', label: '项目文档' },
+  { value: 'business_term', label: 'projectMemory.typeBusinessTerm' },
+  { value: 'table_alias', label: 'projectMemory.typeTableAlias' },
+  { value: 'field_alias', label: 'projectMemory.typeFieldAlias' },
+  { value: 'department_alias', label: 'projectMemory.typeDepartmentAlias' },
+  { value: 'enum_dict', label: 'projectMemory.typeEnumDict' },
+  { value: 'date_rule', label: 'projectMemory.typeDateRule' },
+  { value: 'import_mapping', label: 'projectMemory.typeImportMapping' },
+  { value: 'validation_rule', label: 'projectMemory.typeValidationRule' },
+  { value: 'project_doc', label: 'projectMemory.typeProjectDoc' },
 ];
 
 const STATUS_OPTIONS = [
-  { value: 'confirmed', label: '已确认' },
-  { value: 'draft', label: '草稿' },
-  { value: 'disabled', label: '停用' },
+  { value: 'confirmed', label: 'projectMemory.statusConfirmed' },
+  { value: 'draft', label: 'projectMemory.statusDraft' },
+  { value: 'disabled', label: 'projectMemory.statusDisabled' },
 ];
 
 const SOURCE_OPTIONS = [
-  { value: 'manual', label: '人工维护' },
-  { value: 'accepted_ai', label: '采纳 AI' },
-  { value: 'import_doc', label: '导入文档' },
-  { value: 'db_comment', label: '数据库注释' },
-  { value: 'system', label: '系统生成' },
+  { value: 'manual', label: 'projectMemory.sourceManual' },
+  { value: 'accepted_ai', label: 'projectMemory.sourceAcceptedAi' },
+  { value: 'import_doc', label: 'projectMemory.sourceImportDoc' },
+  { value: 'db_comment', label: 'projectMemory.sourceDbComment' },
+  { value: 'system', label: 'projectMemory.sourceSystem' },
 ];
 
 const statusColor: Record<string, string> = {
@@ -79,6 +80,10 @@ function labelOf(options: Array<{ value: string; label: string }>, value: string
 }
 
 export default function ProjectMemoryPanel() {
+  const { t } = useTranslation();
+  const memoryTypeOptions = MEMORY_TYPE_OPTIONS.map(option => ({ value: option.value, label: t(option.label) }));
+  const statusOptions = STATUS_OPTIONS.map(option => ({ value: option.value, label: t(option.label) }));
+  const sourceOptions = SOURCE_OPTIONS.map(option => ({ value: option.value, label: t(option.label) }));
   const { projectId, folderId, currentProject, currentFolder, permissionLoading, hasProjectAction } = useProjectContext();
   const canManageMemory = hasProjectAction('manage_memory');
   const [data, setData] = useState<ProjectMemoryEntry[]>([]);
@@ -117,7 +122,7 @@ export default function ProjectMemoryPanel() {
       setData(res.data.items);
       setTotal(res.data.total);
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '加载项目记忆失败');
+      message.error(err?.response?.data?.detail || t('projectMemory.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -133,7 +138,7 @@ export default function ProjectMemoryPanel() {
 
   const openCreate = () => {
     if (!canManageMemory) {
-      message.warning('当前项目/目录无项目记忆维护权限');
+      message.warning(t('projectMemory.noManagePermission'));
       return;
     }
     setEditing(null);
@@ -150,7 +155,7 @@ export default function ProjectMemoryPanel() {
 
   const openEdit = (record: ProjectMemoryEntry) => {
     if (!canManageMemory) {
-      message.warning('当前项目/目录无项目记忆维护权限');
+      message.warning(t('projectMemory.noManagePermission'));
       return;
     }
     setEditing(record);
@@ -169,11 +174,11 @@ export default function ProjectMemoryPanel() {
 
   const handleSubmit = async (values: ProjectMemoryPayload) => {
     if (!canManageMemory) {
-      message.warning('当前项目/目录无项目记忆维护权限');
+      message.warning(t('projectMemory.noManagePermission'));
       return;
     }
     if (!projectId) {
-      message.warning('请先选择项目');
+      message.warning(t('projectMemory.selectProjectFirst'));
       return;
     }
     setSaving(true);
@@ -186,15 +191,15 @@ export default function ProjectMemoryPanel() {
     try {
       if (editing) {
         await updateProjectMemory(editing.id, payload);
-        message.success('项目记忆已更新');
+        message.success(t('projectMemory.updated'));
       } else {
         await createProjectMemory(payload);
-        message.success('项目记忆已创建');
+        message.success(t('projectMemory.created'));
       }
       setModalOpen(false);
       fetchData();
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '保存项目记忆失败');
+      message.error(err?.response?.data?.detail || t('projectMemory.saveFailed'));
     } finally {
       setSaving(false);
     }
@@ -202,25 +207,25 @@ export default function ProjectMemoryPanel() {
 
   const handleDelete = async (record: ProjectMemoryEntry) => {
     if (!canManageMemory) {
-      message.warning('当前项目/目录无项目记忆维护权限');
+      message.warning(t('projectMemory.noManagePermission'));
       return;
     }
     try {
       await deleteProjectMemory(record.id);
-      message.success('项目记忆已删除');
+      message.success(t('projectMemory.deleted'));
       fetchData();
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '删除项目记忆失败');
+      message.error(err?.response?.data?.detail || t('projectMemory.deleteFailed'));
     }
   };
 
   const openContext = async () => {
     if (!canManageMemory) {
-      message.warning('当前项目/目录无项目记忆维护权限');
+      message.warning(t('projectMemory.noManagePermission'));
       return;
     }
     if (!projectId) {
-      message.warning('请先选择项目');
+      message.warning(t('projectMemory.selectProjectFirst'));
       return;
     }
     setContextLoading(true);
@@ -230,10 +235,10 @@ export default function ProjectMemoryPanel() {
         folder_id: folderId,
         limit: 100,
       });
-      setContextText(res.data.context_text || '当前项目暂无可用的已确认记忆');
+      setContextText(res.data.context_text || t('projectMemory.noConfirmedMemory'));
       setContextOpen(true);
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '生成上下文失败');
+      message.error(err?.response?.data?.detail || t('projectMemory.generateContextFailed'));
     } finally {
       setContextLoading(false);
     }
@@ -241,15 +246,15 @@ export default function ProjectMemoryPanel() {
 
   const columns: ColumnsType<ProjectMemoryEntry> = [
     {
-      title: '类型',
+      title: t('projectMemory.colType'),
       dataIndex: 'memory_type',
       width: 110,
-      render: value => labelOf(MEMORY_TYPE_OPTIONS, value),
+      render: value => t(labelOf(MEMORY_TYPE_OPTIONS, value)),
     },
-    { title: '键', dataIndex: 'key', width: 180, ellipsis: true },
-    { title: '值', dataIndex: 'value', width: 240, ellipsis: true },
+    { title: t('projectMemory.colKey'), dataIndex: 'key', width: 180, ellipsis: true },
+    { title: t('projectMemory.colValue'), dataIndex: 'value', width: 240, ellipsis: true },
     {
-      title: '别名',
+      title: t('projectMemory.colAliases'),
       dataIndex: 'aliases',
       width: 220,
       render: (aliases: string[]) => aliases?.length ? aliases.slice(0, 3).map(alias => (
@@ -257,27 +262,27 @@ export default function ProjectMemoryPanel() {
       )) : '-',
     },
     {
-      title: '来源',
+      title: t('projectMemory.colSource'),
       dataIndex: 'source_type',
       width: 110,
-      render: value => labelOf(SOURCE_OPTIONS, value),
+      render: value => t(labelOf(SOURCE_OPTIONS, value)),
     },
     {
-      title: '置信度',
+      title: t('projectMemory.colConfidence'),
       dataIndex: 'confidence',
       width: 90,
       render: value => `${Math.round(Number(value || 0) * 100)}%`,
     },
     {
-      title: '状态',
+      title: t('projectMemory.colStatus'),
       dataIndex: 'status',
       width: 90,
-      render: value => <Tag color={statusColor[value] || 'default'}>{labelOf(STATUS_OPTIONS, value)}</Tag>,
+      render: value => <Tag color={statusColor[value] || 'default'}>{t(labelOf(STATUS_OPTIONS, value))}</Tag>,
     },
-    { title: '使用次数', dataIndex: 'usage_count', width: 90 },
-    { title: '更新时间', dataIndex: 'updated_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
+    { title: t('projectMemory.colUsageCount'), dataIndex: 'usage_count', width: 90 },
+    { title: t('projectMemory.colUpdatedAt'), dataIndex: 'updated_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
     {
-      title: '操作',
+      title: t('projectMemory.colAction'),
       fixed: 'right',
       width: ACTION_COLUMN_WIDTH,
       render: (_, record) => (
@@ -285,24 +290,24 @@ export default function ProjectMemoryPanel() {
           {canManageMemory ? (
             <>
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(record)}>
-                编辑
+                {t('projectMemory.edit')}
               </Button>
               <Popconfirm
-                title="删除项目记忆"
-                description="删除后不会再参与 AI 上下文。"
-                okText="删除"
-                cancelText="取消"
+                title={t('projectMemory.deleteConfirmTitle')}
+                description={t('projectMemory.deleteConfirmDesc')}
+                okText={t('projectMemory.delete')}
+                cancelText={t('projectMemory.cancel')}
                 okButtonProps={{ danger: true }}
                 onConfirm={() => handleDelete(record)}
               >
                 <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                  删除
+                  {t('projectMemory.delete')}
                 </Button>
               </Popconfirm>
             </>
           ) : (
             <Button type="link" size="small" disabled>
-              无可执行操作
+              {t('projectMemory.noAction')}
             </Button>
           )}
         </Space>
@@ -311,30 +316,30 @@ export default function ProjectMemoryPanel() {
   ];
 
   const scopeText = [
-    currentProject?.project_name || (projectId ? `项目 #${projectId}` : '未选择项目'),
+    currentProject?.project_name || (projectId ? t('projectMemory.projectNo', { id: projectId }) : t('projectMemory.noProjectSelected')),
     currentFolder?.path === '/' ? currentFolder.folder_name : currentFolder?.path,
   ].filter(Boolean).join(' / ');
-  const noManageTip = '当前账号在此项目/目录没有项目记忆维护权限，可联系管理员在“项目权限”中授予“项目记忆维护”。';
+  const noManageTip = t('projectMemory.noManageTip');
   const permissionPending = permissionLoading && !canManageMemory;
   const alertMessage = permissionPending
-    ? '正在校验当前项目记忆权限'
+    ? t('projectMemory.verifyingPermission')
     : canManageMemory
-      ? `当前项目记忆范围：${scopeText}`
+      ? t('projectMemory.scopeMessage', { scope: scopeText })
       : noManageTip;
   const alertDescription = permissionPending
-    ? `当前范围：${scopeText || '未选择项目'}。权限校验完成后会显示可维护动作。`
+    ? t('projectMemory.pendingDescription', { scope: scopeText || t('projectMemory.noProjectSelected') })
     : canManageMemory
-      ? '项目记忆会参与表别名、字段别名、导入映射和表单识别。人工维护记忆优先级最高，AI 采纳结果不会覆盖人工确认内容。'
-      : `当前范围：${scopeText || '未选择项目'}。你仍可查看已授权范围内的记忆；维护、删除和上下文预览需要项目记忆维护权限。`;
+      ? t('projectMemory.manageDescription')
+      : t('projectMemory.viewOnlyDescription', { scope: scopeText || t('projectMemory.noProjectSelected') });
   const emptyText = !projectId
-    ? '请先选择项目空间'
+    ? t('projectMemory.emptySelectProject')
     : permissionPending
-      ? '正在校验当前项目记忆权限'
+      ? t('projectMemory.verifyingPermission')
       : !canManageMemory
-      ? '当前目录无项目记忆维护权限或无可见记忆'
+      ? t('projectMemory.emptyNoPermission')
       : status === 'confirmed'
-        ? '当前范围暂无已确认项目记忆，可新增人工维护记忆，或从 AI 字段推荐、智能导入采纳结果沉淀'
-        : '暂无符合条件的项目记忆';
+        ? t('projectMemory.emptyConfirmed')
+        : t('projectMemory.emptyDefault');
 
   return (
     <>
@@ -348,31 +353,31 @@ export default function ProjectMemoryPanel() {
       <PageToolbar>
         <Select
           allowClear
-          placeholder="记忆类型"
+          placeholder={t('projectMemory.memoryTypePlaceholder')}
           style={{ width: 150 }}
           value={memoryType}
-          options={MEMORY_TYPE_OPTIONS}
+          options={memoryTypeOptions}
           onChange={value => { setMemoryType(value); setPage(1); }}
         />
         <Select
           allowClear
-          placeholder="状态"
+          placeholder={t('projectMemory.statusPlaceholder')}
           style={{ width: 120 }}
           value={status}
-          options={STATUS_OPTIONS}
+          options={statusOptions}
           onChange={value => { setStatus(value); setPage(1); }}
         />
         <Input
           allowClear
           prefix={<SearchOutlined />}
-          placeholder="搜索键/值/别名"
+          placeholder={t('projectMemory.searchPlaceholder')}
           style={{ width: 220 }}
           value={keyword}
           onChange={event => setKeyword(event.target.value)}
           onPressEnter={() => { setPage(1); fetchData(); }}
         />
         <Button type="primary" icon={<SearchOutlined />} onClick={() => { setPage(1); fetchData(); }}>
-          查询
+          {t('projectMemory.search')}
         </Button>
         <Button icon={<ReloadOutlined />} onClick={() => {
           setKeyword('');
@@ -380,16 +385,16 @@ export default function ProjectMemoryPanel() {
           setStatus('confirmed');
           setPage(1);
         }}>
-          重置
+          {t('projectMemory.reset')}
         </Button>
-        <Tooltip title={!canManageMemory ? noManageTip : '预览当前项目/目录提供给 AI 的已确认上下文'}>
+        <Tooltip title={!canManageMemory ? noManageTip : t('projectMemory.contextPreviewTip')}>
           <Button icon={<ReloadOutlined />} loading={contextLoading} disabled={!canManageMemory || permissionLoading} onClick={openContext}>
-            上下文预览
+            {t('projectMemory.contextPreview')}
           </Button>
         </Tooltip>
-        <Tooltip title={!canManageMemory ? noManageTip : '新增人工维护记忆，人工记忆优先级高于 AI 采纳结果'}>
+        <Tooltip title={!canManageMemory ? noManageTip : t('projectMemory.createMemoryTip')}>
           <Button type="primary" icon={<PlusOutlined />} disabled={!canManageMemory || permissionLoading} onClick={openCreate}>
-            新增记忆
+            {t('projectMemory.createMemory')}
           </Button>
         </Tooltip>
       </PageToolbar>
@@ -404,7 +409,7 @@ export default function ProjectMemoryPanel() {
           current: page,
           pageSize,
           total,
-          showTotal: count => `共 ${count} 条`,
+          showTotal: count => t('projectMemory.total', { count }),
           onChange: (nextPage, nextPageSize) => {
             setPage(nextPage);
             setPageSize(nextPageSize);
@@ -414,12 +419,12 @@ export default function ProjectMemoryPanel() {
       />
 
       <Modal
-        title={editing ? '编辑项目记忆' : '新增项目记忆'}
+        title={editing ? t('projectMemory.modalEditTitle') : t('projectMemory.modalCreateTitle')}
         open={modalOpen}
         onCancel={() => setModalOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={saving}
-        okText="保存"
+        okText={t('projectMemory.save')}
         width={720}
         destroyOnClose
       >
@@ -428,44 +433,44 @@ export default function ProjectMemoryPanel() {
           layout="vertical"
           onFinish={handleSubmit}
         >
-          <Form.Item name="memory_type" label="记忆类型" rules={[{ required: true, message: '请选择记忆类型' }]}>
-            <Select options={MEMORY_TYPE_OPTIONS} />
+          <Form.Item name="memory_type" label={t('projectMemory.fieldMemoryType')} rules={[{ required: true, message: t('projectMemory.ruleMemoryType') }]}>
+            <Select options={memoryTypeOptions} />
           </Form.Item>
-          <Form.Item name="key" label="键" rules={[{ required: true, message: '请输入键' }]}>
-            <Input maxLength={255} placeholder="例如：xzqhdm、t_gov_dept、住建" />
+          <Form.Item name="key" label={t('projectMemory.fieldKey')} rules={[{ required: true, message: t('projectMemory.ruleKey') }]}>
+            <Input maxLength={255} placeholder={t('projectMemory.keyPlaceholder')} />
           </Form.Item>
-          <Form.Item name="value" label="值" rules={[{ required: true, message: '请输入值' }]}>
-            <Input.TextArea rows={3} maxLength={2000} placeholder="例如：行政区划代码、政务部门信息表、住房和城乡建设局" />
+          <Form.Item name="value" label={t('projectMemory.fieldValue')} rules={[{ required: true, message: t('projectMemory.ruleValue') }]}>
+            <Input.TextArea rows={3} maxLength={2000} placeholder={t('projectMemory.valuePlaceholder')} />
           </Form.Item>
-          <Form.Item name="aliases" label="别名">
-            <Select mode="tags" placeholder="输入别名后回车" />
+          <Form.Item name="aliases" label={t('projectMemory.fieldAliases')}>
+            <Select mode="tags" placeholder={t('projectMemory.aliasesPlaceholder')} />
           </Form.Item>
           <Space style={{ width: '100%' }} size={16} align="start">
-            <Form.Item name="source_type" label="来源" style={{ flex: 1 }}>
-              <Select options={SOURCE_OPTIONS} />
+            <Form.Item name="source_type" label={t('projectMemory.fieldSource')} style={{ flex: 1 }}>
+              <Select options={sourceOptions} />
             </Form.Item>
-            <Form.Item name="confidence" label="置信度" style={{ width: 160 }}>
+            <Form.Item name="confidence" label={t('projectMemory.fieldConfidence')} style={{ width: 160 }}>
               <InputNumber min={0} max={1} step={0.05} style={{ width: '100%' }} />
             </Form.Item>
-            <Form.Item name="status" label="状态" style={{ width: 140 }}>
-              <Select options={STATUS_OPTIONS} />
+            <Form.Item name="status" label={t('projectMemory.fieldStatus')} style={{ width: 140 }}>
+              <Select options={statusOptions} />
             </Form.Item>
           </Space>
           <Alert
             type="info"
             showIcon
             style={{ marginBottom: 16 }}
-            message="人工维护优先"
-            description="当同一项目、目录、类型和键已经存在人工维护记忆时，后续 AI 采纳结果只会保留人工记忆，不会自动覆盖。"
+            message={t('projectMemory.manualPriorityTitle')}
+            description={t('projectMemory.manualPriorityDesc')}
           />
-          <Form.Item name="remark" label="备注">
+          <Form.Item name="remark" label={t('projectMemory.fieldRemark')}>
             <Input.TextArea rows={2} maxLength={500} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title="AI 上下文预览"
+        title={t('projectMemory.contextModalTitle')}
         open={contextOpen}
         onCancel={() => setContextOpen(false)}
         footer={null}

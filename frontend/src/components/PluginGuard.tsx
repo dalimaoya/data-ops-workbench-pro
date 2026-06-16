@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Result, Button, Spin } from 'antd';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import { StopOutlined } from '@ant-design/icons';
 import { api } from '../api/request';
 
@@ -18,6 +19,7 @@ interface PluginInfo {
 }
 
 export default function PluginGuard({ pluginId, children, requireLicense = true }: PluginGuardProps) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [plugin, setPlugin] = useState<PluginInfo | null>(null);
   const [checked, setChecked] = useState(false);
@@ -67,9 +69,9 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
     return (
       <Result
         status="warning"
-        title="插件状态校验失败"
-        subTitle="暂时无法确认插件启用和账号授权状态，请稍后重试"
-        extra={<Button type="primary" onClick={retryCheck}>重新校验</Button>}
+        title={t('pluginGuard.checkFailedTitle')}
+        subTitle={t('pluginGuard.checkFailedSubTitle')}
+        extra={<Button type="primary" onClick={retryCheck}>{t('pluginGuard.recheck')}</Button>}
       />
     );
   }
@@ -78,9 +80,9 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
     return (
       <Result
         icon={<StopOutlined style={{ color: '#ff4d4f' }} />}
-        title="该插件未启用"
-        subTitle="请前往插件管理开启此功能"
-        extra={<Button type="primary" onClick={() => navigate('/plugin-center')}>前往插件管理</Button>}
+        title={t('pluginGuard.notEnabledTitle')}
+        subTitle={t('pluginGuard.notEnabledSubTitle')}
+        extra={<Button type="primary" onClick={() => navigate('/plugin-center')}>{t('pluginGuard.goToPluginManagement')}</Button>}
       />
     );
   }
@@ -89,9 +91,9 @@ export default function PluginGuard({ pluginId, children, requireLicense = true 
     return (
       <Result
         status="403"
-        title="当前账号未开通此功能"
-        subTitle={`插件标识：${pluginId}，请激活或联系管理员开通`}
-        extra={<Button onClick={() => navigate('/about')}>前往激活</Button>}
+        title={t('pluginGuard.notAuthorizedTitle')}
+        subTitle={t('pluginGuard.notAuthorizedSubTitle', { pluginId })}
+        extra={<Button onClick={() => navigate('/about')}>{t('pluginGuard.goToActivate')}</Button>}
       />
     );
   }

@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   Modal, Input, Button, Table, Tag, Space, Alert, Statistic, Row, Col, message, Spin, Typography,
   Radio, Checkbox,
@@ -37,6 +38,7 @@ interface AIBatchFillPanelProps {
 type ScopeType = 'single' | 'multi' | 'global';
 
 export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAlias }: AIBatchFillPanelProps) {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [ruleText, setRuleText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -66,14 +68,14 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
             setSelectedTableIds([tableConfigId]);
           }
         })
-        .catch(() => message.error('获取纳管表列表失败'))
+        .catch(() => message.error(t('aiBatchFill.fetchTablesFailed')))
         .finally(() => setLoadingTables(false));
     }
   }, [scope]);
 
   const handlePreview = async () => {
     if (!ruleText.trim()) {
-      message.warning('请输入修改规则');
+      message.warning(t('aiBatchFill.enterRule'));
       return;
     }
 
@@ -87,7 +89,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
         setPreviewData(res.data.data);
       } catch (e: unknown) {
         const err = e as { response?: { data?: { detail?: string } } };
-        setError(err?.response?.data?.detail || '规则解析失败，请检查输入');
+        setError(err?.response?.data?.detail || t('aiBatchFill.parseFailedCheckInput'));
       } finally {
         setLoading(false);
       }
@@ -95,7 +97,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
       // Multi-table preview
       const ids = scope === 'global' ? [] : selectedTableIds;
       if (scope === 'multi' && ids.length === 0) {
-        message.warning('请至少选择一张表');
+        message.warning(t('aiBatchFill.selectAtLeastOneTable'));
         return;
       }
 
@@ -112,7 +114,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
         setMultiPreview(res.data.data);
       } catch (e: unknown) {
         const err = e as { response?: { data?: { detail?: string } } };
-        setError(err?.response?.data?.detail || '多表规则解析失败');
+        setError(err?.response?.data?.detail || t('aiBatchFill.multiParseFailed'));
       } finally {
         setLoading(false);
       }
@@ -124,12 +126,12 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
     setApplying(true);
     try {
       const res = await batchFillApply(tableConfigId, previewData.changes);
-      message.success(`已生成修改任务，正在跳转到差异预览...`);
+      message.success(t('aiBatchFill.taskCreatedRedirecting'));
       onClose();
       navigate(`/data-maintenance/diff/${res.data.task_id}`);
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } };
-      message.error(err?.response?.data?.detail || '应用修改失败');
+      message.error(err?.response?.data?.detail || t('aiBatchFill.applyFailed'));
     } finally {
       setApplying(false);
     }
@@ -144,10 +146,10 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
         confirmedTableIds.map(id => ({ table_id: id, confirmed: true })),
       );
       setMultiConfirmResults(res.data.data.results);
-      message.success('多表回写完成');
+      message.success(t('aiBatchFill.multiWritebackDone'));
     } catch (e: unknown) {
       const err = e as { response?: { data?: { detail?: string } } };
-      message.error(err?.response?.data?.detail || '多表回写失败');
+      message.error(err?.response?.data?.detail || t('aiBatchFill.multiWritebackFailed'));
     } finally {
       setMultiConfirming(false);
     }
@@ -180,36 +182,36 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
   };
 
   const exampleRules = [
-    '部门是华北区的，负责人改为李明',
-    '所有记录的备注改为"已处理"',
-    '把负责人中的张三换成李四',
-    '清空所有备注字段',
-    '所有金额增加10%',
+    t('aiBatchFill.exampleRule1'),
+    t('aiBatchFill.exampleRule2'),
+    t('aiBatchFill.exampleRule3'),
+    t('aiBatchFill.exampleRule4'),
+    t('aiBatchFill.exampleRule5'),
   ];
 
   const columns = [
     {
-      title: '行号',
+      title: t('aiBatchFill.colRowNumber'),
       dataIndex: 'row_index',
       key: 'row_index',
       width: 70,
       render: (v: number) => v + 1,
     },
     {
-      title: '主键',
+      title: t('aiBatchFill.colPrimaryKey'),
       dataIndex: 'pk_value',
       key: 'pk_value',
       width: 120,
       ellipsis: true,
     },
     {
-      title: '字段',
+      title: t('aiBatchFill.colField'),
       dataIndex: 'field_alias',
       key: 'field_alias',
       width: 120,
     },
     {
-      title: '原值',
+      title: t('aiBatchFill.colOldValue'),
       dataIndex: 'old_value',
       key: 'old_value',
       width: 160,
@@ -220,7 +222,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
       ),
     },
     {
-      title: '新值',
+      title: t('aiBatchFill.colNewValue'),
       dataIndex: 'new_value',
       key: 'new_value',
       width: 160,
@@ -240,10 +242,10 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
       title={
         <Space>
           <RobotOutlined style={{ color: '#1677ff' }} />
-          <span>🤖 AI 批量修改</span>
+          <span>{t('aiBatchFill.title')}</span>
           {scope === 'single' && tableAlias && <Tag>{tableAlias}</Tag>}
-          {scope === 'multi' && <Tag color="blue">多表模式</Tag>}
-          {scope === 'global' && <Tag color="purple">全局模式</Tag>}
+          {scope === 'multi' && <Tag color="blue">{t('aiBatchFill.multiMode')}</Tag>}
+          {scope === 'global' && <Tag color="purple">{t('aiBatchFill.globalMode')}</Tag>}
         </Space>
       }
       open={open}
@@ -255,7 +257,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
       {/* ── Multi-table diff view ── */}
       {multiPreview && !previewData && (
         <MultiTableDiffNavigator
-          sourceLabel="AI 批量修改"
+          sourceLabel={t('aiBatchFill.sourceLabel')}
           summary={multiPreview.summary}
           tables={multiPreview.tables as TableDiffData[]}
           onConfirm={handleMultiConfirm}
@@ -270,16 +272,16 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
         <>
           {/* Scope Selection */}
           <div style={{ marginBottom: 16, padding: '12px 16px', background: '#fafafa', borderRadius: 8 }}>
-            <Text strong style={{ display: 'block', marginBottom: 8 }}>生效范围：</Text>
+            <Text strong style={{ display: 'block', marginBottom: 8 }}>{t('aiBatchFill.scopeLabel')}</Text>
             <Radio.Group value={scope} onChange={handleScopeChange}>
               <Radio value="single">
-                <TableOutlined /> 单表（当前表{tableAlias ? `：${tableAlias}` : ''}）
+                <TableOutlined /> {tableAlias ? t('aiBatchFill.scopeSingleWithAlias', { alias: tableAlias }) : t('aiBatchFill.scopeSingle')}
               </Radio>
               <Radio value="multi">
-                <TableOutlined /> 多表（勾选多张纳管表）
+                <TableOutlined /> {t('aiBatchFill.scopeMulti')}
               </Radio>
               <Radio value="global">
-                <GlobalOutlined /> 全局（所有纳管表）
+                <GlobalOutlined /> {t('aiBatchFill.scopeGlobal')}
               </Radio>
             </Radio.Group>
 
@@ -293,27 +295,27 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                     <BatchActionBar
                       visible={managedTables.length > 0}
                       selectedCount={selectedTableIds.length}
-                      label={`已选 ${selectedTableIds.length} 张表`}
-                      clearText="取消选择"
+                      label={t('aiBatchFill.selectedCount', { n: selectedTableIds.length })}
+                      clearText={t('aiBatchFill.deselect')}
                       onClear={() => setSelectedTableIds([])}
                       actions={(
                         <>
                           <Button
                             size="small"
-                            onClick={() => setSelectedTableIds(managedTables.map(t => t.id))}
+                            onClick={() => setSelectedTableIds(managedTables.map(tbl => tbl.id))}
                           >
-                            全选
+                            {t('aiBatchFill.selectAll')}
                           </Button>
                           <Button
                             size="small"
                             onClick={() => {
                                 const inverted = managedTables
-                                .filter(t => !selectedTableIds.includes(t.id))
-                                .map(t => t.id);
+                                .filter(tbl => !selectedTableIds.includes(tbl.id))
+                                .map(tbl => tbl.id);
                               setSelectedTableIds(inverted);
                             }}
                           >
-                            反选
+                            {t('aiBatchFill.invertSelection')}
                           </Button>
                         </>
                       )}
@@ -323,11 +325,11 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                       onChange={(vals) => setSelectedTableIds(vals as number[])}
                       style={{ display: 'flex', flexDirection: 'column', gap: 4 }}
                     >
-                      {managedTables.map(t => (
-                        <Checkbox key={t.id} value={t.id}>
-                          {t.table_alias || t.table_name}
+                      {managedTables.map(tbl => (
+                        <Checkbox key={tbl.id} value={tbl.id}>
+                          {tbl.table_alias || tbl.table_name}
                           <Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>
-                            ({t.table_name})
+                            ({tbl.table_name})
                           </Text>
                         </Checkbox>
                       ))}
@@ -340,7 +342,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
             {scope === 'global' && (
               <Alert
                 type="warning"
-                message="全局模式将对所有已启用的纳管表执行修改规则"
+                message={t('aiBatchFill.globalModeWarning')}
                 style={{ marginTop: 8 }}
                 showIcon
               />
@@ -349,9 +351,9 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
 
           {/* Rule Input */}
           <div style={{ marginBottom: 16 }}>
-            <Text strong style={{ display: 'block', marginBottom: 8 }}>描述修改规则：</Text>
+            <Text strong style={{ display: 'block', marginBottom: 8 }}>{t('aiBatchFill.describeRuleLabel')}</Text>
             <TextArea
-              placeholder={'例如：把所有部门是"华北区"的记录，负责人改成"李明"'}
+              placeholder={t('aiBatchFill.rulePlaceholder')}
               value={ruleText}
               onChange={e => setRuleText(e.target.value)}
               onPressEnter={e => {
@@ -365,7 +367,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
             />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ fontSize: 12, color: '#999' }}>
-                <ThunderboltOutlined /> 示例：
+                <ThunderboltOutlined /> {t('aiBatchFill.examplesLabel')}
                 {exampleRules.map((rule, i) => (
                   <Button
                     key={i}
@@ -385,7 +387,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                 onClick={handlePreview}
                 disabled={!ruleText.trim()}
               >
-                预览修改
+                {t('aiBatchFill.previewChanges')}
               </Button>
             </div>
           </div>
@@ -394,7 +396,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
           {error && (
             <Alert
               type="error"
-              message="规则解析失败"
+              message={t('aiBatchFill.parseFailed')}
               description={<pre style={{ whiteSpace: 'pre-wrap', margin: 0, fontSize: 13 }}>{error}</pre>}
               showIcon
               closable
@@ -406,7 +408,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
           {/* Loading */}
           {loading && (
             <div style={{ textAlign: 'center', padding: '32px 0' }}>
-              <Spin size="large" tip={scope === 'single' ? '正在解析修改规则...' : '正在解析多表修改规则...'} />
+              <Spin size="large" tip={scope === 'single' ? t('aiBatchFill.parsingRule') : t('aiBatchFill.parsingMultiRule')} />
             </div>
           )}
 
@@ -417,10 +419,10 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                 type="info"
                 message={
                   <Space>
-                    <span>📝 规则解析：</span>
+                    <span>{t('aiBatchFill.ruleParseLabel')}</span>
                     <Text strong>{previewData.explanation}</Text>
                     <Tag color={previewData.engine === 'llm' ? 'purple' : 'blue'}>
-                      {previewData.engine === 'llm' ? '🧠 AI 解析' : '⚡ 规则引擎'}
+                      {previewData.engine === 'llm' ? t('aiBatchFill.engineLlm') : t('aiBatchFill.engineRule')}
                     </Tag>
                   </Space>
                 }
@@ -430,17 +432,17 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
               <Row gutter={16} style={{ marginBottom: 16 }}>
                 <Col span={8}>
                   <Statistic
-                    title="影响记录数"
+                    title={t('aiBatchFill.statAffectedRows')}
                     value={previewData.affected_rows}
-                    suffix="条"
+                    suffix={t('aiBatchFill.unitRows')}
                     valueStyle={{ color: previewData.affected_rows > 0 ? '#1677ff' : '#999' }}
                   />
                 </Col>
                 <Col span={8}>
-                  <Statistic title="修改字段数" value={previewData.affected_fields} suffix="个" />
+                  <Statistic title={t('aiBatchFill.statAffectedFields')} value={previewData.affected_fields} suffix={t('aiBatchFill.unitFields')} />
                 </Col>
                 <Col span={8}>
-                  <Statistic title="总变更数" value={previewData.total_changes} suffix="处" />
+                  <Statistic title={t('aiBatchFill.statTotalChanges')} value={previewData.total_changes} suffix={t('aiBatchFill.unitChanges')} />
                 </Col>
               </Row>
 
@@ -459,7 +461,7 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
                   {previewData.total_changes > 500 && (
                     <Alert
                       type="warning"
-                      message={`变更较多（共 ${previewData.total_changes} 处），当前仅展示前 500 条预览`}
+                      message={t('aiBatchFill.tooManyChanges', { n: previewData.total_changes })}
                       style={{ marginBottom: 16 }}
                       showIcon
                     />
@@ -467,30 +469,30 @@ export default function AIBatchFillPanel({ open, onClose, tableConfigId, tableAl
 
                   <Alert
                     type="warning"
-                    message="⚠️ 修改后将进入差异预览，确认无误后再回写"
-                    description="系统会自动创建备份，确认后通过标准回写流程写入数据库"
+                    message={t('aiBatchFill.writebackWarningTitle')}
+                    description={t('aiBatchFill.writebackWarningDesc')}
                     style={{ marginBottom: 16 }}
                     showIcon
                   />
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                    <Button onClick={handleClose} icon={<CloseOutlined />}>取消</Button>
-                    <Button onClick={handleReset} icon={<EditOutlined />}>✏️ 调整规则</Button>
+                    <Button onClick={handleClose} icon={<CloseOutlined />}>{t('aiBatchFill.cancel')}</Button>
+                    <Button onClick={handleReset} icon={<EditOutlined />}>{t('aiBatchFill.adjustRule')}</Button>
                     <Button
                       type="primary"
                       icon={<CheckCircleOutlined />}
                       loading={applying}
                       onClick={handleApply}
                     >
-                      ✅ 确认修改并预览差异
+                      {t('aiBatchFill.confirmAndPreview')}
                     </Button>
                   </div>
                 </>
               ) : (
                 <Alert
                   type="info"
-                  message="没有匹配的记录"
-                  description="当前规则未匹配到需要修改的数据，请调整规则后重试"
+                  message={t('aiBatchFill.noMatchTitle')}
+                  description={t('aiBatchFill.noMatchDesc')}
                   showIcon
                 />
               )}

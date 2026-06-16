@@ -1,4 +1,6 @@
 import { Alert, Descriptions, Space, Table, Tag, Typography } from 'antd';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import type { FormSchema } from './FormSchemaRenderer';
 
 const { Text } = Typography;
@@ -68,18 +70,18 @@ interface FormSubmissionPreviewProps {
   } | null;
 }
 
-function valueText(value: unknown) {
+function valueText(value: unknown, t: TFunction) {
   if (value === null || value === undefined || value === '') return '-';
-  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'boolean') return value ? t('formSubmissionPreview.yes') : t('formSubmissionPreview.no');
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
 
-function statusTag(status?: string) {
-  if (status === 'editable') return <Tag color="green">已填写</Tag>;
-  if (status === 'readonly') return <Tag color="orange">只读字段</Tag>;
-  if (status === 'unknown') return <Tag color="red">未识别</Tag>;
-  return <Tag>未填写</Tag>;
+function statusTag(status: string | undefined, t: TFunction) {
+  if (status === 'editable') return <Tag color="green">{t('formSubmissionPreview.statusFilled')}</Tag>;
+  if (status === 'readonly') return <Tag color="orange">{t('formSubmissionPreview.statusReadonly')}</Tag>;
+  if (status === 'unknown') return <Tag color="red">{t('formSubmissionPreview.statusUnknown')}</Tag>;
+  return <Tag>{t('formSubmissionPreview.statusEmpty')}</Tag>;
 }
 
 function fieldsFromSchema(schema?: FormSchema | null, data?: Record<string, unknown> | null): PreviewField[] {
@@ -105,6 +107,7 @@ export default function FormSubmissionPreview({
   diff,
   validation,
 }: FormSubmissionPreviewProps) {
+  const { t } = useTranslation();
   const fields = diff?.fields?.length ? diff.fields : fieldsFromSchema(schema, data);
   const summary = diff?.summary || validation?.summary || {};
   const writeback = diff?.writeback_preview;
@@ -113,9 +116,9 @@ export default function FormSubmissionPreview({
   const warnings = validation?.warnings || [];
   const periodAuditText = periodAudit
     ? [
-        `提交周期：${periodAudit.submission_period_label || '-'}`,
-        `当前周期：${periodAudit.task_current_period_label || '-'}`,
-        `阶段：${periodAudit.audit_stage || '-'}`,
+        t('formSubmissionPreview.submissionPeriodLine', { value: periodAudit.submission_period_label || '-' }),
+        t('formSubmissionPreview.currentPeriodLine', { value: periodAudit.task_current_period_label || '-' }),
+        t('formSubmissionPreview.stageLine', { value: periodAudit.audit_stage || '-' }),
       ].join('；')
     : '';
 
@@ -124,29 +127,29 @@ export default function FormSubmissionPreview({
       <Alert
         type={validation?.valid === false ? 'error' : warnings.length ? 'warning' : 'success'}
         showIcon
-        message={validation?.valid === false ? '校验未通过' : warnings.length ? '存在需确认项' : '校验通过'}
+        message={validation?.valid === false ? t('formSubmissionPreview.validationFailed') : warnings.length ? t('formSubmissionPreview.hasConfirmItems') : t('formSubmissionPreview.validationPassed')}
         description={[
           ...errors.map(item => item.message),
           ...warnings.map(item => item.message),
-        ].filter(Boolean).join('；') || '当前提交已生成字段级预览。'}
+        ].filter(Boolean).join('；') || t('formSubmissionPreview.fieldPreviewGenerated')}
       />
       <Descriptions size="small" bordered column={3}>
-        <Descriptions.Item label="字段数">{String(summary.field_count ?? fields.length)}</Descriptions.Item>
-        <Descriptions.Item label="已填字段">{String(summary.submitted_field_count ?? summary.filled_count ?? 0)}</Descriptions.Item>
-        <Descriptions.Item label="必填缺失">{String(summary.error_count ?? errors.length)}</Descriptions.Item>
+        <Descriptions.Item label={t('formSubmissionPreview.fieldCount')}>{String(summary.field_count ?? fields.length)}</Descriptions.Item>
+        <Descriptions.Item label={t('formSubmissionPreview.filledFields')}>{String(summary.submitted_field_count ?? summary.filled_count ?? 0)}</Descriptions.Item>
+        <Descriptions.Item label={t('formSubmissionPreview.requiredMissing')}>{String(summary.error_count ?? errors.length)}</Descriptions.Item>
       </Descriptions>
       {periodAudit ? (
         <>
           <Alert
             type={periodAudit.is_backfill ? 'warning' : 'info'}
             showIcon
-            message={periodAudit.is_backfill ? '补填审计已记录' : '周期审计已记录'}
+            message={periodAudit.is_backfill ? t('formSubmissionPreview.backfillAuditRecorded') : t('formSubmissionPreview.periodAuditRecorded')}
             description={periodAudit.warning || periodAuditText}
           />
           <Descriptions size="small" bordered column={3}>
-            <Descriptions.Item label="补填标记">{periodAudit.is_backfill ? '是' : '否'}</Descriptions.Item>
-            <Descriptions.Item label="提交周期">{periodAudit.submission_period_label || '-'}</Descriptions.Item>
-            <Descriptions.Item label="当前周期">{periodAudit.task_current_period_label || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.backfillFlag')}>{periodAudit.is_backfill ? t('formSubmissionPreview.yes') : t('formSubmissionPreview.no')}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.submissionPeriod')}>{periodAudit.submission_period_label || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.currentPeriod')}>{periodAudit.task_current_period_label || '-'}</Descriptions.Item>
           </Descriptions>
         </>
       ) : null}
@@ -155,21 +158,21 @@ export default function FormSubmissionPreview({
           <Alert
             type={writeback.can_writeback ? 'info' : 'warning'}
             showIcon
-            message="回写预演"
-            description={writeback.can_writeback ? '已生成回写前预演；当前不会写入真实表。' : '当前提交还不能直接回写，请先处理缺失主键或配置限制。'}
+            message={t('formSubmissionPreview.writebackDryRun')}
+            description={writeback.can_writeback ? t('formSubmissionPreview.writebackDryRunDone') : t('formSubmissionPreview.writebackBlocked')}
           />
           <Descriptions size="small" bordered column={2}>
-            <Descriptions.Item label="目标表">{writeback.target?.table_alias || writeback.target?.table_name || '-'}</Descriptions.Item>
-            <Descriptions.Item label="操作判断">{writeback.operation_type || '-'}</Descriptions.Item>
-            <Descriptions.Item label="候选字段">{String(writeback.summary?.writable_field_count ?? 0)}</Descriptions.Item>
-            <Descriptions.Item label="缺失主键">{(writeback.missing_primary_key_fields || []).join(', ') || '无'}</Descriptions.Item>
-            <Descriptions.Item label="自增主键">{(writeback.auto_generated_primary_key_fields || []).join(', ') || '无'}</Descriptions.Item>
-            <Descriptions.Item label="生成备份">{writeback.summary?.requires_backup ? '需要' : '不需要'}</Descriptions.Item>
-            <Descriptions.Item label="真实写入">{writeback.will_write ? '会写入' : '不会写入'}</Descriptions.Item>
-            <Descriptions.Item label="备份版本">{writeback.backup?.backup_version_no || '-'}</Descriptions.Item>
-            <Descriptions.Item label="备份表">{writeback.backup?.backup_table_name || '-'}</Descriptions.Item>
-            <Descriptions.Item label="执行状态">{writeback.executed?.status || '-'}</Descriptions.Item>
-            <Descriptions.Item label="影响行数">{String((writeback.executed?.inserted_row_count || 0) + (writeback.executed?.updated_row_count || 0))}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.targetTable')}>{writeback.target?.table_alias || writeback.target?.table_name || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.operationDecision')}>{writeback.operation_type || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.candidateFields')}>{String(writeback.summary?.writable_field_count ?? 0)}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.missingPrimaryKey')}>{(writeback.missing_primary_key_fields || []).join(', ') || t('formSubmissionPreview.none')}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.autoPrimaryKey')}>{(writeback.auto_generated_primary_key_fields || []).join(', ') || t('formSubmissionPreview.none')}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.generateBackup')}>{writeback.summary?.requires_backup ? t('formSubmissionPreview.required') : t('formSubmissionPreview.notRequired')}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.realWrite')}>{writeback.will_write ? t('formSubmissionPreview.willWrite') : t('formSubmissionPreview.willNotWrite')}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.backupVersion')}>{writeback.backup?.backup_version_no || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.backupTable')}>{writeback.backup?.backup_table_name || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.executeStatus')}>{writeback.executed?.status || '-'}</Descriptions.Item>
+            <Descriptions.Item label={t('formSubmissionPreview.affectedRows')}>{String((writeback.executed?.inserted_row_count || 0) + (writeback.executed?.updated_row_count || 0))}</Descriptions.Item>
           </Descriptions>
         </>
       ) : null}
@@ -180,7 +183,7 @@ export default function FormSubmissionPreview({
         dataSource={fields}
         columns={[
           {
-            title: '字段',
+            title: t('formSubmissionPreview.columnField'),
             dataIndex: 'field_alias',
             key: 'field_alias',
             width: 180,
@@ -192,24 +195,24 @@ export default function FormSubmissionPreview({
             ),
           },
           {
-            title: '类型',
+            title: t('formSubmissionPreview.columnType'),
             dataIndex: 'db_data_type',
             key: 'db_data_type',
             width: 110,
             render: (value?: string) => value || '-',
           },
           {
-            title: '状态',
+            title: t('formSubmissionPreview.columnStatus'),
             dataIndex: 'status',
             key: 'status',
             width: 110,
-            render: statusTag,
+            render: (status?: string) => statusTag(status, t),
           },
           {
-            title: '填报值',
+            title: t('formSubmissionPreview.columnValue'),
             dataIndex: 'value',
             key: 'value',
-            render: valueText,
+            render: (value: unknown) => valueText(value, t),
           },
         ]}
         scroll={{ x: 680, y: 280 }}

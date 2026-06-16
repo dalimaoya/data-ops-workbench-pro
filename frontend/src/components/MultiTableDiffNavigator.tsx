@@ -6,6 +6,7 @@
  */
 
 import { useState, useMemo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   Card, Table, Tag, Space, Button, Alert, Statistic, Row, Col,
   Progress, Typography, Descriptions, Result, Divider, Badge,
@@ -74,7 +75,7 @@ export interface MultiDiffProps {
 }
 
 export default function MultiTableDiffNavigator({
-  sourceLabel = 'AI 批量修改',
+  sourceLabel,
   summary,
   tables,
   onConfirm,
@@ -82,6 +83,8 @@ export default function MultiTableDiffNavigator({
   confirming = false,
   confirmResults,
 }: MultiDiffProps) {
+  const { t } = useTranslation();
+  const effectiveSourceLabel = sourceLabel ?? t('multiTableDiff.defaultSourceLabel');
   // Only show tables with actual changes
   const changeTables = useMemo(
     () => tables.filter(t => t.status === 'has_changes'),
@@ -133,12 +136,12 @@ export default function MultiTableDiffNavigator({
           status={overallStatus}
           title={
             overallStatus === 'success'
-              ? '多表回写全部成功'
+              ? t('multiTableDiff.writebackAllSuccess')
               : overallStatus === 'error'
-              ? '多表回写失败'
-              : '多表回写部分成功'
+              ? t('multiTableDiff.writebackFailed')
+              : t('multiTableDiff.writebackPartialSuccess')
           }
-          subTitle={`成功 ${successCount} 张表，失败 ${failCount} 张表`}
+          subTitle={t('multiTableDiff.resultSubTitle', { successCount, failCount })}
         />
         <Table
           size="small"
@@ -146,22 +149,22 @@ export default function MultiTableDiffNavigator({
           rowKey="table_id"
           pagination={false}
           columns={[
-            { title: '表名', dataIndex: 'table_name', key: 'table_name' },
+            { title: t('multiTableDiff.tableName'), dataIndex: 'table_name', key: 'table_name' },
             {
-              title: '状态', dataIndex: 'status', key: 'status',
+              title: t('multiTableDiff.status'), dataIndex: 'status', key: 'status',
               render: (s: string) => (
                 <Tag color={s === 'success' ? 'green' : s === 'skipped' ? 'default' : 'red'}>
-                  {s === 'success' ? '✅ 成功' : s === 'skipped' ? '⏭ 跳过' : '❌ 失败'}
+                  {s === 'success' ? t('multiTableDiff.resultSuccess') : s === 'skipped' ? t('multiTableDiff.resultSkipped') : t('multiTableDiff.resultFailed')}
                 </Tag>
               ),
             },
-            { title: '更新行数', dataIndex: 'updated', key: 'updated', render: (v?: number) => v ?? '-' },
-            { title: '失败行数', dataIndex: 'failed', key: 'failed', render: (v?: number) => v ?? '-' },
-            { title: '错误信息', dataIndex: 'error', key: 'error', render: (v?: string | null) => v || '-' },
+            { title: t('multiTableDiff.updatedRows'), dataIndex: 'updated', key: 'updated', render: (v?: number) => v ?? '-' },
+            { title: t('multiTableDiff.failedRows'), dataIndex: 'failed', key: 'failed', render: (v?: number) => v ?? '-' },
+            { title: t('multiTableDiff.errorMessage'), dataIndex: 'error', key: 'error', render: (v?: string | null) => v || '-' },
           ]}
         />
         <div style={{ textAlign: 'right', marginTop: 16 }}>
-          <Button onClick={onCancel}>关闭</Button>
+          <Button onClick={onCancel}>{t('multiTableDiff.close')}</Button>
         </div>
       </Card>
     );
@@ -170,27 +173,27 @@ export default function MultiTableDiffNavigator({
   // ── Columns for the detail diff table ──
   const detailColumns = [
     {
-      title: '行号',
+      title: t('multiTableDiff.rowNumber'),
       dataIndex: 'row_index',
       key: 'row_index',
       width: 70,
       render: (v: number) => v + 1,
     },
     {
-      title: '主键',
+      title: t('multiTableDiff.primaryKey'),
       dataIndex: 'pk_value',
       key: 'pk_value',
       width: 120,
       ellipsis: true,
     },
     {
-      title: '字段',
+      title: t('multiTableDiff.field'),
       dataIndex: 'field_alias',
       key: 'field_alias',
       width: 120,
     },
     {
-      title: '原值',
+      title: t('multiTableDiff.oldValue'),
       dataIndex: 'old_value',
       key: 'old_value',
       width: 180,
@@ -201,7 +204,7 @@ export default function MultiTableDiffNavigator({
       ),
     },
     {
-      title: '新值',
+      title: t('multiTableDiff.newValue'),
       dataIndex: 'new_value',
       key: 'new_value',
       width: 180,
@@ -220,8 +223,8 @@ export default function MultiTableDiffNavigator({
         <Row gutter={16} align="middle">
           <Col>
             <ThunderboltOutlined style={{ fontSize: 20, color: '#1677ff', marginRight: 8 }} />
-            <Text strong style={{ fontSize: 16 }}>多表变更对比</Text>
-            <Tag color="blue" style={{ marginLeft: 8 }}>{sourceLabel}</Tag>
+            <Text strong style={{ fontSize: 16 }}>{t('multiTableDiff.title')}</Text>
+            <Tag color="blue" style={{ marginLeft: 8 }}>{effectiveSourceLabel}</Tag>
           </Col>
         </Row>
         <Divider style={{ margin: '12px 0' }} />
@@ -229,25 +232,25 @@ export default function MultiTableDiffNavigator({
         <Row gutter={24}>
           <Col span={8}>
             <Statistic
-              title="受影响表数"
+              title={t('multiTableDiff.tablesAffected')}
               value={summary.tables_affected}
-              suffix={`/ ${summary.total_tables} 张`}
+              suffix={t('multiTableDiff.outOfTables', { total: summary.total_tables })}
               valueStyle={{ color: '#1677ff' }}
             />
           </Col>
           <Col span={8}>
             <Statistic
-              title="总变更记录"
+              title={t('multiTableDiff.totalChangeRecords')}
               value={summary.total_rows_changed}
-              suffix="条"
+              suffix={t('multiTableDiff.recordsUnit')}
               valueStyle={{ color: '#faad14' }}
             />
           </Col>
           <Col span={8}>
             <Statistic
-              title="已确认"
+              title={t('multiTableDiff.confirmed')}
               value={confirmedCount}
-              suffix={`/ ${totalChangeTables} 张表`}
+              suffix={t('multiTableDiff.outOfChangeTables', { total: totalChangeTables })}
               valueStyle={{ color: '#52c41a' }}
             />
           </Col>
@@ -269,7 +272,7 @@ export default function MultiTableDiffNavigator({
           })}
           columns={[
             {
-              title: '表名', dataIndex: 'table_name', key: 'table_name',
+              title: t('multiTableDiff.tableName'), dataIndex: 'table_name', key: 'table_name',
               render: (name: string, record: TableDiffData) => (
                 <Space>
                   <TableOutlined />
@@ -281,17 +284,17 @@ export default function MultiTableDiffNavigator({
                 </Space>
               ),
             },
-            { title: '变更行数', dataIndex: 'rows_changed', key: 'rows_changed', width: 100 },
+            { title: t('multiTableDiff.changedRows'), dataIndex: 'rows_changed', key: 'rows_changed', width: 100 },
             {
-              title: '变更字段数', key: 'fields_count', width: 100,
+              title: t('multiTableDiff.changedFieldsCount'), key: 'fields_count', width: 100,
               render: (_: unknown, record: TableDiffData) => record.fields_changed.length,
             },
             {
-              title: '状态', key: 'confirm_status', width: 100,
+              title: t('multiTableDiff.status'), key: 'confirm_status', width: 100,
               render: (_: unknown, record: TableDiffData) =>
                 confirmedIds.has(record.table_id)
-                  ? <Tag color="green"><CheckCircleOutlined /> 已确认</Tag>
-                  : <Tag color="orange"><ExclamationCircleOutlined /> 待确认</Tag>,
+                  ? <Tag color="green"><CheckCircleOutlined /> {t('multiTableDiff.confirmedTag')}</Tag>
+                  : <Tag color="orange"><ExclamationCircleOutlined /> {t('multiTableDiff.pendingTag')}</Tag>,
             },
           ]}
         />
@@ -304,11 +307,11 @@ export default function MultiTableDiffNavigator({
             style={{ marginTop: 12 }}
             message={
               <span>
-                {skippedTables.length} 张表无变更或跳过：
-                {skippedTables.map(t => (
-                  <Tag key={t.table_id} style={{ marginLeft: 4 }}>
-                    {t.table_name}
-                    {t.error && <Text type="secondary" style={{ fontSize: 11 }}> ({t.error})</Text>}
+                {t('multiTableDiff.skippedTablesPrefix', { count: skippedTables.length })}
+                {skippedTables.map(tbl => (
+                  <Tag key={tbl.table_id} style={{ marginLeft: 4 }}>
+                    {tbl.table_name}
+                    {tbl.error && <Text type="secondary" style={{ fontSize: 11 }}> ({tbl.error})</Text>}
                   </Tag>
                 ))}
               </span>
@@ -329,11 +332,11 @@ export default function MultiTableDiffNavigator({
                   backgroundColor: confirmedIds.has(currentTable.table_id) ? '#52c41a' : '#1677ff',
                 }}
               />
-              <span>当前查看：{currentTable.table_name}</span>
+              <span>{t('multiTableDiff.currentlyViewing', { name: currentTable.table_name })}</span>
               <Text type="secondary">({currentTable.display_name})</Text>
               {currentTable.engine && (
                 <Tag color={currentTable.engine === 'llm' ? 'purple' : 'blue'}>
-                  {currentTable.engine === 'llm' ? '🧠 AI 解析' : '⚡ 规则引擎'}
+                  {currentTable.engine === 'llm' ? t('multiTableDiff.engineLlm') : t('multiTableDiff.engineRule')}
                 </Tag>
               )}
             </Space>
@@ -349,9 +352,9 @@ export default function MultiTableDiffNavigator({
           )}
 
           <Descriptions size="small" column={3} style={{ marginBottom: 12 }}>
-            <Descriptions.Item label="变更行数">{currentTable.rows_changed}</Descriptions.Item>
-            <Descriptions.Item label="变更字段">{currentTable.fields_changed.join(', ')}</Descriptions.Item>
-            <Descriptions.Item label="总变更数">{currentTable.total_changes ?? currentTable.changes.length}</Descriptions.Item>
+            <Descriptions.Item label={t('multiTableDiff.changedRows')}>{currentTable.rows_changed}</Descriptions.Item>
+            <Descriptions.Item label={t('multiTableDiff.changedFields')}>{currentTable.fields_changed.join(', ')}</Descriptions.Item>
+            <Descriptions.Item label={t('multiTableDiff.totalChanges')}>{currentTable.total_changes ?? currentTable.changes.length}</Descriptions.Item>
           </Descriptions>
 
           <Table
@@ -366,7 +369,7 @@ export default function MultiTableDiffNavigator({
           {(currentTable.total_changes ?? 0) > 500 && (
             <Alert
               type="warning"
-              message={`变更较多（共 ${currentTable.total_changes} 处），当前仅展示前 500 条`}
+              message={t('multiTableDiff.tooManyChanges', { count: currentTable.total_changes })}
               showIcon
               style={{ marginTop: 8 }}
             />
@@ -378,7 +381,7 @@ export default function MultiTableDiffNavigator({
       <Card size="small">
         {/* Progress bar */}
         <div style={{ marginBottom: 16 }}>
-          <Text strong>确认进度：已确认 {confirmedCount}/{totalChangeTables} 张表</Text>
+          <Text strong>{t('multiTableDiff.confirmProgress', { confirmed: confirmedCount, total: totalChangeTables })}</Text>
           <Progress
             percent={progressPercent}
             status={confirmedCount === totalChangeTables ? 'success' : 'active'}
@@ -394,14 +397,14 @@ export default function MultiTableDiffNavigator({
               disabled={currentIndex === 0}
               onClick={() => setCurrentIndex(currentIndex - 1)}
             >
-              上一个表
+              {t('multiTableDiff.prevTable')}
               {currentIndex > 0 && changeTables[currentIndex - 1] && confirmedIds.has(changeTables[currentIndex - 1].table_id) && ' ✅'}
             </Button>
             <Button
               disabled={currentIndex >= changeTables.length - 1}
               onClick={() => setCurrentIndex(currentIndex + 1)}
             >
-              下一个表
+              {t('multiTableDiff.nextTable')}
               {currentIndex < changeTables.length - 1 && changeTables[currentIndex + 1] && confirmedIds.has(changeTables[currentIndex + 1].table_id) && ' ✅'}
               <RightOutlined />
             </Button>
@@ -415,14 +418,14 @@ export default function MultiTableDiffNavigator({
               onClick={onCancel}
               disabled={confirming}
             >
-              取消全部
+              {t('multiTableDiff.cancelAll')}
             </Button>
             <Button
               icon={<CheckCircleOutlined />}
               onClick={handleConfirmCurrent}
               disabled={!currentTable || confirmedIds.has(currentTable.table_id) || confirming}
             >
-              确认当前表
+              {t('multiTableDiff.confirmCurrent')}
             </Button>
             <Button
               type="dashed"
@@ -430,13 +433,13 @@ export default function MultiTableDiffNavigator({
               onClick={handleConfirmAll}
               disabled={confirmedCount === totalChangeTables || confirming}
             >
-              批量确认全部
+              {t('multiTableDiff.confirmAll')}
             </Button>
           </Space>
         </PageToolbar>
         <BatchActionBar
           selectedCount={confirmedCount}
-          label={`已确认 ${confirmedCount} 张表`}
+          label={t('multiTableDiff.confirmedLabel', { count: confirmedCount })}
           actions={(
             <Button
               size="small"
@@ -445,7 +448,7 @@ export default function MultiTableDiffNavigator({
               onClick={handleExecute}
               disabled={confirmedCount === 0}
             >
-              执行回写（{confirmedCount} 张表）
+              {t('multiTableDiff.executeWriteback', { count: confirmedCount })}
             </Button>
           )}
         />
