@@ -2477,7 +2477,11 @@
     "summaryMyPendingReview": "My pending review",
     "summaryReviewByMe": "Awaiting my review",
     "summaryApprovedWritten": "Reviewed / written back",
-    "summaryBackfillPending": "Backfill pending review"
+    "summaryBackfillPending": "Backfill pending review",
+    "onboardTitle": "Get started with filling",
+    "onboardNoForm": "No form in this folder yet. Click 'New form' (top right) to create the first form, then 'New task' to start.",
+    "onboardNoTask": "Forms exist but there is no running task yet. Click 'New task' (top right) to start filling.",
+    "onboardFillerNoTask": "No running fill task in this folder. Ask an admin to start one, then come back to fill."
   },
   "dataScene": {
     "statusCreating": "Creating",

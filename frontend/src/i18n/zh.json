@@ -2477,7 +2477,11 @@
     "summaryMyPendingReview": "我的待审核",
     "summaryReviewByMe": "待我审核",
     "summaryApprovedWritten": "已审核/回写",
-    "summaryBackfillPending": "补填待审"
+    "summaryBackfillPending": "补填待审",
+    "onboardTitle": "开始填报",
+    "onboardNoForm": "当前目录还没有表单。点右上角『新建表单』创建第一个填报表单,再『发起填报任务』即可开始。",
+    "onboardNoTask": "已有表单但还没有进行中的填报任务。点右上角『发起填报任务』后即可开始填报。",
+    "onboardFillerNoTask": "当前目录暂无进行中的填报任务,请联系管理员发起后再来填写。"
   },
   "dataScene": {
     "statusCreating": "创建中",

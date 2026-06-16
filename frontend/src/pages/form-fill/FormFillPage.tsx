@@ -1788,6 +1788,22 @@ export default function FormFillPage() {
         />
       ) : null}
 
+      {/* Has scope permission but nothing fillable yet — guide each role to the
+          next step instead of leaving disabled buttons that read as "broken". */}
+      {!permissionLoading && projectId && formScopeActions.length > 0 && runningTaskOptions.length === 0 ? (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={t('formFill.onboardTitle')}
+          description={
+            hasProjectAction('manage_form')
+              ? (forms.length === 0 ? t('formFill.onboardNoForm') : t('formFill.onboardNoTask'))
+              : t('formFill.onboardFillerNoTask')
+          }
+        />
+      ) : null}
+
       <PageToolbar>
         <ProjectScopeSelector
           projectId={projectId}
