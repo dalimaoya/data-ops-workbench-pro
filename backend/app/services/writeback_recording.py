@@ -75,6 +75,9 @@ def record_writeback_activity(
             old_value=change["old_value"],
             new_value=change["new_value"],
             change_type=change["change_type"],
+            # P5 (gated): multi-row batch passes the audit anchor; single-row change
+            # dicts lack this key -> .get returns None -> zero behavior change.
+            submission_row_id=change.get("submission_row_id"),
         ))
 
     log_operation(

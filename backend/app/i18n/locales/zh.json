@@ -421,5 +421,6 @@
   "auth.redirect_url_fetch_failed": "认证服务跳转地址获取失败",
   "auth.wechat_not_bound_admin": "此微信账号未绑定为管理员",
   "remote_db.sqlite_path_required": "SQLite 需要指定数据库文件路径",
-  "remote_db.unsupported_db_type": "不支持的数据库类型: {db_type}"
+  "remote_db.unsupported_db_type": "不支持的数据库类型: {db_type}",
+  "form_fill.batch_writeback_execute_failed": "批量填报回写失败：{error}"
 }

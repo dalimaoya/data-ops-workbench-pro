@@ -113,13 +113,16 @@ def mysql_table(raw):
 
 
 @pytest.fixture()
-def platform_db(creds, mysql_table):
-    """In-memory platform session + ORM datasource/table_config/field_config for the test table."""
+def platform_db(creds, mysql_table, tmp_path):
+    """File-backed platform session + ORM datasource/table_config/field_config for the test
+    table. File-backed (NOT in-memory) so that record_writeback_activity's
+    inspect(bind).has_table(...) opens an independent connection like production, instead of
+    churning the session's transaction (an in-memory SingletonThreadPool artifact)."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
     from app.database import Base
     from app.models import DatasourceConfig, TableConfig, FieldConfig
-    eng = create_engine("sqlite://", connect_args={"check_same_thread": False})
+    eng = create_engine(f"sqlite:///{tmp_path}/platform.db", connect_args={"check_same_thread": False})
     Base.metadata.create_all(eng)
     db = sessionmaker(bind=eng)()
     ds = DatasourceConfig(project_id=1, datasource_code="RTDS", datasource_name="realdb-test", db_type="mysql",

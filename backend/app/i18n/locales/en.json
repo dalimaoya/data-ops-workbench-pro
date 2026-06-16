@@ -421,5 +421,6 @@
   "auth.redirect_url_fetch_failed": "Failed to obtain the redirect address from the authentication service",
   "auth.wechat_not_bound_admin": "This WeChat account is not bound as an administrator",
   "remote_db.sqlite_path_required": "SQLite requires a database file path to be specified",
-  "remote_db.unsupported_db_type": "Unsupported database type: {db_type}"
+  "remote_db.unsupported_db_type": "Unsupported database type: {db_type}",
+  "form_fill.batch_writeback_execute_failed": "Batch form writeback failed: {error}"
 }
