@@ -2774,5 +2774,12 @@
     "loadFormFailed": "Failed to load form details",
     "writtenBack": "Wrote back {{n}} row(s)",
     "partialWriteback": "Wrote {{ok}} row(s), {{fail}} failed"
+  },
+  "guard": {
+    "noPermission": {
+      "title": "You lack permission for this action in the current folder",
+      "subtitle": "Switch to a project/folder you are granted on, or ask an admin to grant you actions such as Fill/Submit, then try again.",
+      "back": "Back to home"
+    }
   }
 }

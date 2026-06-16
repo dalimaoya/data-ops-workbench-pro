@@ -2774,5 +2774,12 @@
     "loadFormFailed": "加载表单详情失败",
     "writtenBack": "已回写 {{n}} 行",
     "partialWriteback": "回写成功 {{ok}} 行，失败 {{fail}} 行"
+  },
+  "guard": {
+    "noPermission": {
+      "title": "你在当前目录没有该操作的权限",
+      "subtitle": "请切换到你被授权的项目/目录,或联系管理员为你授予「填报/提交」等权限后再试。",
+      "back": "返回首页"
+    }
   }
 }

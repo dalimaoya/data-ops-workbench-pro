@@ -27,6 +27,11 @@ interface ProjectContextValue extends ProjectScope {
   projectLoading: boolean;
   folderLoading: boolean;
   permissionLoading: boolean;
+  // True once permissions have resolved at least once for the current scope
+  // (or once project resolution finished with no project to scope). Route
+  // guards must wait for this before deciding access, otherwise the initial
+  // empty effectiveActions wrongly reads as "no permission".
+  permissionsReady: boolean;
   effectiveActions: string[];
   hasProjectAction: (action: string) => boolean;
   setProjectScope: (scope: ProjectScope) => void;
@@ -83,6 +88,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const [projectLoading, setProjectLoading] = useState(false);
   const [folderLoading, setFolderLoading] = useState(false);
   const [permissionLoading, setPermissionLoading] = useState(false);
+  const [permissionsReady, setPermissionsReady] = useState(false);
   const urlScope = useMemo(() => readUrlScope(location.search), [location.search]);
   const folderIdRef = useRef(folderId);
 
@@ -208,6 +214,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const refreshPermissions = useCallback(async () => {
     if (!projectId) {
       setEffectiveActions([]);
+      setPermissionsReady(true);
       return;
     }
     setPermissionLoading(true);
@@ -221,6 +228,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       setEffectiveActions([]);
     } finally {
       setPermissionLoading(false);
+      setPermissionsReady(true);
     }
   }, [folderId, projectId]);
 
@@ -251,6 +259,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       projectLoading,
       folderLoading,
       permissionLoading,
+      permissionsReady,
       effectiveActions,
       hasProjectAction,
       setProjectScope,
@@ -264,6 +273,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     folders,
     hasProjectAction,
     permissionLoading,
+    permissionsReady,
     projectId,
     projectLoading,
     projects,

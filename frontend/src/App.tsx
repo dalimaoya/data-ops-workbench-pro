@@ -1,5 +1,5 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { ConfigProvider, Spin } from 'antd';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { ConfigProvider, Spin, Result, Button } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
 import { useTranslation } from 'react-i18next';
@@ -68,14 +68,48 @@ function RequireRole({ roles, children }: { roles: string[]; children: React.JSX
   return children;
 }
 
+function CenteredSpin() {
+  return (
+    <div style={{ minHeight: '60vh', display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+      <Spin size="large" />
+    </div>
+  );
+}
+
+// Shown when a non-admin lacks the required action on the current scope. An
+// explicit panel (rather than a silent redirect to '/') tells the user exactly
+// what is missing, so a fill click no longer "just bounces back to home".
+function NoActionPermission() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  return (
+    <Result
+      status="403"
+      title={t('guard.noPermission.title')}
+      subTitle={t('guard.noPermission.subtitle')}
+      extra={<Button type="primary" onClick={() => navigate('/')}>{t('guard.noPermission.back')}</Button>}
+    />
+  );
+}
+
 // Gate a route by folder action(s) from the current project scope. Admins bypass
-// (their permission ceiling is unconditional); others need at least one action.
+// (their permission ceiling is unconditional). For others we MUST wait until
+// permissions have resolved (permissionsReady) before judging access — otherwise
+// the initial empty effectiveActions reads as "denied" and the route bounces to
+// '/' on cold load. Once resolved, a genuine lack of permission renders an
+// explicit panel instead of a silent redirect.
 function RequireAction({ actions, children }: { actions: string[]; children: React.JSX.Element }) {
   const { user } = useAuth();
-  const { hasProjectAction } = useProjectContext();
+  const { hasProjectAction, permissionsReady, projectLoading, permissionLoading } = useProjectContext();
   const isAdmin = user?.role === 'superadmin' || user?.role === 'admin';
-  if (!isAdmin && !actions.some(action => hasProjectAction(action))) {
-    return <Navigate to="/" replace />;
+  if (isAdmin) {
+    return children;
+  }
+  if (projectLoading || permissionLoading || !permissionsReady) {
+    return <CenteredSpin />;
+  }
+  if (!actions.some(action => hasProjectAction(action))) {
+    return <NoActionPermission />;
   }
   return children;
 }
