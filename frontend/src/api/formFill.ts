@@ -12,6 +12,8 @@ export interface ProjectFormItem {
   form_type: string;
   form_schema?: Record<string, unknown>;
   submit_mode: string;
+  multi_row_enabled?: number;
+  design_mode?: string;
   status: string;
   remark?: string | null;
   effective_actions?: string[];
@@ -188,3 +190,77 @@ export const executeSubmissionWriteback = (submissionId: number) =>
 
 export const reviewFormSubmission = (submissionId: number, data: { action: 'approve' | 'return'; comment?: string }) =>
   api.post<FormSubmissionItem>(`/form-fill/submissions/${submissionId}/review`, data);
+
+// ── P5: multi-row / batch fill ──
+
+export interface BatchRowItem {
+  id: number;
+  row_no: number;
+  row_uid: string;
+  row_status: string;
+  row_pk_value: string | null;
+  operation_type: string | null;
+  data: Record<string, unknown>;
+  validation_result: { valid?: boolean; errors?: Array<{ message?: string }> } | null;
+  error_message: string | null;
+  writeback_log_id: number | null;
+}
+
+export interface BatchItem {
+  id: number;
+  batch_code: string;
+  status: string;
+  partial_policy: string;
+  form_id: number;
+  folder_id: number | null;
+  submitter_user: string;
+  row_total: number;
+  row_draft: number;
+  row_submitted: number;
+  row_approved: number;
+  row_written_back: number;
+  row_failed: number;
+  writeback_batch_no: string | null;
+  backup_version_no: string | null;
+  validation_summary: { total?: number; invalid?: number; valid?: boolean } | null;
+  submitted_at: string | null;
+  rows?: BatchRowItem[];
+}
+
+export interface BatchValidateReport {
+  total: number;
+  invalid: number;
+  valid: boolean;
+  rows: Array<{ row_no: number; row_uid: string; valid: boolean; errors: Array<{ message?: string }> }>;
+}
+
+export interface BatchRowPayload {
+  data: Record<string, unknown>;
+  row_uid?: string;
+  row_pk_value?: string | null;
+  operation_type?: string | null;
+}
+
+export const createFormBatch = (formId: number, data: { folder_id?: number | null; task_id?: number | null; partial_policy?: string; rows: BatchRowPayload[]; submit?: boolean }) =>
+  api.post<BatchItem>(`/form-fill/forms/${formId}/batches`, data);
+
+export const listFormBatches = (formId: number, params?: Record<string, unknown>) =>
+  api.get<{ items: BatchItem[] }>(`/form-fill/forms/${formId}/batches`, { params });
+
+export const getFormBatch = (batchId: number) =>
+  api.get<BatchItem>(`/form-fill/batches/${batchId}`);
+
+export const saveBatchRows = (batchId: number, data: { rows: BatchRowPayload[]; partial_policy?: string }) =>
+  api.put<BatchItem>(`/form-fill/batches/${batchId}/rows`, data);
+
+export const validateFormBatch = (batchId: number) =>
+  api.post<BatchValidateReport>(`/form-fill/batches/${batchId}/validate`);
+
+export const submitFormBatch = (batchId: number) =>
+  api.post<BatchItem>(`/form-fill/batches/${batchId}/submit`);
+
+export const decideBatchApproval = (batchId: number, data: { action: string; comment?: string; row_decisions?: unknown }) =>
+  api.post<BatchItem>(`/form-fill/batches/${batchId}/review`, data);
+
+export const executeFormBatchWriteback = (batchId: number) =>
+  api.post<BatchItem>(`/form-fill/batches/${batchId}/execute-writeback`, { confirm: true });

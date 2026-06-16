@@ -203,6 +203,7 @@ function buildFillMenu(): MenuGroup[] {
     items: [
       { key: '/', icon: <HomeOutlined />, labelKey: 'menu.dashboard' },
       { key: '/form-fill', icon: <FormOutlined />, labelKey: 'menu.myFilling' },
+      { key: '/form-fill/batch', icon: <TableOutlined />, labelKey: 'menu.batchFill' },
     ],
   }];
 }
@@ -214,6 +215,7 @@ function buildManageMenu(can: (action: string) => boolean): MenuGroup[] {
   if (can('manage_form')) {
     formItems.push({ key: '/form-design', icon: <ProfileOutlined />, labelKey: 'menu.formDesign' });
     formItems.push({ key: '/form-fill', icon: <FormOutlined />, labelKey: 'menu.formManage' });
+    formItems.push({ key: '/form-fill/batch', icon: <TableOutlined />, labelKey: 'menu.batchFill' });
   }
   const groups: MenuGroup[] = [
     { groupLabel: '填报管理', groupLabelKey: 'menu.manageFormGroup', items: formItems },

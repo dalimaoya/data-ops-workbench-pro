@@ -108,7 +108,8 @@
     "formDesign": "表单设计",
     "dataReviewBoard": "完成率与审查",
     "fillApproval": "填报审批",
-    "license": "离线授权"
+    "license": "离线授权",
+    "batchFill": "批量填报"
   },
   "aiConfig": {
     "title": "规则配置",
@@ -2738,5 +2739,40 @@
     "failed": "登录失败",
     "failedDesc": "身份验证未通过，请重新登录",
     "backToLogin": "返回登录页"
+  },
+  "batchFill": {
+    "title": "批量填报",
+    "intro": "以表格方式一次录入多行数据，保存草稿、逐行校验后提交；提交后按表单提交模式走审批或直接回写。",
+    "form": "表单",
+    "selectForm": "选择多行填报表单",
+    "folder": "目录",
+    "selectFolder": "选择目录",
+    "refresh": "刷新",
+    "noMultiRowForms": "当前范围内没有启用多行填报的表单。请先在表单设计中开启多行。",
+    "gridTitle": "数据录入",
+    "addRow": "加一行",
+    "saveDraft": "保存草稿",
+    "validate": "校验",
+    "submit": "提交",
+    "submitConfirm": "确认提交本批次？",
+    "ok": "确定",
+    "cancel": "取消",
+    "colAction": "操作",
+    "emptyGrid": "暂无数据行，点「加一行」开始录入",
+    "saved": "已保存草稿",
+    "saveFailed": "保存失败",
+    "allValid": "全部校验通过",
+    "someInvalid": "有 {{count}} 行未通过校验",
+    "validateFailed": "校验失败",
+    "submitted": "已提交（状态：{{status}}）",
+    "submitFailed": "提交失败",
+    "selectFolderFirst": "请先选择目录",
+    "addRowFirst": "请先添加数据行",
+    "saveBeforeValidate": "请先保存草稿再校验",
+    "saveBeforeSubmit": "请先保存草稿再提交",
+    "loadFormsFailed": "加载表单失败",
+    "loadFormFailed": "加载表单详情失败",
+    "writtenBack": "已回写 {{n}} 行",
+    "partialWriteback": "回写成功 {{ok}} 行，失败 {{fail}} 行"
   }
 }

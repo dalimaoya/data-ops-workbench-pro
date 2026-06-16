@@ -108,7 +108,8 @@
     "formDesign": "Form Designer",
     "dataReviewBoard": "Completion & Review",
     "fillApproval": "Fill Approval",
-    "license": "Offline License"
+    "license": "Offline License",
+    "batchFill": "Batch Fill"
   },
   "aiConfig": {
     "title": "Rules Config",
@@ -2738,5 +2739,40 @@
     "failed": "Login failed",
     "failedDesc": "Authentication failed, please log in again",
     "backToLogin": "Back to login"
+  },
+  "batchFill": {
+    "title": "Batch Fill",
+    "intro": "Enter multiple rows at once in a grid; save a draft, validate row by row, then submit. After submitting it follows the form's submit mode (approval or direct writeback).",
+    "form": "Form",
+    "selectForm": "Select a multi-row form",
+    "folder": "Folder",
+    "selectFolder": "Select folder",
+    "refresh": "Refresh",
+    "noMultiRowForms": "No multi-row-enabled forms in scope. Enable multi-row in the form designer first.",
+    "gridTitle": "Data Entry",
+    "addRow": "Add row",
+    "saveDraft": "Save draft",
+    "validate": "Validate",
+    "submit": "Submit",
+    "submitConfirm": "Submit this batch?",
+    "ok": "OK",
+    "cancel": "Cancel",
+    "colAction": "Action",
+    "emptyGrid": "No rows yet — click \"Add row\" to start",
+    "saved": "Draft saved",
+    "saveFailed": "Save failed",
+    "allValid": "All rows valid",
+    "someInvalid": "{{count}} row(s) failed validation",
+    "validateFailed": "Validation failed",
+    "submitted": "Submitted (status: {{status}})",
+    "submitFailed": "Submit failed",
+    "selectFolderFirst": "Please select a folder first",
+    "addRowFirst": "Please add a row first",
+    "saveBeforeValidate": "Save a draft before validating",
+    "saveBeforeSubmit": "Save a draft before submitting",
+    "loadFormsFailed": "Failed to load forms",
+    "loadFormFailed": "Failed to load form details",
+    "writtenBack": "Wrote back {{n}} row(s)",
+    "partialWriteback": "Wrote {{ok}} row(s), {{fail}} failed"
   }
 }

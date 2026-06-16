@@ -51,6 +51,8 @@ def form_to_item(db: Session, row: ProjectForm, *, user: UserAccount, include_sc
         "form_name": row.form_name,
         "form_type": row.form_type,
         "submit_mode": row.submit_mode,
+        "multi_row_enabled": int(row.multi_row_enabled or 0),
+        "design_mode": row.design_mode,
         "status": row.status,
         "remark": row.remark,
         "effective_actions": _visible_actions_for_form(db, user, row),

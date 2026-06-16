@@ -21,6 +21,7 @@ import TableConfigDetail from './pages/table-config/TableConfigDetail';
 import FieldConfigPage from './pages/table-config/FieldConfigPage';
 import MaintenanceList from './pages/data-maintenance/MaintenanceList';
 import FormFillPage from './pages/form-fill/FormFillPage';
+import BatchFillPage from './pages/form-fill/BatchFillPage';
 import FormDesignerPage from './pages/form-design/FormDesignerPage';
 import ReviewDashboardPage from './pages/review/ReviewDashboardPage';
 import FillApprovalPage from './pages/fill-approval/FillApprovalPage';
@@ -117,6 +118,7 @@ function App() {
           <Route path="/table-config/fields/:id" element={<RequireRole roles={['admin']}><FieldConfigPage /></RequireRole>} />
           <Route path="/data-maintenance" element={<MaintenanceList />} />
           <Route path="/form-fill" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><FormFillPage /></RequireAction>} />
+          <Route path="/form-fill/batch" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><BatchFillPage /></RequireAction>} />
           <Route path="/form-design" element={<RequireAction actions={['manage_form']}><FormDesignerPage /></RequireAction>} />
           <Route path="/review" element={<RequireAction actions={['approve', 'manage_form']}><ReviewDashboardPage /></RequireAction>} />
           <Route path="/fill-approval" element={<RequireAction actions={['approve']}><FillApprovalPage /></RequireAction>} />
