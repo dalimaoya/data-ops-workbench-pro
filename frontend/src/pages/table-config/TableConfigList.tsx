@@ -11,6 +11,7 @@ import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
 import { getPreferredDatabase } from '../../utils/databaseOptions';
+import { readTableScope, saveTableScope } from '../../utils/tableScopePersist';
 import { useProjectContext } from '../../context/ProjectContext';
 import { useTranslation } from 'react-i18next';
 import {
@@ -59,10 +60,15 @@ export default function TableConfigList() {
     listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = Array.isArray(r.data) ? r.data : [];
       setDatasources(list);
-      const healthy = findFirstHealthyDs(list, onlineStatus);
-      if (healthy) {
+      // Restore the last datasource picked for this project; fall back to the
+      // first healthy one only when there is no valid saved pick.
+      const saved = readTableScope(projectId);
+      const restored = saved.datasourceId && list.some(d => d.id === saved.datasourceId)
+        ? saved.datasourceId
+        : findFirstHealthyDs(list, onlineStatus)?.id;
+      if (restored) {
         setDatabaseLoading(true);
-        setFilters(f => ({ ...f, datasource_id: healthy.id }));
+        setFilters(f => ({ ...f, datasource_id: restored }));
       }
     });
   }, [projectId]);
@@ -81,9 +87,14 @@ export default function TableConfigList() {
       .then(res => {
         const dbs = res.data.databases || [];
         setDatabases(dbs);
+        // Restore the last database picked for this datasource if still present.
+        const savedDb = readTableScope(projectId).dbName;
+        const nextDb = savedDb && dbs.includes(savedDb)
+          ? savedDb
+          : getPreferredDatabase(dbs, selectedDatasource?.database_name);
         setFilters(f => (
           f.datasource_id === datasourceId
-            ? { ...f, db_name: getPreferredDatabase(dbs, selectedDatasource?.database_name) }
+            ? { ...f, db_name: nextDb }
             : f
         ));
       })
@@ -184,6 +195,7 @@ export default function TableConfigList() {
           onChange={v => {
             setDatabaseLoading(!!v);
             setFilters(f => ({ ...f, datasource_id: v, db_name: undefined }));
+            saveTableScope(projectId, { datasourceId: v, dbName: undefined });
           }}
         />
         {filters.datasource_id && databases.length > 0 && (
@@ -191,7 +203,7 @@ export default function TableConfigList() {
             allowClear showSearch placeholder={t('tableConfig.selectDatabase')} style={{ width: 180 }}
             value={filters.db_name}
             options={databases.map(d => ({ label: d, value: d }))}
-            onChange={v => setFilters(f => ({ ...f, db_name: v }))}
+            onChange={v => { setFilters(f => ({ ...f, db_name: v })); saveTableScope(projectId, { dbName: v }); }}
           />
         )}
         <Input

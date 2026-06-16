@@ -11,6 +11,7 @@ import type { Datasource } from '../../api/datasource';
 import { useTranslation } from 'react-i18next';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
 import { getPreferredDatabase } from '../../utils/databaseOptions';
+import { readTableScope, saveTableScope } from '../../utils/tableScopePersist';
 import PageHeader from '../../components/PageHeader';
 import PageToolbar from '../../components/PageToolbar';
 import BatchActionBar from '../../components/BatchActionBar';
@@ -73,12 +74,15 @@ export default function MaintenanceList() {
     listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = r.data || [];
       setDatasources(list);
-      // 默认选中第1个连接正常的数据源
+      // 优先恢复本项目上次选中的数据源；无有效记录时再默认选第1个连接正常的
       if (list.length > 0) {
-        const healthy = findFirstHealthyDs(list, onlineStatus);
-        if (healthy) {
+        const saved = readTableScope(projectId);
+        const restored = saved.datasourceId && list.some((d: Datasource) => d.id === saved.datasourceId)
+          ? saved.datasourceId
+          : findFirstHealthyDs(list, onlineStatus)?.id;
+        if (restored) {
           setDatabaseLoading(true);
-          setDatasourceId(healthy.id);
+          setDatasourceId(restored);
         }
       }
     }).catch(() => {});
@@ -99,7 +103,10 @@ export default function MaintenanceList() {
       .then(res => {
         const dbs = res.data.databases || [];
         setDatabases(dbs);
-        setDbName(getPreferredDatabase(dbs, selectedDatasource?.database_name));
+        const savedDb = readTableScope(projectId).dbName;
+        setDbName(savedDb && dbs.includes(savedDb)
+          ? savedDb
+          : getPreferredDatabase(dbs, selectedDatasource?.database_name));
       })
       .catch(() => {
         setDatabases([]);
@@ -250,6 +257,7 @@ export default function MaintenanceList() {
             setDatasourceId(v);
             setDbName(undefined);
             setDatabases([]);
+            saveTableScope(projectId, { datasourceId: v, dbName: undefined });
           }}
           style={{ width: 200 }}
           options={buildDatasourceOptions(datasources, onlineStatus)}
@@ -260,7 +268,7 @@ export default function MaintenanceList() {
             allowClear
             showSearch
             value={dbName}
-            onChange={setDbName}
+            onChange={(v) => { setDbName(v); saveTableScope(projectId, { dbName: v }); }}
             style={{ width: 180 }}
             options={databases.map(d => ({ label: d, value: d }))}
           />

@@ -17,6 +17,7 @@ import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import { getRemoteTables, listTableConfigs, type RemoteTableInfo, type TableConfig } from '../../api/tableConfig';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
+import { readTableScope, saveTableScope } from '../../utils/tableScopePersist';
 import {
   batchManageTables, batchConfirm, batchExport, batchImportValidate, batchImportConfirm,
   type BatchTableResult,
@@ -143,8 +144,14 @@ export default function DatabaseMaintenance() {
       const list = res.data || [];
       setDatasources(list);
       const dsParam = searchParams.get('ds');
+      const saved = readTableScope(projectId);
       if (dsParam && !selectedDsId) {
+        // explicit deep-link wins
         setSelectedDsId(Number(dsParam));
+      } else if (saved.datasourceId && list.some((d: Datasource) => d.id === saved.datasourceId) && !selectedDsId) {
+        // restore the last datasource picked for this project
+        setSelectedDsId(saved.datasourceId);
+        if (saved.dbName) setSelectedDb(saved.dbName);
       } else if (list.length > 0 && !selectedDsId) {
         // 默认选中第1个连接正常的数据源
         const healthy = findFirstHealthyDs(list, onlineStatus);
@@ -822,6 +829,7 @@ export default function DatabaseMaintenance() {
             setManagedSelectedIds([]);
             setActiveTab('batch');
             handleReset();
+            saveTableScope(projectId, { datasourceId: val, dbName: undefined });
           }}
           placeholder={t('maintenance.selectDatasource')}
           style={{ width: 280 }}
@@ -838,6 +846,7 @@ export default function DatabaseMaintenance() {
             showSearch
             onChange={(val) => {
               setSelectedDb(val);
+              saveTableScope(projectId, { dbName: val });
               if (selectedDsId) loadTables(selectedDsId, val);
             }}
             options={databases.map(d => ({ label: d, value: d }))}
