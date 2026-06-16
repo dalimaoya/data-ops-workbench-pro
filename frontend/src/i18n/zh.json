@@ -1152,7 +1152,8 @@
     "aiConfig": "配置规则引擎、AI 引擎、模型连接、功能开关、智能校验和导入清洗规则。",
     "platformBackup": "备份平台配置、项目空间、项目记忆、用户权限、系统设置、操作日志和历史备份，并支持导入恢复。",
     "scheduler": "管理健康巡检、平台备份和数据导出的自动化任务，并查看执行留痕。",
-    "notificationPush": "配置企业微信、钉钉、邮件和 Webhook 通知渠道，订阅回写、导入导出、审批、健康告警、平台备份和任务失败事件。"
+    "notificationPush": "配置企业微信、钉钉、邮件和 Webhook 通知渠道，订阅回写、导入导出、审批、健康告警、平台备份和任务失败事件。",
+    "healthCheck": "巡检数据源连通性、表结构、响应时间和数据行数，辅助运维提前发现异常。"
   },
   "projectPermissions": {
     "title": "项目权限",
@@ -1414,7 +1415,12 @@
     "interval": "巡检间隔",
     "autoCheck": "自动巡检",
     "notifyOnError": "异常时通知",
-    "slowThreshold": "慢查询阈值"
+    "slowThreshold": "慢查询阈值",
+    "checkConnection": "连接测试",
+    "checkTableExists": "源表存在",
+    "checkStructure": "表结构",
+    "checkResponseTime": "响应时间",
+    "checkRowCount": "数据行数"
   },
   "impact": {
     "assess": "影响评估",
@@ -2725,5 +2731,12 @@
     "toEmailsLabel": "收件人（逗号分隔）",
     "pleaseEnterRecipient": "请输入收件人",
     "useSslLabel": "使用 SSL"
+  },
+  "authCallback": {
+    "processing": "正在处理登录...",
+    "success": "登录成功，正在进入工作台...",
+    "failed": "登录失败",
+    "failedDesc": "身份验证未通过，请重新登录",
+    "backToLogin": "返回登录页"
   }
 }

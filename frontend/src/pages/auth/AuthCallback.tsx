@@ -4,13 +4,15 @@ import { Card, Spin, Typography, Result, Button } from 'antd';
 import { refreshPublicKey, verifyTokenOnline, verifyTokenOffline } from '../../api/unifiedAuth';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/request';
+import { useTranslation } from 'react-i18next';
 
 const { Title } = Typography;
 
 export default function AuthCallback() {
   const navigate = useNavigate();
   const { setUnifiedSession } = useAuth();
-  const [status, setStatus] = useState('正在处理登录...');
+  const { t } = useTranslation();
+  const [status, setStatus] = useState(t('authCallback.processing'));
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -49,7 +51,7 @@ export default function AuthCallback() {
 
         if (!mounted) return;
 
-        setStatus('登录成功，正在进入工作台...');
+        setStatus(t('authCallback.success'));
 
         setUnifiedSession({
           token,
@@ -94,9 +96,9 @@ export default function AuthCallback() {
         <Card style={{ width: 480, borderRadius: 16 }}>
           <Result
             status="error"
-            title="登录失败"
-            subTitle="身份验证未通过，请重新登录"
-            extra={<Button type="primary" href="/login">返回登录页</Button>}
+            title={t('authCallback.failed')}
+            subTitle={t('authCallback.failedDesc')}
+            extra={<Button type="primary" href="/login">{t('authCallback.backToLogin')}</Button>}
           />
         </Card>
       </div>

@@ -32,11 +32,11 @@ const statusColor: Record<string, string> = {
 };
 
 const checkItemLabel: Record<string, string> = {
-  connection: '连接测试',
-  table_exists: '源表存在',
-  structure: '表结构',
-  response_time: '响应时间',
-  row_count: '数据行数',
+  connection: 'healthCheck.checkConnection',
+  table_exists: 'healthCheck.checkTableExists',
+  structure: 'healthCheck.checkStructure',
+  response_time: 'healthCheck.checkResponseTime',
+  row_count: 'healthCheck.checkRowCount',
 };
 
 export default function HealthCheckPage() {
@@ -115,7 +115,7 @@ export default function HealthCheckPage() {
       title: t('healthCheck.checkItem'),
       dataIndex: 'check_item',
       width: 120,
-      render: (v: string) => checkItemLabel[v] || v,
+      render: (v: string) => (checkItemLabel[v] ? t(checkItemLabel[v]) : v),
     },
     {
       title: t('healthCheck.datasource'),
@@ -159,7 +159,7 @@ export default function HealthCheckPage() {
   const resultColumns = [
     { title: t('healthCheck.datasource'), dataIndex: 'datasource_name', width: 150 },
     { title: t('healthCheck.tableName'), dataIndex: 'table_name', width: 150, render: (v: string) => v || '-' },
-    { title: t('healthCheck.checkItem'), dataIndex: 'check_item', width: 120, render: (v: string) => checkItemLabel[v] || v },
+    { title: t('healthCheck.checkItem'), dataIndex: 'check_item', width: 120, render: (v: string) => (checkItemLabel[v] ? t(checkItemLabel[v]) : v) },
     {
       title: t('common.status'),
       dataIndex: 'status',

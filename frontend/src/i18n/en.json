@@ -1152,7 +1152,8 @@
     "aiConfig": "Configure rule engines, AI engines, model connections, feature switches, smart validation, and import cleaning rules.",
     "platformBackup": "Back up platform config, project spaces, project memory, user permissions, system settings, operation logs, and backup history, with import and restore support.",
     "scheduler": "Manage scheduled health checks, platform backups, and data exports, with execution traces.",
-    "notificationPush": "Configure WeCom, DingTalk, email, and webhook channels for writeback, import/export, approval, health alert, platform backup, and task failure events."
+    "notificationPush": "Configure WeCom, DingTalk, email, and webhook channels for writeback, import/export, approval, health alert, platform backup, and task failure events.",
+    "healthCheck": "Inspect data source connectivity, table structure, response time, and row count to help ops detect anomalies early."
   },
   "projectPermissions": {
     "title": "Project Permissions",
@@ -1414,7 +1415,12 @@
     "interval": "Check Interval",
     "autoCheck": "Auto Check",
     "notifyOnError": "Notify on Error",
-    "slowThreshold": "Slow Threshold"
+    "slowThreshold": "Slow Threshold",
+    "checkConnection": "Connection test",
+    "checkTableExists": "Source table exists",
+    "checkStructure": "Table structure",
+    "checkResponseTime": "Response time",
+    "checkRowCount": "Row count"
   },
   "impact": {
     "assess": "Impact Assess",
@@ -2725,5 +2731,12 @@
     "toEmailsLabel": "Recipients (comma-separated)",
     "pleaseEnterRecipient": "Please enter a recipient",
     "useSslLabel": "Use SSL"
+  },
+  "authCallback": {
+    "processing": "Processing login...",
+    "success": "Login successful, entering the workbench...",
+    "failed": "Login failed",
+    "failedDesc": "Authentication failed, please log in again",
+    "backToLogin": "Back to login"
   }
 }
