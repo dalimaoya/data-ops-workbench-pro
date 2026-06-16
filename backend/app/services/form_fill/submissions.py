@@ -20,6 +20,7 @@ from app.services.project_context import resolve_project_id
 from app.services.project_permissions import (
     has_resource_permission,
 )
+from app.i18n import t
 
 from ._common import (
     DEFAULT_SUBMIT_MODE,
@@ -78,7 +79,7 @@ def _resolve_submit_mode(db: Session, *, form_id: int) -> str:
     """The form's submit_mode, normalized; unknown/dirty values fall back to review_writeback."""
     form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     mode = (form.submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
     return mode if mode in VALID_SUBMIT_MODE else DEFAULT_SUBMIT_MODE
 
@@ -87,11 +88,11 @@ def update_form_submit_mode(db: Session, *, user: UserAccount, form_id: int, sub
     """Change a form's submit_mode (manage_form gated). In-progress drafts use the new mode next submit."""
     form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     _ensure_folder_action(db, user, form.project_id, form.folder_id, "manage_form")
     mode = (submit_mode or "").strip().lower()
     if mode not in VALID_SUBMIT_MODE:
-        raise FormFillError("submit_mode 不合法")
+        raise FormFillError(t("form_fill.submit_mode_invalid"))
     form.submit_mode = mode
     form.updated_by = _username(user)
     form.updated_at = _now_bjt()
@@ -125,12 +126,12 @@ def create_project_form(
         resource_id=table_config.id,
         action="view",
     ):
-        raise FormFillError("无权基于该纳管表生成填报表单", 403)
+        raise FormFillError(t("form_fill.form_create_forbidden"), 403)
     if status not in VALID_FORM_STATUS:
-        raise FormFillError("表单状态不合法")
+        raise FormFillError(t("form_fill.form_status_invalid"))
     normalized_submit_mode = (submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
     if normalized_submit_mode not in VALID_SUBMIT_MODE:
-        raise FormFillError("submit_mode 不合法")
+        raise FormFillError(t("form_fill.submit_mode_invalid"))
 
     schema = form_schema or build_form_schema_from_table(db, table_config.id)
     row = ProjectForm(
@@ -192,9 +193,9 @@ def list_project_forms(
 def get_project_form(db: Session, *, user: UserAccount, form_id: int) -> ProjectForm:
     row = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
     if row is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     if not (_can_see_form(db, user, row) or _can_see_form_via_assigned_task(db, user, row)):
-        raise FormFillError("无权查看该填报表单", 403)
+        raise FormFillError(t("form_fill.form_view_forbidden"), 403)
     return row
 
 
@@ -214,12 +215,12 @@ def create_form_task(
     form = get_project_form(db, user=user, form_id=form_id)
     _ensure_form_action(db, user, form, "manage_form")
     if status not in VALID_TASK_STATUS:
-        raise FormFillError("填报任务状态不合法")
+        raise FormFillError(t("form_fill.task_status_invalid"))
 
     target_ids = _normalize_folder_ids(list(target_folder_ids))
     if not target_ids:
         if form.folder_id is None:
-            raise FormFillError("填报任务至少需要一个目标文件夹")
+            raise FormFillError(t("form_fill.task_need_folder"))
         target_ids = [form.folder_id]
     for folder_id in target_ids:
         _ensure_folder_exists(db, form.project_id, folder_id)
@@ -287,10 +288,10 @@ def update_form_task_status(
 ) -> FormFillTask:
     row = db.query(FormFillTask).filter(FormFillTask.id == task_id, FormFillTask.is_deleted == 0).first()
     if row is None:
-        raise FormFillError("填报任务不存在", 404)
+        raise FormFillError(t("form_fill.task_not_found"), 404)
     next_status = (status or "").strip().lower()
     if next_status not in {"running", "closed"}:
-        raise FormFillError("填报任务状态只允许切换为 running 或 closed")
+        raise FormFillError(t("form_fill.task_status_transition_invalid"))
     for folder_id in _task_target_folder_ids(row):
         _ensure_folder_action(db, user, row.project_id, folder_id, "manage_form")
     if row.status == next_status:
@@ -321,10 +322,10 @@ def create_form_submission(
     _ensure_task_accepts_fill(task, "新增提交")
     submit_mode_value = _resolve_submit_mode(db, form_id=task.form_id)
     if submit and submit_mode_value == "draft_only":
-        raise FormFillError("该表单为暂存模式，不能直接提交")
+        raise FormFillError(t("form_fill.form_draft_only_no_submit"))
     target_ids = _task_target_folder_ids(task)
     if folder_id not in target_ids:
-        raise FormFillError("该文件夹不在填报任务范围内", 403)
+        raise FormFillError(t("form_fill.task_folder_out_of_scope"), 403)
     action = "submit" if submit else "fill"
     _ensure_folder_action(db, user, task.project_id, folder_id, action)
     prepared_data, prepared_validation, prepared_diff = _prepare_submission_payload(
@@ -415,7 +416,7 @@ def update_form_submission(
 ) -> FormSubmission:
     row = _get_submission_for_owner(db, user, submission_id)
     if row.status not in {"draft", "returned"}:
-        raise FormFillError("当前提交状态不允许修改")
+        raise FormFillError(t("form_fill.submission_modify_not_allowed"))
     task = _get_task_for_submission(db, row)
     _ensure_task_accepts_fill(task, "修改提交")
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "fill")
@@ -439,12 +440,12 @@ def update_form_submission(
 def submit_form_submission(db: Session, *, user: UserAccount, submission_id: int) -> FormSubmission:
     row = _get_submission_for_owner(db, user, submission_id)
     if row.status not in {"draft", "returned"}:
-        raise FormFillError("当前提交状态不允许提交")
+        raise FormFillError(t("form_fill.submission_submit_not_allowed"))
     task = _get_task_for_submission(db, row)
     _ensure_task_accepts_fill(task, "提交数据")
     submit_mode_value = _resolve_submit_mode(db, form_id=row.form_id)
     if submit_mode_value == "draft_only":
-        raise FormFillError("该表单为暂存模式，不能直接提交")
+        raise FormFillError(t("form_fill.form_draft_only_no_submit"))
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "submit")
     data = _json_loads(row.data_json, {})
     prepared_data, prepared_validation, prepared_diff = _prepare_submission_payload(
@@ -474,7 +475,7 @@ def copy_form_submission_as_draft(db: Session, *, user: UserAccount, submission_
         FormFillTask.is_deleted == 0,
     ).first()
     if task is None:
-        raise FormFillError("填报任务不存在", 404)
+        raise FormFillError(t("form_fill.task_not_found"), 404)
     _ensure_task_accepts_fill(task, "复制为新草稿")
     data = _json_loads(source.data_json, {})
     prepared_data, prepared_validation, prepared_diff = _prepare_submission_payload(

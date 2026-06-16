@@ -15,6 +15,7 @@ from app.models import (
     TableConfig,
     UserAccount,
 )
+from app.i18n import t
 
 from ._common import (
     FormFillError,
@@ -159,7 +160,7 @@ def _normalize_period_scope(value: Optional[str]) -> Optional[str]:
     if not scope or scope == "all":
         return None
     if scope not in {"current", "backfill"}:
-        raise FormFillError("周期筛选不合法")
+        raise FormFillError(t("form_fill.period_filter_invalid"))
     return scope
 
 

@@ -25,6 +25,7 @@ from app.services.project_permissions import (
     is_admin_scope,
 )
 from app.utils.notifications import create_notification
+from app.i18n import t
 
 from ._common import (
     FormFillError,
@@ -320,12 +321,12 @@ def decide_fill_approval(
     row = db.query(FormSubmission).filter(
         FormSubmission.id == submission_id, FormSubmission.is_deleted == 0).first()
     if row is None:
-        raise FormFillError("填报提交不存在", 404)
+        raise FormFillError(t("form_fill.submission_not_found"), 404)
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
     if row.status != "submitted":
-        raise FormFillError("只有已提交状态可以审核")
+        raise FormFillError(t("form_fill.approval_only_submitted"))
     if action not in VALID_FILL_APPROVAL_ACTION:
-        raise FormFillError("审核动作只能是 approve / return / reject")
+        raise FormFillError(t("form_fill.approval_action_invalid"))
     rec_status, sub_status, assignee_status, audit_stage = _FILL_APPROVAL_DECISION[action]
     rec = _pending_fill_approval(db, row) or _open_fill_approval(db, row, requested_by=row.submitter_user)
     operator = _username(user)
@@ -427,10 +428,10 @@ def get_fill_approval(db: Session, *, user: UserAccount, approval_id: int) -> di
     rec = db.query(FormApprovalRecord).filter(
         FormApprovalRecord.id == approval_id, FormApprovalRecord.is_deleted == 0).first()
     if rec is None:
-        raise FormFillError("审批记录不存在", 404)
+        raise FormFillError(t("form_fill.approval_record_not_found"), 404)
     sub = db.query(FormSubmission).filter(FormSubmission.id == rec.target_id).first()
     if sub is None or not _can_see_submission(db, user, sub):
-        raise FormFillError("无权查看该审批记录", 403)
+        raise FormFillError(t("form_fill.approval_view_forbidden"), 403)
     return _approval_to_item(db, rec, user=user)
 
 
@@ -455,7 +456,7 @@ def run_data_review(db: Session, *, user: UserAccount, task_id: int, review_type
     task = get_form_task(db, user=user, task_id=task_id)  # view-gated
     _ensure_folder_action(db, user, task.project_id, folder_id, "approve")
     if review_type not in VALID_REVIEW_TYPE:
-        raise FormFillError("巡检类型不合法")
+        raise FormFillError(t("form_fill.review_type_invalid"))
     finding: dict[str, Any] = {}
     metric: dict[str, Any] = {}
     if review_type == "completeness":
@@ -475,7 +476,7 @@ def run_data_review(db: Session, *, user: UserAccount, task_id: int, review_type
         flagged = bool(metric.get("issues"))
         scope_ref = str(task.id)
     else:  # consistency / cross_table — enum reserved, scan logic TBD
-        raise FormFillError("该巡检类型暂未接入扫描逻辑", 400)
+        raise FormFillError(t("form_fill.review_type_not_implemented"), 400)
     operator = _username(user)
     row = DataReviewRecord(
         project_id=task.project_id, folder_id=folder_id, review_code=_generate_code("DRR"),
@@ -508,12 +509,12 @@ def resolve_data_review(db: Session, *, user: UserAccount, review_id: int,
     row = db.query(DataReviewRecord).filter(
         DataReviewRecord.id == review_id, DataReviewRecord.is_deleted == 0).first()
     if row is None:
-        raise FormFillError("巡检记录不存在", 404)
+        raise FormFillError(t("form_fill.review_record_not_found"), 404)
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
     if row.review_status == "resolved":
-        raise FormFillError("巡检记录已处置", 409)
+        raise FormFillError(t("form_fill.review_record_resolved"), 409)
     if row.review_status != "flagged":
-        raise FormFillError("仅 flagged 记录可处置", 400)
+        raise FormFillError(t("form_fill.review_only_flagged"), 400)
     row.review_status = "resolved"
     if comment:
         row.remark = comment

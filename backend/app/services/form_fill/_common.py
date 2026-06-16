@@ -29,6 +29,7 @@ from app.services.project_permissions import (
     is_admin_scope,
     resolve_resource_actions,
 )
+from app.i18n import t
 
 
 class FormFillError(Exception):
@@ -64,9 +65,9 @@ DEFAULT_SUBMIT_MODE = "review_writeback"
 def get_form_task(db: Session, *, user: UserAccount, task_id: int) -> FormFillTask:
     row = db.query(FormFillTask).filter(FormFillTask.id == task_id, FormFillTask.is_deleted == 0).first()
     if row is None:
-        raise FormFillError("填报任务不存在", 404)
+        raise FormFillError(t("form_fill.task_not_found"), 404)
     if not _can_see_task(db, user, row):
-        raise FormFillError("无权查看该填报任务", 403)
+        raise FormFillError(t("form_fill.task_view_forbidden"), 403)
     return row
 
 
@@ -76,9 +77,9 @@ def get_form_submission(db: Session, *, user: UserAccount, submission_id: int) -
         FormSubmission.is_deleted == 0,
     ).first()
     if row is None:
-        raise FormFillError("填报提交不存在", 404)
+        raise FormFillError(t("form_fill.submission_not_found"), 404)
     if not _can_see_submission(db, user, row):
-        raise FormFillError("无权查看该填报提交", 403)
+        raise FormFillError(t("form_fill.submission_view_forbidden"), 403)
     return row
 
 
@@ -165,9 +166,9 @@ def _get_submission_for_owner(db: Session, user: UserAccount, submission_id: int
         FormSubmission.is_deleted == 0,
     ).first()
     if row is None:
-        raise FormFillError("填报提交不存在", 404)
+        raise FormFillError(t("form_fill.submission_not_found"), 404)
     if row.submitter_user != _username(user):
-        raise FormFillError("只能修改自己的填报提交", 403)
+        raise FormFillError(t("form_fill.submission_modify_own_only"), 403)
     return row
 
 
@@ -178,9 +179,9 @@ def _get_table_config(db: Session, table_config_id: int, project_id: int) -> Tab
         TableConfig.status == "enabled",
     ).first()
     if row is None:
-        raise FormFillError("纳管表不存在", 404)
+        raise FormFillError(t("form_fill.table_not_found"), 404)
     if row.project_id and row.project_id != project_id:
-        raise FormFillError("纳管表不属于当前项目", 400)
+        raise FormFillError(t("form_fill.table_not_in_project"), 400)
     return row
 
 
@@ -214,7 +215,7 @@ def _ensure_form_action(db: Session, user: UserAccount, form: ProjectForm, actio
         resource_id=form.id,
         action=action,
     ):
-        raise FormFillError("无权操作该填报表单", 403)
+        raise FormFillError(t("form_fill.form_action_forbidden"), 403)
 
 
 def _ensure_folder_action(
@@ -225,7 +226,7 @@ def _ensure_folder_action(
     action: str,
 ) -> None:
     if not has_folder_permission(db, user=user, project_id=project_id, folder_id=folder_id, action=action):
-        raise FormFillError("无权操作该项目文件夹范围", 403)
+        raise FormFillError(t("form_fill.folder_action_forbidden"), 403)
 
 
 def _ensure_folder_exists(db: Session, project_id: int, folder_id: Optional[int]) -> None:
@@ -237,7 +238,7 @@ def _ensure_folder_exists(db: Session, project_id: int, folder_id: Optional[int]
         ProjectFolder.is_deleted == 0,
     ).first()
     if exists is None:
-        raise FormFillError("项目文件夹不存在", 404)
+        raise FormFillError(t("form_fill.folder_not_found"), 404)
 
 
 def _upsert_resource_binding(
@@ -289,15 +290,15 @@ def _get_task_for_submission(db: Session, row: FormSubmission) -> FormFillTask:
         FormFillTask.is_deleted == 0,
     ).first()
     if task is None:
-        raise FormFillError("填报任务不存在", 404)
+        raise FormFillError(t("form_fill.task_not_found"), 404)
     return task
 
 
 def _ensure_task_accepts_fill(task: FormFillTask, action_label: str) -> None:
     if task.status == "closed":
-        raise FormFillError(f"填报任务已关闭，不能{action_label}")
+        raise FormFillError(t("form_fill.task_closed_cannot", action=action_label))
     if task.status != "running":
-        raise FormFillError(f"填报任务未进行中，不能{action_label}")
+        raise FormFillError(t("form_fill.task_not_running_cannot", action=action_label))
 
 
 def _submission_activity_time(row: FormSubmission) -> Optional[datetime]:

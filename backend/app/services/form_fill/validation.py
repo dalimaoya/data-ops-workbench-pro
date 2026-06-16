@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.models import (
     ProjectForm,
 )
+from app.i18n import t
 
 from ._common import (
     FormFillError,
@@ -29,7 +30,7 @@ def _prepare_submission_payload(
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     # P1: designer-mode forms validate via the field-rule engine; legacy schema-mode
     # forms fall through to the unchanged path below (byte-for-byte identical behavior).
     if form.current_version_id and form.design_mode == "designer":
@@ -43,7 +44,7 @@ def _prepare_submission_payload(
     if block_invalid and not validation.get("valid", False):
         errors = validation.get("errors") or []
         first_error = errors[0].get("message") if errors else "请检查必填项和字段格式"
-        raise FormFillError(f"填报数据校验未通过：{first_error}", 400)
+        raise FormFillError(t("form_fill.submission_validation_failed", error=first_error), 400)
     return prepared_data, validation, diff
 
 
@@ -64,7 +65,7 @@ def _prepare_designer_submission(
 
     fields, rules = load_active_field_rules(db, form)
     if not fields:
-        raise FormFillError("表单设计版本无可用字段", 400)
+        raise FormFillError(t("form_fill.design_no_fields"), 400)
 
     enriched = form_validation.apply_defaults(fields, data)
     validation = form_validation.validate_row(fields, rules, enriched)
@@ -90,7 +91,7 @@ def _prepare_designer_submission(
     if block_invalid and not validation.get("valid", False):
         errors = validation.get("errors") or []
         first_error = errors[0].get("message") if errors else "请检查必填项和字段格式"
-        raise FormFillError(f"填报数据校验未通过：{first_error}", 400)
+        raise FormFillError(t("form_fill.submission_validation_failed", error=first_error), 400)
     return prepared_data, validation, diff
 
 

@@ -25,6 +25,7 @@ from app.services.table_backup import (
 from app.services.writeback_recording import record_writeback_activity
 from app.utils.crypto import decrypt_password
 from app.utils.remote_db import _connect
+from app.i18n import t
 
 from ._common import (
     FormFillError,
@@ -58,16 +59,16 @@ def generate_submission_writeback_preview(
     row = get_form_submission(db, user=user, submission_id=submission_id)
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "writeback")
     if row.status != "approved":
-        raise FormFillError("只有已审核通过的填报提交可以生成回写预演")
+        raise FormFillError(t("form_fill.writeback_preview_need_approved"))
     form = db.query(ProjectForm).filter(ProjectForm.id == row.form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     table_config = db.query(TableConfig).filter(
         TableConfig.id == form.table_config_id,
         TableConfig.is_deleted == 0,
     ).first()
     if table_config is None:
-        raise FormFillError("纳管表不存在", 404)
+        raise FormFillError(t("form_fill.table_not_found"), 404)
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_config.id,
         FieldConfig.is_deleted == 0,
@@ -125,29 +126,29 @@ def prepare_submission_writeback_backup(
     diff = _json_loads(row.diff_json, {})
     writeback_preview = diff.get("writeback_preview") if isinstance(diff, dict) else None
     if not isinstance(writeback_preview, dict):
-        raise FormFillError("请先生成回写预演")
+        raise FormFillError(t("form_fill.writeback_preview_required"))
     if writeback_preview.get("backup"):
         _attach_submission_period_audit(db, row, stage="writeback_backup")
         return row
     if not writeback_preview.get("can_writeback"):
-        raise FormFillError("当前回写预演未通过，不能生成回写前备份")
+        raise FormFillError(t("form_fill.writeback_preview_not_passed_backup"))
 
     form = db.query(ProjectForm).filter(ProjectForm.id == row.form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     table_config = db.query(TableConfig).filter(
         TableConfig.id == form.table_config_id,
         TableConfig.is_deleted == 0,
     ).first()
     if table_config is None:
-        raise FormFillError("纳管表不存在", 404)
+        raise FormFillError(t("form_fill.table_not_found"), 404)
     datasource = db.query(DatasourceConfig).filter(
         DatasourceConfig.id == table_config.datasource_id,
         DatasourceConfig.is_deleted == 0,
         DatasourceConfig.status == "enabled",
     ).first()
     if datasource is None:
-        raise FormFillError("数据源不存在或未启用", 404)
+        raise FormFillError(t("form_fill.datasource_not_found_or_disabled"), 404)
 
     conn = None
     backup = None
@@ -185,7 +186,7 @@ def prepare_submission_writeback_backup(
             except Exception:
                 pass
             cleanup_unrecorded_table_backup(db, conn, datasource.db_type, backup)
-        raise FormFillError(f"生成回写前备份失败：{exc}") from exc
+        raise FormFillError(t("form_fill.writeback_backup_failed", error=exc)) from exc
     finally:
         if conn:
             conn.close()
@@ -221,31 +222,31 @@ def execute_submission_writeback(
     row = get_form_submission(db, user=user, submission_id=submission_id)
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "writeback")
     if row.status != "approved":
-        raise FormFillError("只有已审核通过且未回写的填报提交可以执行回写")
+        raise FormFillError(t("form_fill.writeback_execute_need_approved"))
     diff = _json_loads(row.diff_json, {})
     writeback_preview = diff.get("writeback_preview") if isinstance(diff, dict) else None
     if not isinstance(writeback_preview, dict) or not writeback_preview.get("can_writeback"):
-        raise FormFillError("请先生成通过校验的回写预演")
+        raise FormFillError(t("form_fill.writeback_preview_passed_required"))
     backup_info = writeback_preview.get("backup")
     if not isinstance(backup_info, dict) or not backup_info.get("backup_version_no"):
-        raise FormFillError("请先生成回写前备份")
+        raise FormFillError(t("form_fill.writeback_backup_required"))
 
     form = db.query(ProjectForm).filter(ProjectForm.id == row.form_id, ProjectForm.is_deleted == 0).first()
     if form is None:
-        raise FormFillError("填报表单不存在", 404)
+        raise FormFillError(t("form_fill.form_not_found"), 404)
     table_config = db.query(TableConfig).filter(
         TableConfig.id == form.table_config_id,
         TableConfig.is_deleted == 0,
     ).first()
     if table_config is None:
-        raise FormFillError("纳管表不存在", 404)
+        raise FormFillError(t("form_fill.table_not_found"), 404)
     datasource = db.query(DatasourceConfig).filter(
         DatasourceConfig.id == table_config.datasource_id,
         DatasourceConfig.is_deleted == 0,
         DatasourceConfig.status == "enabled",
     ).first()
     if datasource is None:
-        raise FormFillError("数据源不存在或未启用", 404)
+        raise FormFillError(t("form_fill.datasource_not_found_or_disabled"), 404)
     fields = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == table_config.id,
         FieldConfig.is_deleted == 0,
@@ -292,7 +293,7 @@ def execute_submission_writeback(
             inserted_count = 0
             updated_count = 1
         else:
-            raise FormFillError("当前预演结果不支持执行回写")
+            raise FormFillError(t("form_fill.writeback_preview_not_executable"))
         conn.commit()
     except FormFillError:
         if conn:
@@ -301,7 +302,7 @@ def execute_submission_writeback(
     except Exception as exc:
         if conn:
             conn.rollback()
-        raise FormFillError(f"执行填报回写失败：{exc}") from exc
+        raise FormFillError(t("form_fill.writeback_execute_failed", error=exc)) from exc
     finally:
         if conn:
             conn.close()
@@ -490,7 +491,7 @@ def _execute_form_insert(
         if name in data and name not in auto_pk_fields and (name in writable_names or name in identity_names)
     ]
     if not insert_names:
-        raise FormFillError("没有可写入字段")
+        raise FormFillError(t("form_fill.writeback_no_insert_fields"))
     values = [_clean_write_value(data.get(name)) for name in insert_names]
     col_sql = ", ".join(quote_col(db_type, name) for name in insert_names)
     ph_sql = ", ".join([placeholder(db_type)] * len(insert_names))
@@ -514,9 +515,9 @@ def _execute_form_update(
         if item.get("field_name")
     }
     if not writable_names:
-        raise FormFillError("没有可更新字段")
+        raise FormFillError(t("form_fill.writeback_no_update_fields"))
     if not identity_values:
-        raise FormFillError("缺少更新定位主键")
+        raise FormFillError(t("form_fill.writeback_missing_pk"))
     ph = placeholder(db_type)
     where_parts = []
     where_params = []
@@ -530,7 +531,7 @@ def _execute_form_update(
     exec_sql(cur, db_type, f"SELECT {old_cols_sql} FROM {table_qt} WHERE {where_sql}", where_params)
     old_row = cur.fetchone()
     if old_row is None:
-        raise FormFillError("未找到待更新记录")
+        raise FormFillError(t("form_fill.writeback_record_not_found"))
     set_sql = ", ".join(f"{quote_col(db_type, name)} = {ph}" for name in writable_names)
     values = [_clean_write_value(data.get(name)) for name in writable_names]
     exec_sql(cur, db_type, f"UPDATE {table_qt} SET {set_sql} WHERE {where_sql}", values + where_params)
