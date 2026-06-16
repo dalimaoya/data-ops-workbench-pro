@@ -148,6 +148,17 @@ from .submissions import (
     copy_form_submission_as_draft,
     build_form_schema_from_table,
 )
+from .batch_writeback import execute_batch_writeback
+from .batch_submissions import (
+    create_form_batch,
+    save_batch_rows,
+    validate_batch,
+    submit_form_batch,
+    decide_batch_approval,
+    execute_form_batch_writeback,
+    list_form_batches,
+    get_form_batch,
+)
 
 __all__ = [
     "FormFillError",
@@ -278,4 +289,13 @@ __all__ = [
     "submit_form_submission",
     "copy_form_submission_as_draft",
     "build_form_schema_from_table",
+    "execute_batch_writeback",
+    "create_form_batch",
+    "save_batch_rows",
+    "validate_batch",
+    "submit_form_batch",
+    "decide_batch_approval",
+    "execute_form_batch_writeback",
+    "list_form_batches",
+    "get_form_batch",
 ]

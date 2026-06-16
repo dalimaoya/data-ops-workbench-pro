@@ -422,5 +422,12 @@
   "auth.wechat_not_bound_admin": "This WeChat account is not bound as an administrator",
   "remote_db.sqlite_path_required": "SQLite requires a database file path to be specified",
   "remote_db.unsupported_db_type": "Unsupported database type: {db_type}",
-  "form_fill.batch_writeback_execute_failed": "Batch form writeback failed: {error}"
+  "form_fill.batch_writeback_execute_failed": "Batch form writeback failed: {error}",
+  "form_fill.form_not_multi_row": "This form does not have multi-row fill enabled",
+  "form_fill.batch_not_found": "Batch not found",
+  "form_fill.batch_modify_forbidden": "Not authorized to modify this batch",
+  "form_fill.batch_modify_not_allowed": "Current batch status does not allow modification",
+  "form_fill.batch_submit_not_allowed": "Current batch status does not allow submitting",
+  "form_fill.batch_no_rows": "The batch has no rows to submit",
+  "form_fill.batch_writeback_only_approved": "Only approved batches can execute writeback"
 }

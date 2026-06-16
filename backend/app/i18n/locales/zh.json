@@ -422,5 +422,12 @@
   "auth.wechat_not_bound_admin": "此微信账号未绑定为管理员",
   "remote_db.sqlite_path_required": "SQLite 需要指定数据库文件路径",
   "remote_db.unsupported_db_type": "不支持的数据库类型: {db_type}",
-  "form_fill.batch_writeback_execute_failed": "批量填报回写失败：{error}"
+  "form_fill.batch_writeback_execute_failed": "批量填报回写失败：{error}",
+  "form_fill.form_not_multi_row": "该表单未启用多行填报",
+  "form_fill.batch_not_found": "批次不存在",
+  "form_fill.batch_modify_forbidden": "无权修改该批次",
+  "form_fill.batch_modify_not_allowed": "当前批次状态不允许修改",
+  "form_fill.batch_submit_not_allowed": "当前批次状态不允许提交",
+  "form_fill.batch_no_rows": "批次没有可提交的数据行",
+  "form_fill.batch_writeback_only_approved": "只有已审核通过的批次可以执行回写"
 }
