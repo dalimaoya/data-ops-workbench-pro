@@ -207,6 +207,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_form_design_columns_migration(cur)
         _run_form_task_period_columns_migration(cur)
         _run_license_grant_migration(cur)
+        _run_p5_multirow_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -280,6 +281,17 @@ def _run_license_grant_migration(cur: sqlite3.Cursor) -> None:
     key = "p6_license_grant_columns"
     if _migration_applied(cur, key):
         return
+    _record_migration(cur, key)
+
+
+def _run_p5_multirow_migration(cur: sqlite3.Cursor) -> None:
+    """P5 (gated): add field_change_log.submission_row_id (multi-row insert-batch audit anchor).
+    The new tables (form_submission_batch/row) are created by create_all, not here. The
+    single-row writeback path leaves submission_row_id NULL — zero behavior change. Idempotent."""
+    key = "p5_multirow_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "field_change_log", "submission_row_id", "INTEGER")
     _record_migration(cur, key)
 
 

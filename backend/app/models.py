@@ -581,6 +581,11 @@ class FieldChangeLog(Base):
     old_value = Column(Text, nullable=True)
     new_value = Column(Text, nullable=True)
     change_type = Column(String(32), nullable=False)  # update / insert / delete
+    # P5 (gated): multi-row insert-batch audit anchor. row_pk_value is NOT NULL but
+    # DB-generated PKs are unknown pre-execution, so for batch inserts the row identity
+    # comes from submission_row_id (post-exec row_pk_value is backfilled). NULL on the
+    # single-row path — zero behavior change.
+    submission_row_id = Column(Integer, nullable=True, index=True)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
 
 
@@ -930,3 +935,61 @@ class LicenseGrant(AuditMixin, Base):
     status = Column(String(16), nullable=False, default="active")  # snapshot; runtime re-evaluates
     raw_payload_json = Column(Text, nullable=False)               # original body text (re-verify/audit)
     imported_by = Column(String(64), nullable=True)
+
+
+# ── P5 (gated, Stage C): multi-row / batch fill submission ──
+# These two tables are CREATED but only WRITTEN when a form has multi_row_enabled=1.
+# They DO NOT touch form_submission (single-row stays the v6.0 default). See spec 3.2 / 7.P5.
+class FormSubmissionBatch(AuditMixin, Base):
+    """A batch-fill submission unit: review/return/backup/writeback batch. Locks a single folder.
+    Coexists with single-row form_submission; created only on the multi-row path."""
+    __tablename__ = "form_submission_batch"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)            # batch locks a single folder
+    task_id = Column(Integer, nullable=True, index=True)
+    form_id = Column(Integer, nullable=False, index=True)
+    form_version_id = Column(Integer, nullable=True, index=True)      # design version locked at submit time
+    batch_code = Column(String(64), unique=True, nullable=False)
+    submitter_user = Column(String(64), nullable=False)
+    # draft/submitted/returned/partially_returned/approved/partially_written_back/written_back/failed
+    status = Column(String(32), nullable=False, default="draft", index=True)
+    row_total = Column(Integer, nullable=False, default=0)
+    row_draft = Column(Integer, nullable=False, default=0)
+    row_submitted = Column(Integer, nullable=False, default=0)
+    row_approved = Column(Integer, nullable=False, default=0)
+    row_written_back = Column(Integer, nullable=False, default=0)
+    row_failed = Column(Integer, nullable=False, default=0)
+    writeback_batch_no = Column(String(64), nullable=True)
+    backup_version_no = Column(String(64), nullable=True)
+    partial_policy = Column(String(16), nullable=False, default="all_or_nothing")  # all_or_nothing/allow_partial
+    validation_summary_json = Column(Text, nullable=True)
+    submitted_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(String(64), nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    review_comment = Column(String(1000), nullable=True)
+
+
+class FormSubmissionRow(AuditMixin, Base):
+    """One business-data row + row-level state within a batch. Its own id is the audit
+    anchor referenced by field_change_log.submission_row_id."""
+    __tablename__ = "form_submission_row"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    batch_id = Column(Integer, nullable=False, index=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    folder_id = Column(Integer, nullable=True, index=True)
+    row_no = Column(Integer, nullable=False, default=0)
+    row_uid = Column(String(64), nullable=False, index=True)          # stable row-source identity
+    row_pk_value = Column(String(500), nullable=True)                 # null => insert; set => update
+    operation_type = Column(String(16), nullable=True)               # insert / update
+    data_json = Column(Text, nullable=True)                          # single-row data
+    diff_json = Column(Text, nullable=True)                          # row-level diff
+    validation_result_json = Column(Text, nullable=True)
+    # draft/submitted/returned/approved/writeback_ready/written_back/failed
+    row_status = Column(String(32), nullable=False, default="draft", index=True)
+    error_message = Column(String(1000), nullable=True)
+    writeback_log_id = Column(Integer, nullable=True, index=True)
+
+    __table_args__ = (UniqueConstraint("batch_id", "row_uid", name="uq_fsr_batch_rowuid"),)
