@@ -277,7 +277,7 @@ export default function DbManagerPage() {
       if (execute && res.data?.executed) {
         openDdlResult({
           title: res.data.message || t('dbManager.tableCreated'),
-          operation: '建表',
+          operation: t('dbManager.opCreateTable'),
           target: values.table_name,
         });
         setCreateOpen(false); createForm.resetFields();
@@ -292,7 +292,7 @@ export default function DbManagerPage() {
             columns: validCols, comment: values.comment || null, execute: true,
           });
           if (execRes.data?.executed) {
-            openDdlResult({ title: execRes.data.message || t('dbManager.tableCreated'), operation: '建表', target: values.table_name });
+            openDdlResult({ title: execRes.data.message || t('dbManager.tableCreated'), operation: t('dbManager.opCreateTable'), target: values.table_name });
             setCreateOpen(false); fetchTables();
           }
           else if (execRes.data?.error) { message.error(execRes.data.error); }
@@ -313,7 +313,7 @@ export default function DbManagerPage() {
       if (execute && res.data?.executed) {
         openDdlResult({
           title: res.data.message || t('dbManager.columnAdded'),
-          operation: '加字段',
+          operation: t('dbManager.opAddColumn'),
           target: `${selectedTable}.${values.name}`,
         });
         setAddColOpen(false); addColForm.resetFields(); fetchStructure();
@@ -326,7 +326,7 @@ export default function DbManagerPage() {
             execute: true,
           });
           if (execRes.data?.executed) {
-            openDdlResult({ title: execRes.data.message || t('dbManager.columnAdded'), operation: '加字段', target: `${selectedTable}.${values.name}` });
+            openDdlResult({ title: execRes.data.message || t('dbManager.columnAdded'), operation: t('dbManager.opAddColumn'), target: `${selectedTable}.${values.name}` });
             setAddColOpen(false); fetchStructure();
           }
         });
@@ -341,7 +341,7 @@ export default function DbManagerPage() {
         datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, column_name: colName, execute: true,
       });
       if (res.data?.executed) {
-        openDdlResult({ title: res.data.message || t('dbManager.columnDropped'), operation: '删字段', target: `${selectedTable}.${colName}` });
+        openDdlResult({ title: res.data.message || t('dbManager.columnDropped'), operation: t('dbManager.opDropColumn'), target: `${selectedTable}.${colName}` });
         fetchStructure();
       }
       else if (res.data?.error) { message.error(res.data.error); }
@@ -359,7 +359,7 @@ export default function DbManagerPage() {
       if (execute && res.data?.executed) {
         openDdlResult({
           title: res.data.message || t('dbManager.columnModified'),
-          operation: '改字段',
+          operation: t('dbManager.opModifyColumn'),
           target: `${selectedTable}.${modifyTarget}`,
         });
         setModifyColOpen(false); modifyColForm.resetFields(); fetchStructure();
@@ -371,7 +371,7 @@ export default function DbManagerPage() {
             new_type: values.new_type || null, new_name: values.new_name || null, new_comment: values.new_comment || null, execute: true,
           });
           if (execRes.data?.executed) {
-            openDdlResult({ title: execRes.data.message || t('dbManager.columnModified'), operation: '改字段', target: `${selectedTable}.${modifyTarget}` });
+            openDdlResult({ title: execRes.data.message || t('dbManager.columnModified'), operation: t('dbManager.opModifyColumn'), target: `${selectedTable}.${modifyTarget}` });
             setModifyColOpen(false); fetchStructure();
           }
         });
@@ -390,7 +390,7 @@ export default function DbManagerPage() {
       if (execute && res.data?.executed) {
         openDdlResult({
           title: res.data.message || t('dbManager.indexCreated'),
-          operation: '建索引',
+          operation: t('dbManager.opCreateIndex'),
           target: `${selectedTable}.${values.index_name}`,
         });
         setCreateIdxOpen(false); createIdxForm.resetFields(); fetchIndexes();
@@ -402,7 +402,7 @@ export default function DbManagerPage() {
             index_name: values.index_name, columns: values.columns, unique: values.unique ?? false, execute: true,
           });
           if (execRes.data?.executed) {
-            openDdlResult({ title: execRes.data.message || t('dbManager.indexCreated'), operation: '建索引', target: `${selectedTable}.${values.index_name}` });
+            openDdlResult({ title: execRes.data.message || t('dbManager.indexCreated'), operation: t('dbManager.opCreateIndex'), target: `${selectedTable}.${values.index_name}` });
             setCreateIdxOpen(false); createIdxForm.resetFields(); fetchIndexes();
           }
           else if (execRes.data?.error) { message.error(execRes.data.error); }
@@ -418,7 +418,7 @@ export default function DbManagerPage() {
         datasource_id: selectedDs, ...dbContextBody, table_name: selectedTable, index_name: indexName, execute: true,
       });
       if (res.data?.executed) {
-        openDdlResult({ title: res.data.message || t('dbManager.indexDropped'), operation: '删索引', target: `${selectedTable}.${indexName}` });
+        openDdlResult({ title: res.data.message || t('dbManager.indexDropped'), operation: t('dbManager.opDropIndex'), target: `${selectedTable}.${indexName}` });
         fetchIndexes();
       }
       else if (res.data?.error) { message.error(res.data.error); }
@@ -435,7 +435,7 @@ export default function DbManagerPage() {
       if (res.data?.executed) {
         openDdlResult({
           title: res.data.message || t('dbManager.tableDropped'),
-          operation: '删表',
+          operation: t('dbManager.opDropTable'),
           target: selectedTable,
           backup: res.data?.backup?.backup_table || res.data?.backup?.backup_error,
         });
@@ -534,13 +534,13 @@ export default function DbManagerPage() {
       okText: t('common.close'),
       content: (
         <ExecutionResultContent
-          message="库表轻运维操作已执行"
-          description="执行记录已写入日志审计，可在系统日志中按库表管理模块追踪。"
+          message={t('dbManager.opExecuted')}
+          description={t('dbManager.opExecutedDesc')}
           items={[
             { label: t('common.datasource'), value: selectedDatasourceName },
-            { label: '操作类型', value: operation },
-            { label: '目标对象', value: target || selectedTable || '-' },
-            ...(backup ? [{ label: '备份信息', value: backup }] : []),
+            { label: t('dbManager.opType'), value: operation },
+            { label: t('dbManager.opTarget'), value: target || selectedTable || '-' },
+            ...(backup ? [{ label: t('dbManager.opBackupInfo'), value: backup }] : []),
           ]}
           onViewLog={() => {
             Modal.destroyAll();
@@ -583,9 +583,9 @@ export default function DbManagerPage() {
                 items={[
                   { label: t('common.datasource'), value: selectedDatasourceName },
                   { label: t('common.tableName'), value: selectedTable || '-' },
-                  { label: '字段', value: record.name },
+                  { label: t('dbManager.field'), value: record.name },
                 ]}
-                warnings={['删除字段会修改真实表结构，并可能导致依赖字段的数据维护配置失效。']}
+                warnings={[t('dbManager.dropColumnWarning')]}
               />
             )}
             onConfirm={() => handleDropColumn(record.name)}
@@ -621,7 +621,7 @@ export default function DbManagerPage() {
           onChange={v => setSelectedDs(v)}
           options={datasources.map(d => {
             const offline = onlineStatus[String(d.id)] === false;
-            return { value: d.id, label: `${d.datasource_name} (${d.db_type})${offline ? ' ⚠ 离线' : ''}`, disabled: offline };
+            return { value: d.id, label: `${d.datasource_name} (${d.db_type})${offline ? ` ⚠ ${t('dbManager.offline')}` : ''}`, disabled: offline };
           })}
           showSearch
           filterOption={(input, option) => (option?.label as string || '').toLowerCase().includes(input.toLowerCase())}
@@ -740,11 +740,11 @@ export default function DbManagerPage() {
                     items={[
                       { label: t('common.datasource'), value: selectedDatasourceName },
                       { label: t('common.tableName'), value: selectedTable || '-' },
-                      { label: '预估行数', value: selectedTableInfo?.row_count_estimate != null ? `约 ${selectedTableInfo.row_count_estimate.toLocaleString()} 行` : '-' },
+                      { label: t('dbManager.estimatedRows'), value: selectedTableInfo?.row_count_estimate != null ? t('dbManager.aboutRows', { count: selectedTableInfo.row_count_estimate.toLocaleString() }) : '-' },
                     ]}
                     warnings={[
-                      '删除表会移除真实表结构和数据，影响范围大于当前预览。',
-                      '系统会先尝试备份，请确认备份成功后再继续。',
+                      t('dbManager.dropTableWarning1'),
+                      t('dbManager.dropTableWarning2'),
                     ]}
                   />
                 )}
@@ -813,9 +813,9 @@ export default function DbManagerPage() {
                                       items={[
                                         { label: t('common.datasource'), value: selectedDatasourceName },
                                         { label: t('common.tableName'), value: selectedTable || '-' },
-                                        { label: '索引', value: record.name },
+                                        { label: t('dbManager.index'), value: record.name },
                                       ]}
-                                      warnings={['删除索引会修改真实表结构，并可能影响查询性能或唯一性约束。']}
+                                      warnings={[t('dbManager.dropIndexWarning')]}
                                     />
                                   )}
                                   icon={<ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />}
@@ -1004,15 +1004,15 @@ export default function DbManagerPage() {
         ]}>
         {sqlExecutable && pendingAction && (
           <DangerConfirmContent
-            message="执行后会修改真实库表结构"
-            description="请确认 SQL、目标数据源和目标表无误后再执行。"
+            message={t('dbManager.execModifyWarning')}
+            description={t('dbManager.execModifyDesc')}
             items={[
               { label: t('common.datasource'), value: selectedDatasourceName },
-              { label: t('common.tableName'), value: selectedTable || '以 SQL 为准' },
+              { label: t('common.tableName'), value: selectedTable || t('dbManager.asPerSql') },
             ]}
             warnings={[
-              'DDL 操作可能影响字段配置、在线编辑、导入回写和下游系统。',
-              '执行结果会写入日志审计，失败时请按 SQL 和审计记录排查。',
+              t('dbManager.execWarning1'),
+              t('dbManager.execWarning2'),
             ]}
           />
         )}

@@ -78,66 +78,67 @@ const fallbackSystemModules = (t: (key: string) => string) => [
   t('logCenter.moduleOptions.dataMaintenance'),
   t('logCenter.moduleOptions.dataScene'),
   t('logCenter.moduleOptions.formFill'),
-  '场景版本管理',
-  '平台备份',
-  '版本回退',
-  '通知推送',
+  t('logCenter.moduleOptions.dataScene'),
+  t('logCenter.moduleOptions.platformBackup'),
+  t('logCenter.moduleOptions.versionRollback'),
+  t('logCenter.moduleOptions.notification'),
   t('logCenter.moduleOptions.approval'),
   t('logCenter.moduleOptions.aiBatch'),
   t('logCenter.moduleOptions.scheduler'),
 ];
 
-const highRiskOperationOptions = [
-  '在线编辑',
-  '单行新增',
-  '在线新增行',
-  '批量新增行',
-  '删除数据',
-  '删除数据行',
-  '清空表',
-  '导出模板',
-  '创建导出任务',
-  '异步导出模板',
-  '批量导出',
-  '提交填报数据',
-  '保存填报草稿',
-  '更新填报草稿',
-  '复制填报草稿',
-  '审核通过',
-  '退回填报',
-  '生成回写预演',
-  '生成回写前备份',
-  '执行填报回写',
-  '关闭填报任务',
-  '重开填报任务',
-  '执行回写',
-  '执行回退',
-  '导入恢复',
-  '创建场景',
-  '编辑场景副本',
-  '批量调整场景副本字段',
-  '恢复场景',
-  '恢复场景版本',
-  '创建备份',
-  '上传备份',
-  '删除备份',
-  '创建任务',
-  '编辑任务',
-  '删除任务',
-  '立即执行',
-  '创建渠道',
-  '编辑渠道',
-  '删除渠道',
-  '测试渠道',
-  '保存订阅',
-  '创建用户',
-  '编辑用户',
-  '启用用户',
-  '禁用用户',
-  '重置密码',
-  '设置数据源权限',
-  '设置功能权限',
-].map(value => ({ value, label: value }));
+// value = backend API enum (keep Chinese), label key resolved at render site
+const highRiskOperationItems: { value: string; labelKey: string }[] = [
+  { value: '在线编辑', labelKey: 'logCenter.opType.onlineEdit' },
+  { value: '单行新增', labelKey: 'logCenter.opType.singleRowAdd' },
+  { value: '在线新增行', labelKey: 'logCenter.opType.onlineRowAdd' },
+  { value: '批量新增行', labelKey: 'logCenter.opType.batchRowAdd' },
+  { value: '删除数据', labelKey: 'logCenter.opType.deleteData' },
+  { value: '删除数据行', labelKey: 'logCenter.opType.deleteDataRow' },
+  { value: '清空表', labelKey: 'logCenter.opType.clearTable' },
+  { value: '导出模板', labelKey: 'logCenter.opType.exportTemplate' },
+  { value: '创建导出任务', labelKey: 'logCenter.opType.createExportTask' },
+  { value: '异步导出模板', labelKey: 'logCenter.opType.asyncExportTemplate' },
+  { value: '批量导出', labelKey: 'logCenter.opType.batchExport' },
+  { value: '提交填报数据', labelKey: 'logCenter.opType.submitFormData' },
+  { value: '保存填报草稿', labelKey: 'logCenter.opType.saveFormDraft' },
+  { value: '更新填报草稿', labelKey: 'logCenter.opType.updateFormDraft' },
+  { value: '复制填报草稿', labelKey: 'logCenter.opType.copyFormDraft' },
+  { value: '审核通过', labelKey: 'logCenter.opType.approve' },
+  { value: '退回填报', labelKey: 'logCenter.opType.rejectForm' },
+  { value: '生成回写预演', labelKey: 'logCenter.opType.generateWritebackPreview' },
+  { value: '生成回写前备份', labelKey: 'logCenter.opType.generatePreWritebackBackup' },
+  { value: '执行填报回写', labelKey: 'logCenter.opType.executeFormWriteback' },
+  { value: '关闭填报任务', labelKey: 'logCenter.opType.closeFormTask' },
+  { value: '重开填报任务', labelKey: 'logCenter.opType.reopenFormTask' },
+  { value: '执行回写', labelKey: 'logCenter.opType.executeWriteback' },
+  { value: '执行回退', labelKey: 'logCenter.opType.executeRollback' },
+  { value: '导入恢复', labelKey: 'logCenter.opType.importRestore' },
+  { value: '创建场景', labelKey: 'logCenter.opType.createScene' },
+  { value: '编辑场景副本', labelKey: 'logCenter.opType.editSceneCopy' },
+  { value: '批量调整场景副本字段', labelKey: 'logCenter.opType.batchAdjustSceneCopyFields' },
+  { value: '恢复场景', labelKey: 'logCenter.opType.restoreScene' },
+  { value: '恢复场景版本', labelKey: 'logCenter.opType.restoreSceneVersion' },
+  { value: '创建备份', labelKey: 'logCenter.opType.createBackup' },
+  { value: '上传备份', labelKey: 'logCenter.opType.uploadBackup' },
+  { value: '删除备份', labelKey: 'logCenter.opType.deleteBackup' },
+  { value: '创建任务', labelKey: 'logCenter.opType.createTask' },
+  { value: '编辑任务', labelKey: 'logCenter.opType.editTask' },
+  { value: '删除任务', labelKey: 'logCenter.opType.deleteTask' },
+  { value: '立即执行', labelKey: 'logCenter.opType.runNow' },
+  { value: '创建渠道', labelKey: 'logCenter.opType.createChannel' },
+  { value: '编辑渠道', labelKey: 'logCenter.opType.editChannel' },
+  { value: '删除渠道', labelKey: 'logCenter.opType.deleteChannel' },
+  { value: '测试渠道', labelKey: 'logCenter.opType.testChannel' },
+  { value: '保存订阅', labelKey: 'logCenter.opType.saveSubscription' },
+  { value: '创建用户', labelKey: 'logCenter.opType.createUser' },
+  { value: '编辑用户', labelKey: 'logCenter.opType.editUser' },
+  { value: '启用用户', labelKey: 'logCenter.opType.enableUser' },
+  { value: '禁用用户', labelKey: 'logCenter.opType.disableUser' },
+  { value: '重置密码', labelKey: 'logCenter.opType.resetPassword' },
+  { value: '设置数据源权限', labelKey: 'logCenter.opType.setDatasourcePermission' },
+  { value: '设置功能权限', labelKey: 'logCenter.opType.setFeaturePermission' },
+];
 
 // ─── System Logs Tab ───
 function SystemLogTab({
@@ -215,7 +216,7 @@ function SystemLogTab({
             onChange={v => setFilters({ ...filters, operation_module: v })}
           />
           <Select placeholder={t('logCenter.operationType')} allowClear showSearch style={{ width: 150 }}
-            options={highRiskOperationOptions}
+            options={highRiskOperationItems.map(item => ({ value: item.value, label: t(item.labelKey) }))}
             value={filters.operation_type || undefined}
             onChange={v => setFilters({ ...filters, operation_type: v || '' })}
           />
@@ -970,7 +971,7 @@ export default function LogCenter() {
     permissionLoading,
     effectiveActions,
     fallbackText: t('common.noData'),
-    noPermissionText: `当前账号在${scopeLabel}暂无日志可见授权；若需要查看数据维护、填报、导入导出或回写日志，请在“项目权限”中授予对应目录动作。`,
+    noPermissionText: t('logCenter.noPermissionText', { scope: scopeLabel }),
   });
 
   const items = [
@@ -991,7 +992,7 @@ export default function LogCenter() {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="当前项目/目录暂无日志可见授权"
+          message={t('logCenter.noPermissionAlert')}
           description={logEmptyText}
         />
       ) : null}

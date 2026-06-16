@@ -17,18 +17,18 @@ import {
   tableScroll,
 } from '../../utils/tableUi';
 
-const CHANNEL_TYPE_OPTIONS = [
-  { label: '企业微信机器人', value: 'wechat_bot' },
-  { label: '钉钉机器人', value: 'dingtalk_bot' },
-  { label: '邮件', value: 'email' },
-  { label: 'Webhook', value: 'webhook' },
+const CHANNEL_TYPE_OPTION_KEYS = [
+  { labelKey: 'notificationPush.channelTypeWechatBot', value: 'wechat_bot' },
+  { labelKey: 'notificationPush.channelTypeDingtalkBot', value: 'dingtalk_bot' },
+  { labelKey: 'notificationPush.channelTypeEmail', value: 'email' },
+  { labelKey: 'notificationPush.channelTypeWebhook', value: 'webhook' },
 ];
 
-const CHANNEL_TYPE_LABELS: Record<string, string> = {
-  wechat_bot: '企微机器人',
-  dingtalk_bot: '钉钉机器人',
-  email: '邮件',
-  webhook: 'Webhook',
+const CHANNEL_TYPE_LABEL_KEYS: Record<string, string> = {
+  wechat_bot: 'notificationPush.channelLabelWechatBot',
+  dingtalk_bot: 'notificationPush.channelLabelDingtalkBot',
+  email: 'notificationPush.channelLabelEmail',
+  webhook: 'notificationPush.channelLabelWebhook',
 };
 
 const CHANNEL_TYPE_COLORS: Record<string, string> = {
@@ -38,15 +38,15 @@ const CHANNEL_TYPE_COLORS: Record<string, string> = {
   webhook: 'purple',
 };
 
-const EVENT_LABELS: Record<string, string> = {
-  writeback: '数据回写',
-  export: '数据导出',
-  import: '数据导入',
-  approval: '审批事件',
-  user_change: '用户变更',
-  health_alert: '健康告警',
-  platform_backup: '平台备份',
-  task_fail: '任务失败',
+const EVENT_LABEL_KEYS: Record<string, string> = {
+  writeback: 'notificationPush.eventWriteback',
+  export: 'notificationPush.eventExport',
+  import: 'notificationPush.eventImport',
+  approval: 'notificationPush.eventApproval',
+  user_change: 'notificationPush.eventUserChange',
+  health_alert: 'notificationPush.eventHealthAlert',
+  platform_backup: 'notificationPush.eventPlatformBackup',
+  task_fail: 'notificationPush.eventTaskFail',
 };
 
 interface ChannelItem {
@@ -130,36 +130,36 @@ export default function NotificationPushPage() {
           channel_type: values.channel_type, name: values.name, config, enabled: values.enabled ?? true,
         });
       }
-      message.success(editingChannelId ? '渠道已更新' : '渠道已添加');
+      message.success(editingChannelId ? t('notificationPush.channelUpdated') : t('notificationPush.channelAdded'));
       setChannelModalOpen(false);
       channelForm.resetFields();
       setEditingChannelId(null);
       fetchChannels();
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '操作失败');
+      message.error(err?.response?.data?.detail || t('notificationPush.operationFailed'));
     }
   };
 
   const handleDeleteChannel = async (id: number) => {
     try {
       await api.delete(`/notification-push/channels/${id}`);
-      message.success('渠道已删除');
+      message.success(t('notificationPush.channelDeleted'));
       fetchChannels();
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '删除失败');
+      message.error(err?.response?.data?.detail || t('notificationPush.deleteFailed'));
     }
   };
 
   const handleTestChannel = async (id: number) => {
     try {
-      const res = await api.post(`/notification-push/channels/${id}/test`, { message: '这是一条测试消息' });
+      const res = await api.post(`/notification-push/channels/${id}/test`, { message: t('notificationPush.testMessageContent') });
       if (res.data.success) {
-        message.success('测试发送成功');
+        message.success(t('notificationPush.testSentSuccess'));
       } else {
-        message.warning(`测试失败: ${res.data.detail || ''}`);
+        message.warning(`${t('notificationPush.testFailed')}: ${res.data.detail || ''}`);
       }
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '测试失败');
+      message.error(err?.response?.data?.detail || t('notificationPush.testFailed'));
     }
   };
 
@@ -191,27 +191,27 @@ export default function NotificationPushPage() {
 
   const channelColumns = [
     {
-      title: '渠道名称', dataIndex: 'name', key: 'name', width: 160,
+      title: t('notificationPush.colChannelName'), dataIndex: 'name', key: 'name', width: 160,
     },
     {
-      title: '类型', dataIndex: 'channel_type', key: 'channel_type', width: 120,
-      render: (v: string) => <Tag color={CHANNEL_TYPE_COLORS[v]}>{CHANNEL_TYPE_LABELS[v] || v}</Tag>,
+      title: t('notificationPush.colType'), dataIndex: 'channel_type', key: 'channel_type', width: 120,
+      render: (v: string) => <Tag color={CHANNEL_TYPE_COLORS[v]}>{CHANNEL_TYPE_LABEL_KEYS[v] ? t(CHANNEL_TYPE_LABEL_KEYS[v]) : v}</Tag>,
     },
     {
-      title: '状态', dataIndex: 'enabled', key: 'enabled', width: 80,
-      render: (v: boolean) => <Tag color={v ? 'green' : 'default'}>{v ? '启用' : '禁用'}</Tag>,
+      title: t('notificationPush.colStatus'), dataIndex: 'enabled', key: 'enabled', width: 80,
+      render: (v: boolean) => <Tag color={v ? 'green' : 'default'}>{v ? t('notificationPush.statusEnabled') : t('notificationPush.statusDisabled')}</Tag>,
     },
     {
-      title: '创建时间', dataIndex: 'created_at', key: 'created_at', width: TIME_COLUMN_WIDTH, render: renderTableTime,
+      title: t('notificationPush.colCreatedAt'), dataIndex: 'created_at', key: 'created_at', width: TIME_COLUMN_WIDTH, render: renderTableTime,
     },
     {
-      title: '操作', key: 'action', width: MULTI_ACTION_COLUMN_WIDTH, fixed: 'right' as const,
+      title: t('notificationPush.colAction'), key: 'action', width: MULTI_ACTION_COLUMN_WIDTH, fixed: 'right' as const,
       render: (_: unknown, record: ChannelItem) => (
         <Space size="small">
-          <Button size="small" icon={<EditOutlined />} onClick={() => openEditChannel(record)}>编辑</Button>
-          <Button size="small" icon={<SendOutlined />} onClick={() => handleTestChannel(record.id)}>测试</Button>
-          <Popconfirm title="确定删除此渠道？" onConfirm={() => handleDeleteChannel(record.id)}>
-            <Button size="small" danger icon={<DeleteOutlined />}>删除</Button>
+          <Button size="small" icon={<EditOutlined />} onClick={() => openEditChannel(record)}>{t('notificationPush.edit')}</Button>
+          <Button size="small" icon={<SendOutlined />} onClick={() => handleTestChannel(record.id)}>{t('notificationPush.test')}</Button>
+          <Popconfirm title={t('notificationPush.confirmDeleteChannel')} onConfirm={() => handleDeleteChannel(record.id)}>
+            <Button size="small" danger icon={<DeleteOutlined />}>{t('notificationPush.delete')}</Button>
           </Popconfirm>
         </Space>
       ),
@@ -247,9 +247,9 @@ export default function NotificationPushPage() {
     setSubSaving(true);
     try {
       await api.put('/notification-push/subscriptions', { subscriptions });
-      message.success('事件订阅已保存');
+      message.success(t('notificationPush.subscriptionsSaved'));
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '保存失败');
+      message.error(err?.response?.data?.detail || t('notificationPush.saveFailed'));
     } finally {
       setSubSaving(false);
     }
@@ -268,22 +268,22 @@ export default function NotificationPushPage() {
 
   const logColumns = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 60 },
-    { title: '渠道', dataIndex: 'channel_name', key: 'channel_name', width: 140 },
+    { title: t('notificationPush.colChannel'), dataIndex: 'channel_name', key: 'channel_name', width: 140 },
     {
-      title: '类型', dataIndex: 'channel_type', key: 'channel_type', width: 100,
-      render: (v: string) => <Tag color={CHANNEL_TYPE_COLORS[v]}>{CHANNEL_TYPE_LABELS[v] || v}</Tag>,
+      title: t('notificationPush.colType'), dataIndex: 'channel_type', key: 'channel_type', width: 100,
+      render: (v: string) => <Tag color={CHANNEL_TYPE_COLORS[v]}>{CHANNEL_TYPE_LABEL_KEYS[v] ? t(CHANNEL_TYPE_LABEL_KEYS[v]) : v}</Tag>,
     },
     {
-      title: '事件', dataIndex: 'event_type', key: 'event_type', width: 100,
-      render: (v: string) => EVENT_LABELS[v] || v,
+      title: t('notificationPush.colEvent'), dataIndex: 'event_type', key: 'event_type', width: 100,
+      render: (v: string) => (EVENT_LABEL_KEYS[v] ? t(EVENT_LABEL_KEYS[v]) : v),
     },
-    { title: '推送内容', dataIndex: 'payload', key: 'payload', width: 280, ellipsis: true },
+    { title: t('notificationPush.colPayload'), dataIndex: 'payload', key: 'payload', width: 280, ellipsis: true },
     {
-      title: '状态', dataIndex: 'status', key: 'status', width: 80,
-      render: (v: string) => <Tag color={v === 'success' ? 'green' : 'red'}>{v === 'success' ? '成功' : '失败'}</Tag>,
+      title: t('notificationPush.colStatus'), dataIndex: 'status', key: 'status', width: 80,
+      render: (v: string) => <Tag color={v === 'success' ? 'green' : 'red'}>{v === 'success' ? t('notificationPush.statusSuccess') : t('notificationPush.statusFailed')}</Tag>,
     },
-    { title: '错误信息', dataIndex: 'error_message', key: 'error_message', width: 200, ellipsis: true },
-    { title: '发送时间', dataIndex: 'sent_at', key: 'sent_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
+    { title: t('notificationPush.colErrorMessage'), dataIndex: 'error_message', key: 'error_message', width: 200, ellipsis: true },
+    { title: t('notificationPush.colSentAt'), dataIndex: 'sent_at', key: 'sent_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
   ];
 
   useEffect(() => { fetchChannels(); }, []);
@@ -304,7 +304,7 @@ export default function NotificationPushPage() {
       <Tabs activeKey={activeTab} onChange={handleTabChange} items={[
         {
           key: 'channels',
-          label: '渠道管理',
+          label: t('notificationPush.tabChannels'),
           children: (
             <div>
               <PageToolbar>
@@ -318,7 +318,7 @@ export default function NotificationPushPage() {
                     setChannelModalOpen(true);
                   }}
                 >
-                  添加渠道
+                  {t('notificationPush.addChannel')}
                 </Button>
               </PageToolbar>
               <Table
@@ -336,13 +336,13 @@ export default function NotificationPushPage() {
         },
         {
           key: 'subscriptions',
-          label: '事件订阅',
+          label: t('notificationPush.tabSubscriptions'),
           children: subLoading ? (
             <div style={{ textAlign: 'center', padding: 40 }}><Spin /></div>
           ) : (
             <div>
               <div style={{ marginBottom: 12, color: '#888', fontSize: 13 }}>
-                勾选需要推送的事件，保存后生效。
+                {t('notificationPush.subscriptionHint')}
               </div>
               <Table
                 dataSource={channels}
@@ -352,13 +352,13 @@ export default function NotificationPushPage() {
                 scroll={tableScroll(900)}
                 locale={createTableLocale(t('common.noData'))}
                 columns={[
-                  { title: '渠道', dataIndex: 'name', key: 'name', width: 160,
+                  { title: t('notificationPush.colChannel'), dataIndex: 'name', key: 'name', width: 160,
                     render: (v: string, r: ChannelItem) => (
-                      <span>{v} <Tag color={CHANNEL_TYPE_COLORS[r.channel_type]} style={{ marginLeft: 4 }}>{CHANNEL_TYPE_LABELS[r.channel_type]}</Tag></span>
+                      <span>{v} <Tag color={CHANNEL_TYPE_COLORS[r.channel_type]} style={{ marginLeft: 4 }}>{CHANNEL_TYPE_LABEL_KEYS[r.channel_type] ? t(CHANNEL_TYPE_LABEL_KEYS[r.channel_type]) : r.channel_type}</Tag></span>
                     ),
                   },
                   ...eventTypes.map(evt => ({
-                    title: EVENT_LABELS[evt] || evt,
+                    title: EVENT_LABEL_KEYS[evt] ? t(EVENT_LABEL_KEYS[evt]) : evt,
                     key: evt,
                     width: 100,
                     align: 'center' as const,
@@ -373,7 +373,7 @@ export default function NotificationPushPage() {
               />
               <div style={{ marginTop: 16 }}>
                 <Button type="primary" loading={subSaving} onClick={handleSaveSubscriptions}>
-                  保存订阅配置
+                  {t('notificationPush.saveSubscriptionConfig')}
                 </Button>
               </div>
             </div>
@@ -381,7 +381,7 @@ export default function NotificationPushPage() {
         },
         {
           key: 'logs',
-          label: '推送记录',
+          label: t('notificationPush.tabLogs'),
           children: (
             <Table
               dataSource={logs}
@@ -399,7 +399,7 @@ export default function NotificationPushPage() {
 
       {/* Channel modal */}
       <Modal
-        title={editingChannelId ? '编辑渠道' : '添加渠道'}
+        title={editingChannelId ? t('notificationPush.editChannel') : t('notificationPush.addChannel')}
         open={channelModalOpen}
         onOk={handleSaveChannel}
         onCancel={() => { setChannelModalOpen(false); channelForm.resetFields(); setEditingChannelId(null); }}
@@ -407,17 +407,17 @@ export default function NotificationPushPage() {
         width={520}
       >
         <Form form={channelForm} layout="vertical" initialValues={{ channel_type: 'wechat_bot', enabled: true, smtp_port: 465, smtp_use_ssl: true }}>
-          <Form.Item name="channel_type" label="渠道类型" rules={[{ required: true }]}>
+          <Form.Item name="channel_type" label={t('notificationPush.channelType')} rules={[{ required: true }]}>
             <Select
-              options={CHANNEL_TYPE_OPTIONS}
+              options={CHANNEL_TYPE_OPTION_KEYS.map(o => ({ label: t(o.labelKey), value: o.value }))}
               disabled={!!editingChannelId}
               onChange={(v) => setChannelType(v)}
             />
           </Form.Item>
-          <Form.Item name="name" label="渠道名称" rules={[{ required: true, message: '请输入名称' }]}>
-            <Input placeholder="例如：研发群企微机器人" />
+          <Form.Item name="name" label={t('notificationPush.colChannelName')} rules={[{ required: true, message: t('notificationPush.pleaseEnterName') }]}>
+            <Input placeholder={t('notificationPush.channelNamePlaceholder')} />
           </Form.Item>
-          <Form.Item name="enabled" label="启用" valuePropName="checked">
+          <Form.Item name="enabled" label={t('notificationPush.enable')} valuePropName="checked">
             <Switch />
           </Form.Item>
 
@@ -426,9 +426,9 @@ export default function NotificationPushPage() {
             <Form.Item
               name="webhook_url"
               label="Webhook URL"
-              rules={editingChannelId ? [] : [{ required: true, message: '请输入 Webhook URL' }]}
+              rules={editingChannelId ? [] : [{ required: true, message: t('notificationPush.pleaseEnterWebhookUrl') }]}
             >
-              <Input placeholder={editingChannelId ? '留空则不修改' : 'https://...'} />
+              <Input placeholder={editingChannelId ? t('notificationPush.leaveBlankKeep') : 'https://...'} />
             </Form.Item>
           )}
 
@@ -438,12 +438,12 @@ export default function NotificationPushPage() {
               <Form.Item
                 name="webhook_url"
                 label="Webhook URL"
-                rules={editingChannelId ? [] : [{ required: true, message: '请输入 URL' }]}
+                rules={editingChannelId ? [] : [{ required: true, message: t('notificationPush.pleaseEnterUrl') }]}
               >
-                <Input placeholder={editingChannelId ? '留空则不修改' : 'https://...'} />
+                <Input placeholder={editingChannelId ? t('notificationPush.leaveBlankKeep') : 'https://...'} />
               </Form.Item>
-              <Form.Item name="webhook_secret" label="签名密钥（可选）">
-                <Input placeholder={editingChannelId ? '留空则不修改' : '用于 HMAC-SHA256 签名验证'} />
+              <Form.Item name="webhook_secret" label={t('notificationPush.signatureSecretLabel')}>
+                <Input placeholder={editingChannelId ? t('notificationPush.leaveBlankKeep') : t('notificationPush.hmacSignaturePlaceholder')} />
               </Form.Item>
             </>
           )}
@@ -451,25 +451,25 @@ export default function NotificationPushPage() {
           {/* email */}
           {channelType === 'email' && (
             <>
-              <Form.Item name="smtp_host" label="SMTP 服务器" rules={[{ required: true, message: '请输入 SMTP 地址' }]}>
+              <Form.Item name="smtp_host" label={t('notificationPush.smtpHostLabel')} rules={[{ required: true, message: t('notificationPush.pleaseEnterSmtpHost') }]}>
                 <Input placeholder="smtp.example.com" />
               </Form.Item>
-              <Form.Item name="smtp_port" label="端口">
+              <Form.Item name="smtp_port" label={t('notificationPush.portLabel')}>
                 <Input type="number" placeholder="465" />
               </Form.Item>
-              <Form.Item name="smtp_username" label="用户名">
+              <Form.Item name="smtp_username" label={t('notificationPush.usernameLabel')}>
                 <Input placeholder="user@example.com" />
               </Form.Item>
-              <Form.Item name="smtp_password" label="密码">
-                <Input.Password placeholder="留空则不修改" />
+              <Form.Item name="smtp_password" label={t('notificationPush.passwordLabel')}>
+                <Input.Password placeholder={t('notificationPush.leaveBlankKeep')} />
               </Form.Item>
-              <Form.Item name="smtp_from_email" label="发件人地址">
+              <Form.Item name="smtp_from_email" label={t('notificationPush.fromEmailLabel')}>
                 <Input placeholder="noreply@example.com" />
               </Form.Item>
-              <Form.Item name="smtp_to_emails" label="收件人（逗号分隔）" rules={[{ required: true, message: '请输入收件人' }]}>
+              <Form.Item name="smtp_to_emails" label={t('notificationPush.toEmailsLabel')} rules={[{ required: true, message: t('notificationPush.pleaseEnterRecipient') }]}>
                 <Input placeholder="a@example.com, b@example.com" />
               </Form.Item>
-              <Form.Item name="smtp_use_ssl" label="使用 SSL" valuePropName="checked">
+              <Form.Item name="smtp_use_ssl" label={t('notificationPush.useSslLabel')} valuePropName="checked">
                 <Switch />
               </Form.Item>
             </>

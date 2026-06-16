@@ -25,8 +25,7 @@ const { Title, Text } = Typography;
 // ── Preset platforms ──
 interface PlatformPreset {
   name: string;
-  labelZh: string;
-  labelEn: string;
+  labelKey: string;
   apiUrl: string;
   protocol: string;
   models: string[];
@@ -34,74 +33,74 @@ interface PlatformPreset {
 
 const PLATFORM_PRESETS: PlatformPreset[] = [
   {
-    name: 'deepseek', labelZh: 'DeepSeek', labelEn: 'DeepSeek',
+    name: 'deepseek', labelKey: 'aiConfig.platformDeepseek',
     apiUrl: 'https://api.deepseek.com/v1', protocol: 'openai',
     models: ['deepseek-chat', 'deepseek-reasoner'],
   },
   {
-    name: 'qwen', labelZh: '通义千问 (Qwen)', labelEn: 'Qwen (Alibaba)',
+    name: 'qwen', labelKey: 'aiConfig.platformQwen',
     apiUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', protocol: 'openai',
     models: ['qwen-turbo', 'qwen-plus', 'qwen-max'],
   },
   {
-    name: 'siliconflow', labelZh: '硅基流动', labelEn: 'SiliconFlow',
+    name: 'siliconflow', labelKey: 'aiConfig.platformSiliconflow',
     apiUrl: 'https://api.siliconflow.cn/v1', protocol: 'openai',
     models: ['deepseek-v3', 'qwen2.5-72b'],
   },
   {
-    name: 'zhipu', labelZh: '智谱 GLM', labelEn: 'Zhipu GLM',
+    name: 'zhipu', labelKey: 'aiConfig.platformZhipu',
     apiUrl: 'https://open.bigmodel.cn/api/paas/v4', protocol: 'openai',
     models: ['glm-4', 'glm-4-flash'],
   },
   {
-    name: 'baidu', labelZh: '百度文心', labelEn: 'Baidu ERNIE',
+    name: 'baidu', labelKey: 'aiConfig.platformBaidu',
     apiUrl: 'https://qianfan.baidubce.com/v2', protocol: 'openai',
     models: ['ernie-4.0-8k', 'ernie-3.5-8k'],
   },
   {
-    name: 'kimi', labelZh: '月之暗面 Kimi', labelEn: 'Moonshot Kimi',
+    name: 'kimi', labelKey: 'aiConfig.platformKimi',
     apiUrl: 'https://api.moonshot.cn/v1', protocol: 'openai',
     models: ['moonshot-v1-8k', 'moonshot-v1-32k'],
   },
   {
-    name: 'openai', labelZh: 'OpenAI', labelEn: 'OpenAI',
+    name: 'openai', labelKey: 'aiConfig.platformOpenai',
     apiUrl: 'https://api.openai.com/v1', protocol: 'openai',
     models: ['gpt-4o', 'gpt-4o-mini'],
   },
   {
-    name: 'claude', labelZh: 'Anthropic Claude', labelEn: 'Anthropic Claude',
+    name: 'claude', labelKey: 'aiConfig.platformClaude',
     apiUrl: 'https://api.anthropic.com', protocol: 'claude',
     models: ['claude-sonnet-4-20250514', 'claude-3-5-haiku-20241022'],
   },
   {
-    name: 'yi', labelZh: '零一万物 Yi', labelEn: 'Yi (01.AI)',
+    name: 'yi', labelKey: 'aiConfig.platformYi',
     apiUrl: 'https://api.lingyiwanwu.com/v1', protocol: 'openai',
     models: ['yi-large', 'yi-medium'],
   },
   {
-    name: 'custom', labelZh: '自定义接口', labelEn: 'Custom',
+    name: 'custom', labelKey: 'aiConfig.platformCustom',
     apiUrl: '', protocol: 'openai',
     models: [],
   },
 ];
 
 const CLEANING_RULE_KEYS = [
-  { key: 'fullwidth_to_halfwidth', zhLabel: '全角转半角', enLabel: 'Fullwidth to Halfwidth' },
-  { key: 'trim_whitespace', zhLabel: '去除首尾空格', enLabel: 'Trim Whitespace' },
-  { key: 'normalize_linebreaks', zhLabel: '换行符标准化', enLabel: 'Normalize Line Breaks' },
-  { key: 'null_standardization', zhLabel: '空值标准化', enLabel: 'Null Standardization' },
-  { key: 'format_conversion', zhLabel: '格式自适应转换', enLabel: 'Format Adaptive Conversion' },
-  { key: 'thousands_separator', zhLabel: '千分位清理', enLabel: 'Thousands Separator Cleanup' },
+  { key: 'fullwidth_to_halfwidth', labelKey: 'aiConfig.ruleFullwidthToHalfwidth' },
+  { key: 'trim_whitespace', labelKey: 'aiConfig.ruleTrimWhitespace' },
+  { key: 'normalize_linebreaks', labelKey: 'aiConfig.ruleNormalizeLinebreaks' },
+  { key: 'null_standardization', labelKey: 'aiConfig.ruleNullStandardization' },
+  { key: 'format_conversion', labelKey: 'aiConfig.ruleFormatConversion' },
+  { key: 'thousands_separator', labelKey: 'aiConfig.ruleThousandsSeparator' },
 ];
 
 const FEATURE_KEYS = [
-  { key: 'field_suggest', zhLabel: '智能字段配置', enLabel: 'Smart Field Config' },
-  { key: 'data_validate', zhLabel: '智能校验', enLabel: 'Smart Validation' },
-  { key: 'nl_query', zhLabel: '自然语言查询', enLabel: 'Natural Language Query' },
-  { key: 'log_analyze', zhLabel: '日志分析', enLabel: 'Log Analysis' },
-  { key: 'batch_fill', zhLabel: '智能填充', enLabel: 'Smart Fill' },
-  { key: 'health_check', zhLabel: '健康巡检', enLabel: 'Health Check' },
-  { key: 'impact_assess', zhLabel: '影响评估', enLabel: 'Impact Assessment' },
+  { key: 'field_suggest', labelKey: 'aiConfig.featureFieldSuggest' },
+  { key: 'data_validate', labelKey: 'aiConfig.featureDataValidate' },
+  { key: 'nl_query', labelKey: 'aiConfig.featureNlQuery' },
+  { key: 'log_analyze', labelKey: 'aiConfig.featureLogAnalyze' },
+  { key: 'batch_fill', labelKey: 'aiConfig.featureBatchFill' },
+  { key: 'health_check', labelKey: 'aiConfig.featureHealthCheck' },
+  { key: 'impact_assess', labelKey: 'aiConfig.featureImpactAssess' },
 ];
 
 export default function AIConfigPage() {
@@ -330,13 +329,13 @@ export default function AIConfigPage() {
         items={[
           {
             key: 'connection',
-            label: isZh ? '连接与规则' : 'Connection & Rules',
+            label: t('aiConfig.tabConnection'),
             children: (
       <Card
         title={
           <Space>
             <RobotOutlined />
-            <span>{isZh ? '连接与功能配置' : 'Connection & Feature Settings'}</span>
+            <span>{t('aiConfig.connectionFeatureSettings')}</span>
           </Space>
         }
         style={{ margin: 0 }}
@@ -344,21 +343,21 @@ export default function AIConfigPage() {
       >
       {/* ── Network Status ── */}
       <div style={{ marginBottom: 16, padding: '8px 12px', background: '#fafafa', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ fontWeight: 500 }}>网络状态：</span>
+        <span style={{ fontWeight: 500 }}>{t('aiConfig.networkStatus')}</span>
         {networkLoading ? (
-          <span><LoadingOutlined /> 检测中...</span>
+          <span><LoadingOutlined /> {t('aiConfig.networkChecking')}</span>
         ) : networkOnline ? (
           <span>
             <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#52c41a', marginRight: 6 }} />
-            网络正常
+            {t('aiConfig.networkOnline')}
           </span>
         ) : (
           <span style={{ color: '#ff4d4f' }}>
             <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#ff4d4f', marginRight: 6 }} />
-            网络未连接，AI 功能不可用
+            {t('aiConfig.networkOffline')}
           </span>
         )}
-        <Button type="link" size="small" onClick={refreshNetwork} style={{ marginLeft: 'auto' }}>刷新</Button>
+        <Button type="link" size="small" onClick={refreshNetwork} style={{ marginLeft: 'auto' }}>{t('aiConfig.networkRefresh')}</Button>
       </div>
 
       <Form form={form} layout="vertical" initialValues={{ ai_enabled: true, engine_mode: 'builtin' }}>
@@ -417,7 +416,7 @@ export default function AIConfigPage() {
                   <Space>
                     <span>{t('aiConfig.apiKey')}</span>
                     <Text type="secondary" style={{ fontSize: 12, fontWeight: 'normal' }}>
-                      ({isZh ? '可选，留空则不传 Authorization 头' : 'Optional, leave empty to skip Authorization header'})
+                      ({t('aiConfig.apiKeyOptionalHint')})
                     </Text>
                   </Space>
                 }>
@@ -490,7 +489,7 @@ export default function AIConfigPage() {
                     onChange={handlePlatformChange}
                     options={PLATFORM_PRESETS.map(p => ({
                       value: p.name,
-                      label: isZh ? p.labelZh : p.labelEn,
+                      label: t(p.labelKey),
                     }))}
                   />
                 </Form.Item>
@@ -536,13 +535,13 @@ export default function AIConfigPage() {
                 {/* Model Name */}
                 <Form.Item name="cloud_model_name" label={t('aiConfig.modelName')}>
                   <Input
-                    placeholder={isZh ? '输入模型名称，如 gpt-4o、deepseek-chat、qwen-plus' : 'Enter model name, e.g. gpt-4o, deepseek-chat'}
+                    placeholder={t('aiConfig.modelNamePlaceholder')}
                     allowClear
                   />
                 </Form.Item>
                 {selectedPlatform?.models && selectedPlatform.models.length > 0 && (
                   <div style={{ marginTop: -12, marginBottom: 12 }}>
-                    <Text type="secondary" style={{ fontSize: 12 }}>{isZh ? '推荐模型：' : 'Suggested: '}</Text>
+                    <Text type="secondary" style={{ fontSize: 12 }}>{t('aiConfig.suggestedModels')}</Text>
                     {selectedPlatform.models.map(m => (
                       <Tag
                         key={m}
@@ -592,7 +591,7 @@ export default function AIConfigPage() {
             <Title level={5} style={{ marginTop: 0 }}>{t('aiConfig.featureSwitches')}</Title>
             {FEATURE_KEYS.map(f => (
               <div key={f.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
-                <Text>{isZh ? f.zhLabel : f.enLabel}</Text>
+                <Text>{t(f.labelKey)}</Text>
                 <Switch
                   checked={config?.feature_flags?.[f.key] ?? true}
                   onChange={(checked) => handleFeatureToggle(f.key, checked)}
@@ -607,17 +606,15 @@ export default function AIConfigPage() {
                 <Title level={5} style={{ marginTop: 0 }}>
                   <Space>
                     <ClearOutlined />
-                    {isZh ? '数据清洗规则' : 'Data Cleaning Rules'}
+                    {t('aiConfig.cleaningRulesTitle')}
                   </Space>
                 </Title>
                 <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 12 }}>
-                  {isZh
-                    ? '控制数据导入时的自动清洗步骤，关闭后对应清洗不再执行'
-                    : 'Toggle automatic cleaning steps during data import. Disabled rules will be skipped.'}
+                  {t('aiConfig.cleaningRulesHint')}
                 </Text>
                 {CLEANING_RULE_KEYS.map(r => (
                   <div key={r.key} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderBottom: '1px solid #f0f0f0' }}>
-                    <Text>{isZh ? r.zhLabel : r.enLabel}</Text>
+                    <Text>{t(r.labelKey)}</Text>
                     <Switch
                       checked={cleaningRules[r.key as keyof CleaningRules] ?? true}
                       onChange={(checked) => handleCleaningRuleToggle(r.key, checked)}
@@ -635,7 +632,7 @@ export default function AIConfigPage() {
                 <Title level={5} style={{ marginTop: 0 }}>
                   <Space>
                     <SafetyCertificateOutlined />
-                    {isZh ? '智能校验配置' : 'Smart Validation Config'}
+                    {t('aiConfig.smartValidationTitle')}
                   </Space>
                 </Title>
 
@@ -643,10 +640,10 @@ export default function AIConfigPage() {
                   {/* Outlier range */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <Text strong>{isZh ? '异常值检测范围' : 'Outlier Detection Range'}</Text>
+                      <Text strong>{t('aiConfig.outlierRangeLabel')}</Text>
                       <br />
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        {isZh ? '超出此分位数范围标警告' : 'Values outside this percentile range trigger warnings'}
+                        {t('aiConfig.outlierRangeHint')}
                       </Text>
                     </div>
                     <Radio.Group
@@ -669,10 +666,10 @@ export default function AIConfigPage() {
                   {/* History sample size */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <Text strong>{isZh ? '历史采样量' : 'History Sample Size'}</Text>
+                      <Text strong>{t('aiConfig.historySampleLabel')}</Text>
                       <br />
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        {isZh ? '用于统计分析的历史数据采样条数' : 'Number of historical records to sample for analysis'}
+                        {t('aiConfig.historySampleHint')}
                       </Text>
                     </div>
                     <InputNumber
@@ -697,10 +694,10 @@ export default function AIConfigPage() {
                   {/* Warning behavior */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
-                      <Text strong>{isZh ? '警告行为' : 'Warning Behavior'}</Text>
+                      <Text strong>{t('aiConfig.warningBehaviorLabel')}</Text>
                       <br />
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        {isZh ? 'AI 警告是否阻断导入' : 'Whether AI warnings block import'}
+                        {t('aiConfig.warningBehaviorHint')}
                       </Text>
                     </div>
                     <Radio.Group
@@ -712,8 +709,8 @@ export default function AIConfigPage() {
                         } catch { /* ignore */ }
                       }}
                     >
-                      <Radio.Button value="warn">{isZh ? '仅提醒' : 'Warn only'}</Radio.Button>
-                      <Radio.Button value="block">{isZh ? '阻断导入' : 'Block import'}</Radio.Button>
+                      <Radio.Button value="warn">{t('aiConfig.warnOnly')}</Radio.Button>
+                      <Radio.Button value="block">{t('aiConfig.blockImport')}</Radio.Button>
                     </Radio.Group>
                   </div>
 
@@ -722,16 +719,16 @@ export default function AIConfigPage() {
                   {/* Skip fields */}
                   <div>
                     <div style={{ marginBottom: 8 }}>
-                      <Text strong>{isZh ? '跳过字段' : 'Skip Fields'}</Text>
+                      <Text strong>{t('aiConfig.skipFieldsLabel')}</Text>
                       <br />
                       <Text type="secondary" style={{ fontSize: 12 }}>
-                        {isZh ? '指定不参与智能校验的字段名（逗号分隔）' : 'Field names to exclude from smart validation (comma separated)'}
+                        {t('aiConfig.skipFieldsHint')}
                       </Text>
                     </div>
                     <Select
                       mode="tags"
                       style={{ width: '100%' }}
-                      placeholder={isZh ? '输入字段名后回车添加' : 'Type field name and press Enter'}
+                      placeholder={t('aiConfig.skipFieldsPlaceholder')}
                       value={validateConfig.skip_fields}
                       onChange={async (vals) => {
                         try {
@@ -769,7 +766,7 @@ export default function AIConfigPage() {
           },
           {
             key: 'project-memory',
-            label: isZh ? '项目记忆' : 'Project Memory',
+            label: t('aiConfig.tabProjectMemory'),
             children: <ProjectMemoryPanel />,
           },
         ]}

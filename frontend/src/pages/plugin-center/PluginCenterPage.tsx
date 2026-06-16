@@ -20,12 +20,12 @@ import PageToolbar from '../../components/PageToolbar';
 const { Text } = Typography;
 
 // Category definitions
-const CATEGORY_MAP: Record<string, { label: string; labelEn: string; color: string; antIcon: React.ReactNode }> = {
-  ai:          { label: 'AI 智能',    labelEn: 'AI',           color: '#722ed1', antIcon: <RobotOutlined /> },
-  governance:  { label: '数据治理',   labelEn: 'Governance',   color: '#1890ff', antIcon: <BarChartOutlined /> },
-  report:      { label: '报表审计',   labelEn: 'Reports',      color: '#fa8c16', antIcon: <FileTextOutlined /> },
-  workflow:    { label: '流程协作',   labelEn: 'Workflow',     color: '#52c41a', antIcon: <CheckCircleOutlined /> },
-  integration: { label: '外部集成',  labelEn: 'Integration',  color: '#13c2c2', antIcon: <ApiOutlined /> },
+const CATEGORY_MAP: Record<string, { labelKey: string; color: string; antIcon: React.ReactNode }> = {
+  ai:          { labelKey: 'pluginCenter.categoryAi',          color: '#722ed1', antIcon: <RobotOutlined /> },
+  governance:  { labelKey: 'pluginCenter.categoryGovernance',  color: '#1890ff', antIcon: <BarChartOutlined /> },
+  report:      { labelKey: 'pluginCenter.categoryReport',      color: '#fa8c16', antIcon: <FileTextOutlined /> },
+  workflow:    { labelKey: 'pluginCenter.categoryWorkflow',    color: '#52c41a', antIcon: <CheckCircleOutlined /> },
+  integration: { labelKey: 'pluginCenter.categoryIntegration', color: '#13c2c2', antIcon: <ApiOutlined /> },
 };
 
 const ALL_CATEGORIES = ['all', 'ai', 'governance', 'report', 'workflow', 'integration'];
@@ -50,7 +50,7 @@ export default function PluginCenterPage() {
       // Only show extension plugins in plugin center
       setPlugins(data.filter(p => p.layer === 'extension'));
     } catch {
-      message.error('加载插件列表失败');
+      message.error(t('pluginCenter.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -77,13 +77,13 @@ export default function PluginCenterPage() {
 
   const handleToggle = async (plugin: PluginInfo, checked: boolean) => {
     if (!isSuperadmin) {
-      message.warning(isZh ? '仅超级管理员可操作' : 'Super admin only');
+      message.warning(t('pluginCenter.superAdminOnly'));
       return false;
     }
     setToggling(plugin.name);
     try {
       const res = await togglePlugin(plugin.name, checked);
-      message.success(res.message || (checked ? '插件已启用' : '插件已停用'));
+      message.success(res.message || (checked ? t('pluginCenter.pluginEnabled') : t('pluginCenter.pluginDisabled')));
       // Update local state and notify nav to refresh (no page reload needed)
       setPlugins(prev => prev.map(p =>
         p.name === plugin.name ? { ...p, enabled: checked } : p
@@ -91,14 +91,15 @@ export default function PluginCenterPage() {
       window.dispatchEvent(new CustomEvent('plugin-status-changed'));
       return true;
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '操作失败');
+      message.error(err?.response?.data?.detail || t('pluginCenter.actionFailed'));
       return false;
     } finally {
       setToggling(null);
     }
   };
 
-  const getCategoryInfo = (cat: string) => CATEGORY_MAP[cat] || { label: cat, labelEn: cat, color: '#666', antIcon: <AppstoreOutlined /> };
+  const getCategoryInfo = (cat: string) => CATEGORY_MAP[cat] || { labelKey: '', color: '#666', antIcon: <AppstoreOutlined /> };
+  const getCategoryLabel = (info: { labelKey: string }, cat: string) => (info.labelKey ? t(info.labelKey) : cat);
 
   return (
     <div style={{ maxWidth: 1200, margin: '0 auto' }}>
@@ -127,7 +128,7 @@ export default function PluginCenterPage() {
       <PageToolbar style={{ alignItems: 'flex-start' }}>
         <Input
           prefix={<SearchOutlined />}
-          placeholder={isZh ? '搜索插件名称或描述...' : 'Search plugins...'}
+          placeholder={t('pluginCenter.searchPlaceholder')}
           value={search}
           onChange={e => setSearch(e.target.value)}
           allowClear
@@ -151,7 +152,7 @@ export default function PluginCenterPage() {
                     border: isActive ? '1px solid #1890ff' : '1px solid #d9d9d9',
                   }}
                 >
-                  {isZh ? '全部' : 'All'}
+                  {t('pluginCenter.all')}
                 </Tag>
               );
             }
@@ -170,7 +171,7 @@ export default function PluginCenterPage() {
                   border: isActive ? `1px solid ${info.color}` : '1px solid #d9d9d9',
                 }}
               >
-                <Space size={4}>{info.antIcon}{isZh ? info.label : info.labelEn}</Space>
+                <Space size={4}>{info.antIcon}{getCategoryLabel(info, cat)}</Space>
               </Tag>
             );
           })}
@@ -217,11 +218,11 @@ export default function PluginCenterPage() {
                   </div>
                   <Space size={4}>
                     {isUnauthorized && (
-                      <Tooltip title={isZh ? '需要授权' : 'Authorization required'}>
+                      <Tooltip title={t('pluginCenter.authorizationRequired')}>
                         <LockOutlined style={{ color: '#faad14', fontSize: 16 }} />
                       </Tooltip>
                     )}
-                    <Tooltip title={isUnauthorized ? (isZh ? '需要授权' : 'Authorization required') : (!isSuperadmin ? (isZh ? '仅超级管理员可操作' : 'Super admin only') : '')}>
+                    <Tooltip title={isUnauthorized ? t('pluginCenter.authorizationRequired') : (!isSuperadmin ? t('pluginCenter.superAdminOnly') : '')}>
                       <span onClick={e => e.stopPropagation()}>
                         <Switch
                           checked={plugin.enabled}
@@ -242,7 +243,7 @@ export default function PluginCenterPage() {
 
                 {/* Description */}
                 <div style={{ fontSize: 12, color: '#8c8c8c', marginBottom: 12, flex: 1, lineHeight: 1.5 }}>
-                  {plugin.description || (isZh ? '暂无描述' : 'No description')}
+                  {plugin.description || t('pluginCenter.noDescription')}
                 </div>
 
                 {/* Bottom: Category tag + Version */}
@@ -257,7 +258,7 @@ export default function PluginCenterPage() {
                       border: `1px solid ${catInfo.color}30`,
                     }}
                   >
-                    {isZh ? catInfo.label : catInfo.labelEn}
+                    {getCategoryLabel(catInfo, plugin.category)}
                   </Tag>
                   {plugin.version && (
                     <Text type="secondary" style={{ fontSize: 11 }}>
@@ -275,7 +276,7 @@ export default function PluginCenterPage() {
       {!loading && filteredPlugins.length === 0 && (
         <div style={{ textAlign: 'center', padding: 60, color: '#999' }}>
           <AppstoreOutlined style={{ fontSize: 48, marginBottom: 16 }} />
-          <div>{isZh ? '没有找到匹配的插件' : 'No plugins found'}</div>
+          <div>{t('pluginCenter.noPluginsFound')}</div>
         </div>
       )}
 
@@ -297,32 +298,32 @@ export default function PluginCenterPage() {
           return (
             <>
               <Descriptions column={1} size="small" bordered style={{ marginBottom: 16 }}>
-                <Descriptions.Item label={isZh ? '插件标识' : 'Plugin ID'}>{detailPlugin.name}</Descriptions.Item>
-                <Descriptions.Item label={isZh ? '分类' : 'Category'}>
+                <Descriptions.Item label={t('pluginCenter.pluginId')}>{detailPlugin.name}</Descriptions.Item>
+                <Descriptions.Item label={t('pluginCenter.category')}>
                   <Tag style={{ color: catInfo.color, background: `${catInfo.color}10`, border: `1px solid ${catInfo.color}30` }}>
-                    <Space size={4}>{catInfo.antIcon}{isZh ? catInfo.label : catInfo.labelEn}</Space>
+                    <Space size={4}>{catInfo.antIcon}{getCategoryLabel(catInfo, detailPlugin.category)}</Space>
                   </Tag>
                 </Descriptions.Item>
-                <Descriptions.Item label={isZh ? '版本' : 'Version'}>{detailPlugin.version || '-'}</Descriptions.Item>
-                <Descriptions.Item label={isZh ? '状态' : 'Status'}>
-                  <Badge status={detailPlugin.enabled ? 'success' : 'default'} text={detailPlugin.enabled ? (isZh ? '已启用' : 'Enabled') : (isZh ? '已停用' : 'Disabled')} />
+                <Descriptions.Item label={t('pluginCenter.version')}>{detailPlugin.version || '-'}</Descriptions.Item>
+                <Descriptions.Item label={t('pluginCenter.status')}>
+                  <Badge status={detailPlugin.enabled ? 'success' : 'default'} text={detailPlugin.enabled ? t('pluginCenter.enabled') : t('pluginCenter.disabled')} />
                 </Descriptions.Item>
                 {detailPlugin.license && (
-                  <Descriptions.Item label={isZh ? '授权' : 'License'}>{detailPlugin.license}</Descriptions.Item>
+                  <Descriptions.Item label={t('pluginCenter.license')}>{detailPlugin.license}</Descriptions.Item>
                 )}
               </Descriptions>
               <div style={{ marginBottom: 16 }}>
-                <Text strong>{isZh ? '描述' : 'Description'}</Text>
+                <Text strong>{t('pluginCenter.description')}</Text>
                 <div style={{ marginTop: 8, color: '#666', lineHeight: 1.8 }}>
-                  {detailPlugin.description || (isZh ? '暂无描述' : 'No description')}
+                  {detailPlugin.description || t('pluginCenter.noDescription')}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <Space>
                   {detailPlugin.authorized === false && (
-                    <Tag color="warning" icon={<LockOutlined />}>{isZh ? '需要授权' : 'Authorization required'}</Tag>
+                    <Tag color="warning" icon={<LockOutlined />}>{t('pluginCenter.authorizationRequired')}</Tag>
                   )}
-                  <Text type="secondary" style={{ fontSize: 12 }}>{isZh ? '启用/停用：' : 'Enable/Disable:'}</Text>
+                  <Text type="secondary" style={{ fontSize: 12 }}>{t('pluginCenter.enableDisable')}</Text>
                   <Switch
                     checked={detailPlugin.enabled}
                     loading={toggling === detailPlugin.name}

@@ -10,17 +10,16 @@ import { useTranslation } from 'react-i18next';
 const { Dragger } = Upload;
 const { Panel } = Collapse;
 
-const CHECK_TYPE_LABELS: Record<string, { zh: string; en: string; color: string }> = {
-  outlier: { zh: '异常值', en: 'Outlier', color: 'orange' },
-  format: { zh: '格式不一致', en: 'Format', color: 'blue' },
-  duplicate: { zh: '重复值', en: 'Duplicate', color: 'purple' },
-  cross_field: { zh: '跨字段逻辑', en: 'Cross-field', color: 'red' },
-  ai_insight: { zh: 'AI 洞察', en: 'AI Insight', color: 'cyan' },
+const CHECK_TYPE_LABELS: Record<string, { labelKey: string; color: string }> = {
+  outlier: { labelKey: 'importPage.checkTypeOutlier', color: 'orange' },
+  format: { labelKey: 'importPage.checkTypeFormat', color: 'blue' },
+  duplicate: { labelKey: 'importPage.checkTypeDuplicate', color: 'purple' },
+  cross_field: { labelKey: 'importPage.checkTypeCrossField', color: 'red' },
+  ai_insight: { labelKey: 'importPage.checkTypeAiInsight', color: 'cyan' },
 };
 
 export default function ImportPage() {
-  const { t, i18n } = useTranslation();
-  const isZh = i18n.language === 'zh';
+  const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -112,14 +111,14 @@ export default function ImportPage() {
                 <div style={{ fontSize: 28, fontWeight: 'bold', color: '#722ed1' }}>{aiWarningCount}</div>
                 <div style={{ color: '#666' }}>
                   <RobotOutlined style={{ marginRight: 4 }} />
-                  {isZh ? 'AI 警告' : 'AI Warnings'}
+                  {t('importPage.aiWarnings')}
                 </div>
               </Card>
             )}
             {(result.new_count ?? 0) > 0 && (
               <Card size="small" style={{ flex: 1, minWidth: 120, textAlign: 'center', borderColor: '#52c41a' }}>
                 <div style={{ fontSize: 28, fontWeight: 'bold', color: '#52c41a' }}>{result.new_count}</div>
-                <div style={{ color: '#666' }}>{isZh ? '新增行' : 'New Rows'}</div>
+                <div style={{ color: '#666' }}>{t('importPage.newRows')}</div>
               </Card>
             )}
             <Card size="small" style={{ flex: 1, minWidth: 120, textAlign: 'center' }}>
@@ -148,14 +147,14 @@ export default function ImportPage() {
               items={[
                 {
                   key: 'all',
-                  label: isZh ? '全部' : 'All',
+                  label: t('importPage.tabAll'),
                 },
                 {
                   key: 'errors',
                   label: (
                     <span>
                       <ExclamationCircleOutlined style={{ color: '#ff4d4f', marginRight: 4 }} />
-                      {isZh ? `错误 (${result.errors.length})` : `Errors (${result.errors.length})`}
+                      {t('importPage.tabErrors', { count: result.errors.length })}
                     </span>
                   ),
                 },
@@ -164,13 +163,13 @@ export default function ImportPage() {
                   label: (
                     <span>
                       <RobotOutlined style={{ color: '#722ed1', marginRight: 4 }} />
-                      {isZh ? `AI 警告 (${aiWarningCount})` : `AI Warnings (${aiWarningCount})`}
+                      {t('importPage.tabAiWarnings', { count: aiWarningCount })}
                     </span>
                   ),
                 }] : []),
                 {
                   key: 'passed',
-                  label: isZh ? '通过' : 'Passed',
+                  label: t('importPage.tabPassed'),
                 },
               ]}
             />
@@ -223,7 +222,7 @@ export default function ImportPage() {
               title={
                 <Space>
                   <RobotOutlined style={{ color: '#722ed1' }} />
-                  {isZh ? 'AI 智能校验警告' : 'AI Smart Validation Warnings'}
+                  {t('importPage.aiSmartValidationWarnings')}
                 </Space>
               }
               size="small"
@@ -234,36 +233,37 @@ export default function ImportPage() {
                   <thead>
                     <tr style={{ background: '#f9f0ff' }}>
                       <th style={{ padding: '8px', borderBottom: '1px solid #d3adf7', textAlign: 'left', width: 60 }}>
-                        {isZh ? '行号' : 'Row'}
+                        {t('importPage.aiRow')}
                       </th>
                       <th style={{ padding: '8px', borderBottom: '1px solid #d3adf7', textAlign: 'left', width: 120 }}>
-                        {isZh ? '字段' : 'Field'}
+                        {t('importPage.aiField')}
                       </th>
                       <th style={{ padding: '8px', borderBottom: '1px solid #d3adf7', textAlign: 'left', width: 120 }}>
-                        {isZh ? '当前值' : 'Value'}
+                        {t('importPage.aiValue')}
                       </th>
                       <th style={{ padding: '8px', borderBottom: '1px solid #d3adf7', textAlign: 'left', width: 110 }}>
-                        {isZh ? '类型' : 'Type'}
+                        {t('importPage.aiType')}
                       </th>
                       <th style={{ padding: '8px', borderBottom: '1px solid #d3adf7', textAlign: 'left' }}>
-                        {isZh ? '说明' : 'Description'}
+                        {t('importPage.aiDescription')}
                       </th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredAIWarnings.map((w: AIWarningItem, i: number) => {
-                      const typeInfo = CHECK_TYPE_LABELS[w.check_type] || { zh: w.check_type, en: w.check_type, color: 'default' };
+                      const typeInfo = CHECK_TYPE_LABELS[w.check_type] || { labelKey: '', color: 'default' };
+                      const typeLabel = typeInfo.labelKey ? t(typeInfo.labelKey) : w.check_type;
                       return (
                         <tr key={i} style={{ background: i % 2 === 0 ? '#fafafa' : '#fff' }}>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #f0f0f0' }}>
-                            {w.row === 0 ? (isZh ? '整体' : 'All') : w.row}
+                            {w.row === 0 ? t('importPage.aiRowAll') : w.row}
                           </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #f0f0f0' }}>{w.column}</td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #f0f0f0', maxWidth: 150, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             <Tooltip title={w.value}>{w.value || '-'}</Tooltip>
                           </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #f0f0f0' }}>
-                            <Tag color={typeInfo.color}>⚠️ {isZh ? typeInfo.zh : typeInfo.en}</Tag>
+                            <Tag color={typeInfo.color}>⚠️ {typeLabel}</Tag>
                           </td>
                           <td style={{ padding: '6px 8px', borderBottom: '1px solid #f0f0f0' }}>
                             <div>{w.message}</div>
@@ -273,7 +273,7 @@ export default function ImportPage() {
                                   header={
                                     <span style={{ fontSize: 12, color: '#999' }}>
                                       <InfoCircleOutlined style={{ marginRight: 4 }} />
-                                      {isZh ? '查看历史数据参考' : 'View historical reference'}
+                                      {t('importPage.viewHistoricalReference')}
                                     </span>
                                   }
                                   key="detail"
@@ -283,7 +283,7 @@ export default function ImportPage() {
                                     {w.historical_pattern && (
                                       <div style={{ marginTop: 4 }}>
                                         <Tag color="geekblue" style={{ fontSize: 11 }}>
-                                          {isZh ? '历史模式' : 'Pattern'}: {w.historical_pattern}
+                                          {t('importPage.historicalPattern', { pattern: w.historical_pattern })}
                                         </Tag>
                                       </div>
                                     )}
@@ -303,10 +303,7 @@ export default function ImportPage() {
                 type="info"
                 showIcon
                 icon={<InfoCircleOutlined />}
-                message={isZh
-                  ? 'AI 警告仅为参考提示，不阻断导入。可在「规则配置」中调整警告行为。'
-                  : 'AI warnings are advisory only and do not block import. You can adjust behavior in Rules Config.'
-                }
+                message={t('importPage.aiWarningAdvisory')}
               />
             </Card>
           )}

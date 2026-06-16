@@ -29,6 +29,7 @@ import {
   ReloadOutlined,
 } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import {
   addDataSceneTables,
   bulkAdjustSceneItemDate,
@@ -86,19 +87,19 @@ const statusColor: Record<string, string> = {
   success: 'green',
 };
 
-const statusText: Record<string, string> = {
-  creating: '创建中',
-  ready: '可用',
-  partial: '部分成功',
-  failed: '失败',
-  restored: '已恢复',
-  archived: '已归档',
-  running: '执行中',
-  success: '成功',
+const statusTextKey: Record<string, string> = {
+  creating: 'dataScene.statusCreating',
+  ready: 'dataScene.statusReady',
+  partial: 'dataScene.statusPartial',
+  failed: 'dataScene.statusFailed',
+  restored: 'dataScene.statusRestored',
+  archived: 'dataScene.statusArchived',
+  running: 'dataScene.statusRunning',
+  success: 'dataScene.statusSuccess',
 };
 
-function renderStatus(status: string) {
-  return <Tag color={statusColor[status] || 'default'}>{statusText[status] || status}</Tag>;
+function renderStatus(status: string, t: TFunction) {
+  return <Tag color={statusColor[status] || 'default'}>{statusTextKey[status] ? t(statusTextKey[status]) : status}</Tag>;
 }
 
 function isDateLikeColumn(column: SceneDataColumn) {
@@ -238,14 +239,14 @@ export default function DataScenePage() {
       setData(res.data.items);
       setTotal(res.data.total);
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '加载场景版本失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.loadScenesFailed'));
     } finally {
       setLoading(false);
     }
-  }, [datasourceId, keyword, page, pageSize, projectId, status]);
+  }, [datasourceId, keyword, page, pageSize, projectId, status, t]);
 
   useEffect(() => {
-    fetchDatasources().catch(() => message.error('加载数据源失败'));
+    fetchDatasources().catch(() => message.error(t('dataScene.loadDatasourcesFailed')));
   }, [fetchDatasources]);
 
   useEffect(() => {
@@ -269,7 +270,7 @@ export default function DataScenePage() {
   const handleDatasourceChange = (value?: number) => {
     setSelectedCreateDs(value);
     form.setFieldsValue({ table_config_ids: [] });
-    fetchTables(value).catch(() => message.error('加载纳管表失败'));
+    fetchTables(value).catch(() => message.error(t('dataScene.loadTablesFailed')));
   };
 
   const handleCreate = async (values: {
@@ -281,7 +282,7 @@ export default function DataScenePage() {
     remark?: string;
   }) => {
     if (!projectId) {
-      message.warning('请先选择项目');
+      message.warning(t('dataScene.selectProjectFirst'));
       return;
     }
     setCreateLoading(true);
@@ -295,11 +296,11 @@ export default function DataScenePage() {
         baseline_date: values.baseline_date?.format('YYYY-MM-DD'),
         remark: values.remark,
       });
-      message.success('场景版本创建成功');
+      message.success(t('dataScene.createSuccess'));
       setCreateOpen(false);
       fetchData();
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '创建场景版本失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.createFailed'));
     } finally {
       setCreateLoading(false);
     }
@@ -314,7 +315,7 @@ export default function DataScenePage() {
       const res = await getDataScene(record.id);
       setDetail(res.data);
     } catch {
-      message.error('加载场景详情失败');
+      message.error(t('dataScene.loadDetailFailed'));
     } finally {
       setDetailLoading(false);
     }
@@ -335,7 +336,7 @@ export default function DataScenePage() {
       });
       setDetailTables(res.data);
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '加载可新增纳管表失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.loadAddableTablesFailed'));
     } finally {
       setAddTablesLoading(false);
     }
@@ -344,7 +345,7 @@ export default function DataScenePage() {
   const handleAddSceneTables = async () => {
     if (!detail) return;
     if (!addTableIds.length) {
-      message.info('请选择要新增到场景版本的纳管表');
+      message.info(t('dataScene.selectTablesToAdd'));
       return;
     }
     setAddTablesLoading(true);
@@ -353,10 +354,10 @@ export default function DataScenePage() {
       setDetail(res.data);
       setAddTablesOpen(false);
       setAddTableIds([]);
-      message.success(`已新增 ${addTableIds.length} 张场景表`);
+      message.success(t('dataScene.addTablesSuccess', { count: addTableIds.length }));
       fetchData();
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '新增场景表失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.addTablesFailed'));
     } finally {
       setAddTablesLoading(false);
     }
@@ -372,10 +373,10 @@ export default function DataScenePage() {
         setEditorOpen(false);
         setEditorItem(null);
       }
-      message.success('已移除场景表');
+      message.success(t('dataScene.removeTableSuccess'));
       fetchData();
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '移除场景表失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.removeTableFailed'));
     } finally {
       setRemovingItemId(null);
     }
@@ -398,11 +399,11 @@ export default function DataScenePage() {
       setEditorPageSize(nextPageSize);
       setEditorChanges({});
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '加载场景副本失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.loadCopyFailed'));
     } finally {
       setEditorLoading(false);
     }
-  }, [editorKeyword, editorPage, editorPageSize]);
+  }, [editorKeyword, editorPage, editorPageSize, t]);
 
   const openEditor = (item: DataSceneItem) => {
     if (!detail) return;
@@ -435,16 +436,16 @@ export default function DataScenePage() {
       updates,
     }));
     if (!changes.length) {
-      message.info('没有需要保存的变更');
+      message.info(t('dataScene.noChangesToSave'));
       return;
     }
     setEditorLoading(true);
     try {
       const res = await updateSceneItemData(detail.id, editorItem.id, changes);
-      message.success(`已保存 ${res.data.updated} 行`);
+      message.success(t('dataScene.saveRowsSuccess', { count: res.data.updated }));
       fetchEditorData(detail.id, editorItem.id);
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '保存场景副本失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.saveCopyFailed'));
     } finally {
       setEditorLoading(false);
     }
@@ -454,7 +455,7 @@ export default function DataScenePage() {
 
   const openBulkDateAdjust = () => {
     if (!dateEditableColumns.length) {
-      message.info('当前副本表没有可批量调整的日期时间字段');
+      message.info(t('dataScene.noDateFieldsToAdjust'));
       return;
     }
     bulkDateForm.resetFields();
@@ -486,11 +487,11 @@ export default function DataScenePage() {
         offset_days: Number(values.offset_days || 0),
         preserve_time: values.preserve_time ? 1 : 0,
       });
-      message.success(`批量调整完成：更新 ${res.data.updated_row_count} 行，跳过 ${res.data.skipped_row_count} 行`);
+      message.success(t('dataScene.bulkAdjustDone', { updated: res.data.updated_row_count, skipped: res.data.skipped_row_count }));
       setBulkDateOpen(false);
       fetchEditorData(detail.id, editorItem.id);
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '批量调整日期失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.bulkAdjustFailed'));
     } finally {
       setBulkDateLoading(false);
     }
@@ -510,7 +511,7 @@ export default function DataScenePage() {
         setDateRules(suggested.data.items);
       }
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '加载日期规则失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.loadDateRulesFailed'));
     } finally {
       setRulesLoading(false);
     }
@@ -531,7 +532,7 @@ export default function DataScenePage() {
       offset_days: 0,
       preserve_time: 1,
     });
-    message.success('已启用业务日期字段');
+    message.success(t('dataScene.enableBusinessDateSuccess'));
   };
 
   const disableAuditDateRules = () => {
@@ -540,12 +541,12 @@ export default function DataScenePage() {
       rule_type: 'keep',
       offset_days: 0,
     });
-    message.success('已停用疑似审计字段');
+    message.success(t('dataScene.disableAuditDateSuccess'));
   };
 
   const applyBulkRuleToSelected = () => {
     if (!selectedRuleKeys.length) {
-      message.info('请先选择要套用的日期规则');
+      message.info(t('dataScene.selectRulesToApply'));
       return;
     }
     const selected = new Set(selectedRuleKeys);
@@ -555,7 +556,7 @@ export default function DataScenePage() {
       offset_days: bulkRuleOffsetDays,
       preserve_time: bulkRulePreserveTime ? 1 : 0,
     });
-    message.success(`已套用到 ${selectedRuleKeys.length} 条规则`);
+    message.success(t('dataScene.appliedToSelectedRules', { count: selectedRuleKeys.length }));
   };
 
   const applyBulkRuleToEnabled = () => {
@@ -564,7 +565,7 @@ export default function DataScenePage() {
       offset_days: bulkRuleOffsetDays,
       preserve_time: bulkRulePreserveTime ? 1 : 0,
     });
-    message.success('已套用到全部已启用规则');
+    message.success(t('dataScene.appliedToAllEnabledRules'));
   };
 
   const handleSaveRules = async () => {
@@ -572,10 +573,10 @@ export default function DataScenePage() {
     setRulesLoading(true);
     try {
       const res = await saveSceneDateRules(detail.id, dateRules);
-      message.success(`已保存 ${res.data.saved} 条日期规则`);
+      message.success(t('dataScene.saveRulesSuccess', { count: res.data.saved }));
       setRulesOpen(false);
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '保存日期规则失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.saveRulesFailed'));
     } finally {
       setRulesLoading(false);
     }
@@ -595,7 +596,7 @@ export default function DataScenePage() {
       setPreviewData(res.data);
     } catch (err: unknown) {
       setPreviewData(null);
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '生成恢复预演失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.previewFailed'));
     } finally {
       setPreviewLoading(false);
     }
@@ -613,7 +614,7 @@ export default function DataScenePage() {
   const handleConfirmRestore = async () => {
     if (!previewRecord) return;
     if (previewData?.blocking_warnings?.length) {
-      message.warning('预演存在阻断风险，请先处理后再恢复');
+      message.warning(t('dataScene.blockingRiskWarning'));
       return;
     }
     setRestoreLoading(true);
@@ -623,24 +624,24 @@ export default function DataScenePage() {
         confirm: true,
         apply_date: previewSourceType === 'scene' ? previewApplyDate : undefined,
       });
-      const resultText = `恢复完成：${res.data.restored_table_count} 张表，${res.data.restored_row_count} 行，批次 ${res.data.apply_batch_no}`;
+      const resultText = t('dataScene.restoreResultText', { tableCount: res.data.restored_table_count, rowCount: res.data.restored_row_count, batchNo: res.data.apply_batch_no });
       const firstWritebackBatch = res.data.writeback_batches?.[0];
       const openResultModal = res.data.status === 'partial' || res.data.warnings?.length ? Modal.warning : Modal.success;
       openResultModal({
         title: resultText,
         width: 560,
-        okText: '关闭',
+        okText: t('dataScene.btnClose'),
         content: (
           <ExecutionResultContent
             status={res.data.status === 'partial' || res.data.warnings?.length ? 'warning' : 'success'}
-            message={res.data.status === 'partial' || res.data.warnings?.length ? '恢复已完成，但存在告警' : '场景数据已恢复到真实业务表'}
+            message={res.data.status === 'partial' || res.data.warnings?.length ? t('dataScene.restoreDoneWithWarning') : t('dataScene.restoreDoneToRealTable')}
             description={res.data.warnings?.[0]}
             items={[
-              { label: '场景', value: res.data.scene_no },
-              { label: '恢复批次', value: res.data.apply_batch_no },
-              { label: '回写批次数', value: `${res.data.writeback_batches?.length || 0} 个` },
-              { label: '自动备份数', value: `${res.data.pre_backups?.length || 0} 个` },
-              { label: '恢复范围', value: `${res.data.restored_table_count} 张表 / ${res.data.restored_row_count} 行` },
+              { label: t('dataScene.itemScene'), value: res.data.scene_no },
+              { label: t('dataScene.itemRestoreBatch'), value: res.data.apply_batch_no },
+              { label: t('dataScene.itemWritebackBatchCount'), value: t('dataScene.countItems', { count: res.data.writeback_batches?.length || 0 }) },
+              { label: t('dataScene.itemAutoBackupCount'), value: t('dataScene.countItems', { count: res.data.pre_backups?.length || 0 }) },
+              { label: t('dataScene.itemRestoreScope'), value: t('dataScene.scopeTablesRows', { tableCount: res.data.restored_table_count, rowCount: res.data.restored_row_count }) },
             ]}
             onViewLog={() => {
               Modal.destroyAll();
@@ -652,9 +653,9 @@ export default function DataScenePage() {
         ),
       });
       if (res.data.status === 'partial' || res.data.warnings?.length) {
-        message.warning('恢复存在告警，已生成审计记录');
+        message.warning(t('dataScene.restoreWarningAuditCreated'));
       } else {
-        message.success('恢复完成，已生成审计记录');
+        message.success(t('dataScene.restoreSuccessAuditCreated'));
       }
       setPreviewOpen(false);
       fetchData();
@@ -663,36 +664,36 @@ export default function DataScenePage() {
         setDetail(detailRes.data);
       }
     } catch (err: unknown) {
-      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || '恢复场景版本失败');
+      message.error((err as { response?: { data?: { detail?: string } } })?.response?.data?.detail || t('dataScene.restoreFailed'));
     } finally {
       setRestoreLoading(false);
     }
   };
 
   const columns: ColumnsType<DataScene> = [
-    { title: '场景编号', dataIndex: 'scene_no', width: 190 },
-    { title: '场景名称', dataIndex: 'scene_name', width: 180 },
-    { title: '数据源', dataIndex: 'datasource_name', width: 150 },
+    { title: t('dataScene.colSceneNo'), dataIndex: 'scene_no', width: 190 },
+    { title: t('dataScene.colSceneName'), dataIndex: 'scene_name', width: 180 },
+    { title: t('dataScene.colDatasource'), dataIndex: 'datasource_name', width: 150 },
     {
-      title: '范围',
+      title: t('dataScene.colScope'),
       dataIndex: 'scope_type',
       width: 110,
-      render: value => value === 'all_managed' ? '全部纳管表' : '指定表',
+      render: value => value === 'all_managed' ? t('dataScene.scopeAllManaged') : t('dataScene.scopeSelected'),
     },
-    { title: '状态', dataIndex: 'status', width: 100, render: renderStatus },
-    { title: '基准日期', dataIndex: 'baseline_date', width: 120 },
-    { title: '表数', dataIndex: 'table_count', width: 80 },
-    { title: '行数', dataIndex: 'total_row_count', width: 100 },
-    { title: '创建人', dataIndex: 'operator_user', width: 100 },
-    { title: '创建时间', dataIndex: 'created_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
+    { title: t('dataScene.colStatus'), dataIndex: 'status', width: 100, render: value => renderStatus(value, t) },
+    { title: t('dataScene.colBaselineDate'), dataIndex: 'baseline_date', width: 120 },
+    { title: t('dataScene.colTableCount'), dataIndex: 'table_count', width: 80 },
+    { title: t('dataScene.colRowCount'), dataIndex: 'total_row_count', width: 100 },
+    { title: t('dataScene.colCreator'), dataIndex: 'operator_user', width: 100 },
+    { title: t('dataScene.colCreatedAt'), dataIndex: 'created_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
     {
-      title: '操作',
+      title: t('dataScene.colActions'),
       fixed: 'right',
       width: 180,
       render: (_, record) => (
         <Space>
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
-            详情
+            {t('dataScene.btnDetail')}
           </Button>
           <Button
             type="link"
@@ -701,10 +702,10 @@ export default function DataScenePage() {
 	            icon={<PlayCircleOutlined />}
 	            loading={restoreLoading}
 	            disabled={!['ready', 'partial', 'restored'].includes(record.status) || !canRestoreScene(record)}
-	            title={!canRestoreScene(record) ? '无场景恢复权限' : undefined}
+	            title={!canRestoreScene(record) ? t('dataScene.noRestorePermission') : undefined}
 	            onClick={() => openRestorePreview(record)}
 	          >
-            恢复
+            {t('dataScene.btnRestore')}
           </Button>
         </Space>
       ),
@@ -713,37 +714,37 @@ export default function DataScenePage() {
 
   const itemColumns: ColumnsType<DataSceneItem> = [
     {
-      title: '表名',
+      title: t('dataScene.colTableName'),
       dataIndex: 'table_name',
       width: 190,
       render: (value, record) => record.table_alias ? `${record.table_alias}（${value}）` : value,
     },
-    { title: '状态', dataIndex: 'copy_status', width: 90, render: renderStatus },
-    { title: '行数', dataIndex: 'record_count', width: 90 },
-    { title: '快照表', dataIndex: 'snapshot_table_name', width: 220 },
-    { title: '场景副本表', dataIndex: 'scene_table_name', width: 220 },
+    { title: t('dataScene.colStatus'), dataIndex: 'copy_status', width: 90, render: value => renderStatus(value, t) },
+    { title: t('dataScene.colRowCount'), dataIndex: 'record_count', width: 90 },
+    { title: t('dataScene.colSnapshotTable'), dataIndex: 'snapshot_table_name', width: 220 },
+    { title: t('dataScene.colSceneTable'), dataIndex: 'scene_table_name', width: 220 },
     {
-      title: '结构',
+      title: t('dataScene.colStructure'),
       width: 90,
       render: (_, record) => record.structure_hash === record.current_structure_hash
-        ? <Tag color="green">一致</Tag>
-        : <Tag color="orange">变化</Tag>,
+        ? <Tag color="green">{t('dataScene.structureSame')}</Tag>
+        : <Tag color="orange">{t('dataScene.structureChanged')}</Tag>,
     },
-    { title: '错误', dataIndex: 'error_message', width: 220 },
+    { title: t('dataScene.colError'), dataIndex: 'error_message', width: 220 },
     {
-      title: '操作',
+      title: t('dataScene.colActions'),
       fixed: 'right',
       width: 190,
       render: (_, record) => (
         <Space size={4}>
 	          <Button type="link" size="small" disabled={record.copy_status !== 'success' || !canEditSceneItem(record)} onClick={() => openEditor(record)}>
-	            编辑副本
+	            {t('dataScene.btnEditCopy')}
 	          </Button>
           <Popconfirm
-            title="移除场景表"
-            description="会删除该表的快照表、场景副本表和日期规则。"
-            okText="移除"
-            cancelText="取消"
+            title={t('dataScene.removeSceneTableTitle')}
+            description={t('dataScene.removeSceneTableDesc')}
+            okText={t('dataScene.btnRemove')}
+            cancelText={t('dataScene.btnCancel')}
             okButtonProps={{ danger: true, loading: removingItemId === record.id }}
 	            disabled={(detail?.items.length || 0) <= 1 || !canEditSceneItem(record)}
 	            onConfirm={() => handleRemoveSceneItem(record)}
@@ -756,7 +757,7 @@ export default function DataScenePage() {
               loading={removingItemId === record.id}
 	              disabled={(detail?.items.length || 0) <= 1 || !canEditSceneItem(record)}
 	            >
-              移除
+              {t('dataScene.btnRemove')}
             </Button>
           </Popconfirm>
         </Space>
@@ -765,15 +766,15 @@ export default function DataScenePage() {
   ];
 
   const jobColumns: ColumnsType<DataSceneJob> = [
-    { title: '批次号', dataIndex: 'apply_batch_no', width: 210 },
-    { title: '状态', dataIndex: 'status', width: 90, render: renderStatus },
-    { title: '来源', dataIndex: 'source_type', width: 90, render: value => value === 'scene' ? '场景副本' : '原始快照' },
-    { title: '表数', dataIndex: 'table_count', width: 80 },
-    { title: '行数', dataIndex: 'total_row_count', width: 90 },
-    { title: '操作人', dataIndex: 'operator_user', width: 100 },
-    { title: '完成时间', dataIndex: 'finished_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
+    { title: t('dataScene.colBatchNo'), dataIndex: 'apply_batch_no', width: 210 },
+    { title: t('dataScene.colStatus'), dataIndex: 'status', width: 90, render: value => renderStatus(value, t) },
+    { title: t('dataScene.colSource'), dataIndex: 'source_type', width: 90, render: value => value === 'scene' ? t('dataScene.sourceScene') : t('dataScene.sourceSnapshot') },
+    { title: t('dataScene.colTableCount'), dataIndex: 'table_count', width: 80 },
+    { title: t('dataScene.colRowCount'), dataIndex: 'total_row_count', width: 90 },
+    { title: t('dataScene.colOperator'), dataIndex: 'operator_user', width: 100 },
+    { title: t('dataScene.colFinishedAt'), dataIndex: 'finished_at', width: TIME_COLUMN_WIDTH, render: renderTableTime },
     {
-      title: '操作',
+      title: t('dataScene.colActions'),
       fixed: 'right',
       width: 130,
       render: (_, record) => (
@@ -782,7 +783,7 @@ export default function DataScenePage() {
           size="small"
           onClick={() => navigate(`/log-center?tab=writeback&writeback_batch_no=${encodeURIComponent(record.apply_batch_no)}`)}
         >
-          查看回写日志
+          {t('dataScene.btnViewWritebackLog')}
         </Button>
       ),
     },
@@ -809,24 +810,24 @@ export default function DataScenePage() {
 
   const dateRuleColumns: ColumnsType<SceneDateRule> = [
     {
-      title: '表',
+      title: t('dataScene.colTable'),
       width: 180,
       render: (_, record) => record.table_alias ? `${record.table_alias}（${record.table_name}）` : record.table_name,
     },
     {
-      title: '字段',
+      title: t('dataScene.colField'),
       width: 180,
       render: (_, record) => record.field_alias ? `${record.field_alias}（${record.field_name}）` : record.field_name,
     },
     {
-      title: '启用',
+      title: t('dataScene.colEnabled'),
       width: 80,
       render: (_, record, idx) => (
         <Switch size="small" checked={!!record.enabled} onChange={checked => patchRule(idx, { enabled: checked ? 1 : 0 })} />
       ),
     },
     {
-      title: '规则',
+      title: t('dataScene.colRule'),
       width: 190,
       render: (_, record, idx) => (
         <Select
@@ -835,15 +836,15 @@ export default function DataScenePage() {
           style={{ width: 170 }}
           onChange={value => patchRule(idx, { rule_type: value })}
           options={[
-            { value: 'shift_by_apply_date', label: '按启用日平移' },
-            { value: 'set_apply_date', label: '设为启用日' },
-            { value: 'keep', label: '保持不变' },
+            { value: 'shift_by_apply_date', label: t('dataScene.ruleShiftByApplyDate') },
+            { value: 'set_apply_date', label: t('dataScene.ruleSetApplyDate') },
+            { value: 'keep', label: t('dataScene.ruleKeep') },
           ]}
         />
       ),
     },
     {
-      title: '偏移天数',
+      title: t('dataScene.colOffsetDays'),
       width: 110,
       render: (_, record, idx) => (
         <InputNumber
@@ -855,41 +856,41 @@ export default function DataScenePage() {
       ),
     },
     {
-      title: '保留时分秒',
+      title: t('dataScene.colPreserveTime'),
       width: 110,
       render: (_, record, idx) => (
         <Switch size="small" checked={!!record.preserve_time} onChange={checked => patchRule(idx, { preserve_time: checked ? 1 : 0 })} />
       ),
     },
-    { title: '说明', dataIndex: 'remark', width: 220 },
+    { title: t('dataScene.colRemark'), dataIndex: 'remark', width: 220 },
   ];
 
   const previewColumns: ColumnsType<SceneRestorePreviewItem> = [
     {
-      title: '表',
+      title: t('dataScene.colTable'),
       dataIndex: 'table_name',
       width: 190,
       render: (value, record) => record.table_alias ? `${record.table_alias}（${value}）` : value,
     },
     {
-      title: '结构',
+      title: t('dataScene.colStructure'),
       dataIndex: 'structure_status',
       width: 90,
       render: value => {
-        if (value === 'same') return <Tag color="green">一致</Tag>;
-        if (value === 'changed') return <Tag color="orange">变化</Tag>;
-        return <Tag color="red">缺配置</Tag>;
+        if (value === 'same') return <Tag color="green">{t('dataScene.structureSame')}</Tag>;
+        if (value === 'changed') return <Tag color="orange">{t('dataScene.structureChanged')}</Tag>;
+        return <Tag color="red">{t('dataScene.structureMissingConfig')}</Tag>;
       },
     },
-    { title: '当前行数', dataIndex: 'source_row_count', width: 100 },
-    { title: '恢复后行数', dataIndex: 'restore_row_count', width: 110 },
+    { title: t('dataScene.colCurrentRowCount'), dataIndex: 'source_row_count', width: 100 },
+    { title: t('dataScene.colRestoreRowCount'), dataIndex: 'restore_row_count', width: 110 },
     {
-      title: '日期规则',
+      title: t('dataScene.colDateRule'),
       width: 100,
-      render: (_, record) => record.enabled_date_rule_count ? `${record.enabled_date_rule_count} 条` : '-',
+      render: (_, record) => record.enabled_date_rule_count ? t('dataScene.countRules', { count: record.enabled_date_rule_count }) : '-',
     },
     {
-      title: '日期样例',
+      title: t('dataScene.colDateSample'),
       width: 330,
       render: (_, record) => record.date_rule_samples.length ? (
         <Space direction="vertical" size={2}>
@@ -898,20 +899,20 @@ export default function DataScenePage() {
               {sample.field_alias || sample.field_name}: {String(sample.old_value ?? '')} =&gt; {String(sample.new_value ?? '')}
             </Text>
           ))}
-          {record.date_rule_samples.length > 3 && <Text type="secondary">还有 {record.date_rule_samples.length - 3} 条样例</Text>}
+          {record.date_rule_samples.length > 3 && <Text type="secondary">{t('dataScene.moreSamples', { count: record.date_rule_samples.length - 3 })}</Text>}
         </Space>
       ) : '-',
     },
     {
-      title: '提示',
+      title: t('dataScene.colHint'),
       width: 260,
       render: (_, record) => {
         const messages = [...record.blocking_warnings, ...record.warnings];
-        if (!messages.length) return <Tag color="green">可恢复</Tag>;
+        if (!messages.length) return <Tag color="green">{t('dataScene.restorable')}</Tag>;
         return (
           <Space direction="vertical" size={2}>
             {messages.slice(0, 2).map(text => <Text type="warning" key={text}>{text}</Text>)}
-            {messages.length > 2 && <Text type="secondary">还有 {messages.length - 2} 条提示</Text>}
+            {messages.length > 2 && <Text type="secondary">{t('dataScene.moreHints', { count: messages.length - 2 })}</Text>}
           </Space>
         );
       },
@@ -924,8 +925,8 @@ export default function DataScenePage() {
         title={t('menu.dataScene')}
         description={t('pageIntro.dataScene')}
         actions={[
-          <Button key="refresh" icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>,
-          <Button key="create" type="primary" icon={<PlusOutlined />} onClick={openCreate}>创建场景版本</Button>,
+          <Button key="refresh" icon={<ReloadOutlined />} onClick={fetchData}>{t('dataScene.btnRefresh')}</Button>,
+          <Button key="create" type="primary" icon={<PlusOutlined />} onClick={openCreate}>{t('dataScene.btnCreate')}</Button>,
         ]}
       />
 
@@ -933,13 +934,13 @@ export default function DataScenePage() {
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
-        message="已支持指定/全部纳管表定版、场景副本编辑、日期时间规则和恢复预演。恢复执行前会先生成影响范围，确认后再覆盖真实表。"
+        message={t('dataScene.pageAlert')}
       />
 
       <PageToolbar>
         <Select
           allowClear
-          placeholder="数据源"
+          placeholder={t('dataScene.colDatasource')}
           style={{ width: 220 }}
           value={datasourceId}
           onChange={value => { setDatasourceId(value); setPage(1); }}
@@ -947,20 +948,20 @@ export default function DataScenePage() {
         />
         <Select
           allowClear
-          placeholder="状态"
+          placeholder={t('dataScene.colStatus')}
           style={{ width: 150 }}
           value={status}
           onChange={value => { setStatus(value); setPage(1); }}
           options={[
-            { value: 'ready', label: '可用' },
-            { value: 'partial', label: '部分成功' },
-            { value: 'restored', label: '已恢复' },
-            { value: 'failed', label: '失败' },
+            { value: 'ready', label: t('dataScene.statusReady') },
+            { value: 'partial', label: t('dataScene.statusPartial') },
+            { value: 'restored', label: t('dataScene.statusRestored') },
+            { value: 'failed', label: t('dataScene.statusFailed') },
           ]}
         />
         <Input.Search
           allowClear
-          placeholder="搜索场景名称/编号"
+          placeholder={t('dataScene.searchScenePlaceholder')}
           style={{ width: 260 }}
           value={keyword}
           onChange={event => setKeyword(event.target.value)}
@@ -979,7 +980,7 @@ export default function DataScenePage() {
           current: page,
           pageSize,
           total,
-          showTotal: count => `共 ${count} 条`,
+          showTotal: count => t('dataScene.totalCount', { count }),
           onChange: (nextPage, nextPageSize) => {
             setPage(nextPage);
             setPageSize(nextPageSize);
@@ -988,12 +989,12 @@ export default function DataScenePage() {
       />
 
       <Modal
-        title="创建场景版本"
+        title={t('dataScene.btnCreate')}
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         onOk={() => form.submit()}
         confirmLoading={createLoading}
-        okText="开始定版"
+        okText={t('dataScene.okStartVersioning')}
         width={680}
       >
         <Form
@@ -1002,31 +1003,31 @@ export default function DataScenePage() {
           initialValues={{ scope_type: 'selected' }}
           onFinish={handleCreate}
         >
-          <Form.Item name="scene_name" label="场景名称" rules={[{ required: true, message: '请输入场景名称' }]}>
-            <Input placeholder="例如：2026年6月政企平台接待演示数据" maxLength={128} />
+          <Form.Item name="scene_name" label={t('dataScene.colSceneName')} rules={[{ required: true, message: t('dataScene.sceneNameRequired') }]}>
+            <Input placeholder={t('dataScene.sceneNamePlaceholder')} maxLength={128} />
           </Form.Item>
-          <Form.Item name="datasource_id" label="数据源" rules={[{ required: true, message: '请选择数据源' }]}>
+          <Form.Item name="datasource_id" label={t('dataScene.colDatasource')} rules={[{ required: true, message: t('dataScene.datasourceRequired') }]}>
             <Select
-              placeholder="请选择数据源"
+              placeholder={t('dataScene.datasourcePlaceholder')}
               options={datasources.map(ds => ({ value: ds.id, label: ds.datasource_name }))}
               onChange={handleDatasourceChange}
             />
           </Form.Item>
-          <Form.Item name="scope_type" label="定版范围">
+          <Form.Item name="scope_type" label={t('dataScene.scopeLabel')}>
             <Radio.Group onChange={event => setScopeType(event.target.value)}>
-              <Radio.Button value="selected">指定纳管表</Radio.Button>
-              <Radio.Button value="all_managed">全部纳管表</Radio.Button>
+              <Radio.Button value="selected">{t('dataScene.scopeSelectedTables')}</Radio.Button>
+              <Radio.Button value="all_managed">{t('dataScene.scopeAllManaged')}</Radio.Button>
             </Radio.Group>
           </Form.Item>
           {scopeType === 'selected' && (
             <Form.Item
               name="table_config_ids"
-              label="纳管表"
-              rules={[{ required: true, message: '请选择至少一张纳管表' }]}
+              label={t('dataScene.managedTablesLabel')}
+              rules={[{ required: true, message: t('dataScene.atLeastOneTableRequired') }]}
             >
               <Select
                 mode="multiple"
-                placeholder={selectedCreateDs ? '请选择纳管表' : '请先选择数据源'}
+                placeholder={selectedCreateDs ? t('dataScene.selectManagedTables') : t('dataScene.selectDatasourceFirst')}
                 disabled={!selectedCreateDs}
                 optionFilterProp="label"
                 options={tables.map(table => ({
@@ -1041,25 +1042,25 @@ export default function DataScenePage() {
               type="warning"
               showIcon
               style={{ marginBottom: 16 }}
-              message={`将定版当前数据源下全部已启用纳管表${tables.length ? `（${tables.length} 张）` : ''}`}
+              message={tables.length ? t('dataScene.willVersionAllWithCount', { count: tables.length }) : t('dataScene.willVersionAll')}
             />
           )}
-          <Form.Item name="baseline_date" label="基准日期">
+          <Form.Item name="baseline_date" label={t('dataScene.colBaselineDate')}>
             <DatePicker style={{ width: '100%' }} />
           </Form.Item>
-          <Form.Item name="remark" label="备注">
-            <Input.TextArea rows={3} maxLength={500} placeholder="记录接待场景、数据口径或使用说明" />
+          <Form.Item name="remark" label={t('dataScene.colRemark')}>
+            <Input.TextArea rows={3} maxLength={500} placeholder={t('dataScene.remarkPlaceholder')} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title="恢复预演"
+        title={t('dataScene.restorePreviewTitle')}
         open={previewOpen}
         onCancel={() => setPreviewOpen(false)}
         onOk={handleConfirmRestore}
-        okText="确认恢复到真实表"
-        cancelText="取消"
+        okText={t('dataScene.okConfirmRestore')}
+        cancelText={t('dataScene.btnCancel')}
         width={1040}
         confirmLoading={restoreLoading}
         okButtonProps={{ danger: true, disabled: !previewData?.can_restore || previewLoading || !canRestoreScene(previewRecord) }}
@@ -1068,10 +1069,10 @@ export default function DataScenePage() {
           <Alert
             type="info"
             showIcon
-            message="预演只读取当前真实表和场景副本，不会写入业务数据。确认恢复时会先自动备份真实表，再用场景副本覆盖。"
+            message={t('dataScene.previewAlert')}
           />
           <Space wrap>
-            <Text>恢复来源</Text>
+            <Text>{t('dataScene.restoreSourceLabel')}</Text>
             <Radio.Group
               value={previewSourceType}
               onChange={event => {
@@ -1082,13 +1083,13 @@ export default function DataScenePage() {
                 }
               }}
             >
-              <Radio.Button value="scene">场景副本</Radio.Button>
-              <Radio.Button value="snapshot">原始快照</Radio.Button>
+              <Radio.Button value="scene">{t('dataScene.sourceScene')}</Radio.Button>
+              <Radio.Button value="snapshot">{t('dataScene.sourceSnapshot')}</Radio.Button>
             </Radio.Group>
-            <Text>启用日期</Text>
+            <Text>{t('dataScene.applyDateLabel')}</Text>
             <DatePicker
               style={{ width: 220 }}
-              placeholder="默认今天"
+              placeholder={t('dataScene.defaultToday')}
               disabled={previewSourceType === 'snapshot'}
               onChange={value => {
                 const nextValue = value ? value.format('YYYY-MM-DD') : undefined;
@@ -1102,37 +1103,37 @@ export default function DataScenePage() {
               onClick={() => previewRecord && loadRestorePreview(previewRecord, previewApplyDate, previewSourceType)}
               loading={previewLoading}
             >
-              重新预演
+              {t('dataScene.btnRePreview')}
             </Button>
           </Space>
           {previewData && (
             <DangerConfirmContent
-              message="确认后会用场景数据覆盖真实业务表"
-              description="恢复动作会先自动备份真实表，再按当前预演结果执行覆盖。"
+              message={t('dataScene.dangerConfirmMessage')}
+              description={t('dataScene.dangerConfirmDesc')}
               items={[
-                { label: '场景', value: previewData.scene_name },
-                { label: '恢复来源', value: previewData.source_type === 'scene' ? '场景副本' : '原始快照' },
-                { label: '启用日期', value: previewData.apply_date },
-                { label: '影响范围', value: `${previewData.table_count} 张表 / ${previewData.total_restore_rows} 行` },
+                { label: t('dataScene.itemScene'), value: previewData.scene_name },
+                { label: t('dataScene.itemRestoreSource'), value: previewData.source_type === 'scene' ? t('dataScene.sourceScene') : t('dataScene.sourceSnapshot') },
+                { label: t('dataScene.applyDateLabel'), value: previewData.apply_date },
+                { label: t('dataScene.itemAffectedScope'), value: t('dataScene.scopeTablesRows', { tableCount: previewData.table_count, rowCount: previewData.total_restore_rows }) },
               ]}
               warnings={[
-                `将应用 ${previewData.enabled_date_rule_count} 条日期规则，请确认参观接待数据口径正确。`,
-                '执行结果会写入日志审计，可按恢复批次追踪和回退。',
+                t('dataScene.warningApplyDateRules', { count: previewData.enabled_date_rule_count }),
+                t('dataScene.warningAuditTrace'),
               ]}
             />
           )}
           {previewData && (
             <Descriptions bordered size="small" column={3}>
-              <Descriptions.Item label="场景">{previewData.scene_name}</Descriptions.Item>
-              <Descriptions.Item label="恢复来源">{previewData.source_type === 'scene' ? '场景副本' : '原始快照'}</Descriptions.Item>
-              <Descriptions.Item label="基准日期">{previewData.baseline_date || '-'}</Descriptions.Item>
-              <Descriptions.Item label="启用日期">{previewData.apply_date}</Descriptions.Item>
-              <Descriptions.Item label="表数">{previewData.table_count}</Descriptions.Item>
-              <Descriptions.Item label="当前总行数">{previewData.total_source_rows}</Descriptions.Item>
-              <Descriptions.Item label="恢复后总行数">{previewData.total_restore_rows}</Descriptions.Item>
-              <Descriptions.Item label="日期规则">{previewData.enabled_date_rule_count} 条</Descriptions.Item>
-              <Descriptions.Item label="预演结论" span={2}>
-                {previewData.can_restore ? <Tag color="green">可恢复</Tag> : <Tag color="red">需处理风险</Tag>}
+              <Descriptions.Item label={t('dataScene.itemScene')}>{previewData.scene_name}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.itemRestoreSource')}>{previewData.source_type === 'scene' ? t('dataScene.sourceScene') : t('dataScene.sourceSnapshot')}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colBaselineDate')}>{previewData.baseline_date || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.applyDateLabel')}>{previewData.apply_date}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colTableCount')}>{previewData.table_count}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.itemCurrentTotalRows')}>{previewData.total_source_rows}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.itemRestoreTotalRows')}>{previewData.total_restore_rows}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colDateRule')}>{t('dataScene.countRules', { count: previewData.enabled_date_rule_count })}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.itemPreviewConclusion')} span={2}>
+                {previewData.can_restore ? <Tag color="green">{t('dataScene.restorable')}</Tag> : <Tag color="red">{t('dataScene.needHandleRisk')}</Tag>}
               </Descriptions.Item>
             </Descriptions>
           )}
@@ -1140,7 +1141,7 @@ export default function DataScenePage() {
             <Alert
               type="error"
               showIcon
-              message="存在阻断风险"
+              message={t('dataScene.blockingRiskTitle')}
               description={(
                 <Space direction="vertical" size={2}>
                   {previewData.blocking_warnings.map(text => <Text key={text}>{text}</Text>)}
@@ -1152,7 +1153,7 @@ export default function DataScenePage() {
             <Alert
               type="warning"
               showIcon
-              message="需要关注的提示"
+              message={t('dataScene.warningHintsTitle')}
               description={(
                 <Space direction="vertical" size={2}>
                   {previewData.warnings.map(text => <Text key={text}>{text}</Text>)}
@@ -1174,19 +1175,19 @@ export default function DataScenePage() {
       </Modal>
 
       <DetailDrawer
-        title={detail ? `场景详情：${detail.scene_name}` : '场景详情'}
-        subtitle="查看场景定版范围、场景副本表和恢复记录"
+        title={detail ? t('dataScene.detailTitleWithName', { name: detail.scene_name }) : t('dataScene.detailTitle')}
+        subtitle={t('dataScene.detailSubtitle')}
         open={detailOpen}
         onClose={() => setDetailOpen(false)}
         width={DETAIL_DRAWER_WIDTH}
         actions={detail && (
           <Space>
 	            <Button icon={<PlusOutlined />} disabled={!['ready', 'partial', 'restored'].includes(detail.status) || !canEditScene} onClick={openAddSceneTables}>
-	              新增场景表
+	              {t('dataScene.btnAddSceneTable')}
 	            </Button>
-	            <Button type="primary" disabled={!canEditScene} onClick={openRules}>配置日期规则</Button>
+	            <Button type="primary" disabled={!canEditScene} onClick={openRules}>{t('dataScene.btnConfigDateRules')}</Button>
 	            <Button danger icon={<PlayCircleOutlined />} disabled={!['ready', 'partial', 'restored'].includes(detail.status) || !canRestoreScene(detail)} onClick={() => openRestorePreview(detail)}>
-	              恢复到真实表
+	              {t('dataScene.btnRestoreToReal')}
 	            </Button>
           </Space>
         )}
@@ -1194,24 +1195,24 @@ export default function DataScenePage() {
         {detail && (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions bordered size="small" column={2}>
-              <Descriptions.Item label="场景编号">{detail.scene_no}</Descriptions.Item>
-              <Descriptions.Item label="状态">{renderStatus(detail.status)}</Descriptions.Item>
-              <Descriptions.Item label="数据源">{detail.datasource_name}</Descriptions.Item>
-              <Descriptions.Item label="范围">{detail.scope_type === 'all_managed' ? '全部纳管表' : '指定表'}</Descriptions.Item>
-              <Descriptions.Item label="基准日期">{detail.baseline_date || '-'}</Descriptions.Item>
-              <Descriptions.Item label="创建人">{detail.operator_user}</Descriptions.Item>
-              <Descriptions.Item label="表数">{detail.table_count}</Descriptions.Item>
-              <Descriptions.Item label="行数">{detail.total_row_count}</Descriptions.Item>
-              <Descriptions.Item label="创建时间">{formatBeijingTime(detail.created_at)}</Descriptions.Item>
-              <Descriptions.Item label="完成时间">{formatBeijingTime(detail.snapshot_finished_at)}</Descriptions.Item>
-              {detail.remark && <Descriptions.Item label="备注" span={2}>{detail.remark}</Descriptions.Item>}
-              {detail.error_message && <Descriptions.Item label="错误" span={2}>{detail.error_message}</Descriptions.Item>}
+              <Descriptions.Item label={t('dataScene.colSceneNo')}>{detail.scene_no}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colStatus')}>{renderStatus(detail.status, t)}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colDatasource')}>{detail.datasource_name}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colScope')}>{detail.scope_type === 'all_managed' ? t('dataScene.scopeAllManaged') : t('dataScene.scopeSelected')}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colBaselineDate')}>{detail.baseline_date || '-'}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colCreator')}>{detail.operator_user}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colTableCount')}>{detail.table_count}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colRowCount')}>{detail.total_row_count}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colCreatedAt')}>{formatBeijingTime(detail.created_at)}</Descriptions.Item>
+              <Descriptions.Item label={t('dataScene.colFinishedAt')}>{formatBeijingTime(detail.snapshot_finished_at)}</Descriptions.Item>
+              {detail.remark && <Descriptions.Item label={t('dataScene.colRemark')} span={2}>{detail.remark}</Descriptions.Item>}
+              {detail.error_message && <Descriptions.Item label={t('dataScene.colError')} span={2}>{detail.error_message}</Descriptions.Item>}
             </Descriptions>
             <Tabs
               items={[
                 {
                   key: 'items',
-                  label: '场景表明细',
+                  label: t('dataScene.tabSceneItems'),
                   children: (
                     <Table
                       size="small"
@@ -1227,7 +1228,7 @@ export default function DataScenePage() {
                 },
                 {
                   key: 'jobs',
-                  label: '恢复记录',
+                  label: t('dataScene.tabRestoreJobs'),
                   children: (
                     <Table
                       size="small"
@@ -1247,12 +1248,12 @@ export default function DataScenePage() {
       </DetailDrawer>
 
       <Modal
-        title="新增场景表"
+        title={t('dataScene.btnAddSceneTable')}
         open={addTablesOpen}
         onCancel={() => setAddTablesOpen(false)}
         onOk={handleAddSceneTables}
-        okText="新增到场景版本"
-        cancelText="取消"
+        okText={t('dataScene.okAddToScene')}
+        cancelText={t('dataScene.btnCancel')}
         confirmLoading={addTablesLoading}
         okButtonProps={{ disabled: !addTableIds.length }}
         width={620}
@@ -1261,7 +1262,7 @@ export default function DataScenePage() {
           <Alert
             type="info"
             showIcon
-            message="新增后系统会复制真实表生成新的快照表和场景副本表，不会直接修改真实业务表。"
+            message={t('dataScene.addTablesAlert')}
           />
           <Select
             mode="multiple"
@@ -1271,7 +1272,7 @@ export default function DataScenePage() {
             value={addTableIds}
             onChange={setAddTableIds}
             optionFilterProp="label"
-            placeholder="请选择要加入当前场景版本的纳管表"
+            placeholder={t('dataScene.addTablesPlaceholder')}
             style={{ width: '100%' }}
             options={addableDetailTables.map(table => ({
               value: table.id,
@@ -1279,14 +1280,14 @@ export default function DataScenePage() {
             }))}
           />
           {!addableDetailTables.length && !addTablesLoading && (
-            <Alert type="warning" showIcon message="当前数据源下没有可新增的启用纳管表" />
+            <Alert type="warning" showIcon message={t('dataScene.noAddableTables')} />
           )}
         </Space>
       </Modal>
 
       <DetailDrawer
-        title={editorItem ? `编辑场景副本：${editorItem.table_alias || editorItem.table_name}` : '编辑场景副本'}
-        subtitle="只编辑场景副本表，恢复场景版本时才会覆盖真实表"
+        title={editorItem ? t('dataScene.editCopyTitleWithName', { name: editorItem.table_alias || editorItem.table_name }) : t('dataScene.editCopyTitle')}
+        subtitle={t('dataScene.editCopySubtitle')}
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
         width={WIDE_DETAIL_DRAWER_WIDTH}
@@ -1298,10 +1299,10 @@ export default function DataScenePage() {
 	              loading={editorLoading}
 	              disabled={!Object.keys(editorChanges).length || !canEditSceneItem(editorItem)}
 	            >
-              保存变更
+              {t('dataScene.btnSaveChanges')}
             </Button>
             <Button onClick={() => detail && editorItem && fetchEditorData(detail.id, editorItem.id)}>
-              刷新
+              {t('dataScene.btnRefresh')}
             </Button>
           </Space>
         )}
@@ -1310,12 +1311,12 @@ export default function DataScenePage() {
           <Alert
             type="info"
             showIcon
-            message="这里编辑的是场景副本表，不会直接影响真实业务表。点击恢复场景版本时，副本数据才会覆盖真实表。"
+            message={t('dataScene.editCopyAlert')}
           />
           <Space>
             <Input.Search
               allowClear
-              placeholder="搜索副本数据"
+              placeholder={t('dataScene.searchCopyPlaceholder')}
               value={editorKeyword}
               onChange={event => setEditorKeyword(event.target.value)}
               onSearch={() => detail && editorItem && fetchEditorData(detail.id, editorItem.id, 1, editorPageSize)}
@@ -1325,7 +1326,7 @@ export default function DataScenePage() {
               onClick={openBulkDateAdjust}
               disabled={!dateEditableColumns.length || editorLoading}
             >
-              批量调整日期
+              {t('dataScene.btnBulkAdjustDate')}
             </Button>
           </Space>
           <Table
@@ -1349,12 +1350,12 @@ export default function DataScenePage() {
       </DetailDrawer>
 
       <Modal
-        title="批量调整日期字段"
+        title={t('dataScene.bulkDateModalTitle')}
         open={bulkDateOpen}
         onCancel={() => setBulkDateOpen(false)}
         onOk={() => bulkDateForm.submit()}
         confirmLoading={bulkDateLoading}
-        okText="执行调整"
+        okText={t('dataScene.okExecuteAdjust')}
         width={560}
       >
         <Form
@@ -1362,7 +1363,7 @@ export default function DataScenePage() {
           layout="vertical"
           onFinish={handleBulkDateAdjust}
         >
-          <Form.Item name="field_name" label="字段" rules={[{ required: true, message: '请选择字段' }]}>
+          <Form.Item name="field_name" label={t('dataScene.colField')} rules={[{ required: true, message: t('dataScene.fieldRequired') }]}>
             <Select
               options={dateEditableColumns.map(column => ({
                 value: column.field_name,
@@ -1370,25 +1371,25 @@ export default function DataScenePage() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="rule_type" label="规则" rules={[{ required: true, message: '请选择规则' }]}>
+          <Form.Item name="rule_type" label={t('dataScene.colRule')} rules={[{ required: true, message: t('dataScene.ruleRequired') }]}>
             <Radio.Group>
-              <Radio.Button value="shift_by_apply_date">按启用日平移</Radio.Button>
-              <Radio.Button value="set_apply_date">设为启用日</Radio.Button>
+              <Radio.Button value="shift_by_apply_date">{t('dataScene.ruleShiftByApplyDate')}</Radio.Button>
+              <Radio.Button value="set_apply_date">{t('dataScene.ruleSetApplyDate')}</Radio.Button>
             </Radio.Group>
           </Form.Item>
           <Space style={{ width: '100%' }} size={12}>
-            <Form.Item name="baseline_date" label="基准日期" style={{ flex: 1 }}>
-              <DatePicker style={{ width: '100%' }} placeholder={detail?.baseline_date || '默认场景基准日期'} />
+            <Form.Item name="baseline_date" label={t('dataScene.colBaselineDate')} style={{ flex: 1 }}>
+              <DatePicker style={{ width: '100%' }} placeholder={detail?.baseline_date || t('dataScene.defaultSceneBaselineDate')} />
             </Form.Item>
-            <Form.Item name="apply_date" label="启用日期" style={{ flex: 1 }}>
-              <DatePicker style={{ width: '100%' }} placeholder="默认今天" />
+            <Form.Item name="apply_date" label={t('dataScene.applyDateLabel')} style={{ flex: 1 }}>
+              <DatePicker style={{ width: '100%' }} placeholder={t('dataScene.defaultToday')} />
             </Form.Item>
           </Space>
           <Space style={{ width: '100%' }} size={12}>
-            <Form.Item name="offset_days" label="偏移天数" style={{ flex: 1 }}>
+            <Form.Item name="offset_days" label={t('dataScene.colOffsetDays')} style={{ flex: 1 }}>
               <InputNumber style={{ width: '100%' }} />
             </Form.Item>
-            <Form.Item name="preserve_time" label="保留时分秒" valuePropName="checked" style={{ flex: 1 }}>
+            <Form.Item name="preserve_time" label={t('dataScene.colPreserveTime')} valuePropName="checked" style={{ flex: 1 }}>
               <Switch />
             </Form.Item>
           </Space>
@@ -1396,14 +1397,14 @@ export default function DataScenePage() {
       </Modal>
 
       <DetailDrawer
-        title="日期时间规则"
-        subtitle="启用场景时按这里的规则批量调整日期时间字段"
+        title={t('dataScene.dateRulesTitle')}
+        subtitle={t('dataScene.dateRulesSubtitle')}
         open={rulesOpen}
         onClose={() => setRulesOpen(false)}
         width={DETAIL_DRAWER_WIDTH}
         actions={(
 	          <Button type="primary" loading={rulesLoading} disabled={!canEditScene} onClick={handleSaveRules}>
-	            保存规则
+	            {t('dataScene.btnSaveRules')}
 	          </Button>
         )}
       >
@@ -1411,7 +1412,7 @@ export default function DataScenePage() {
           <Alert
             type="info"
             showIcon
-            message="启用场景时，系统会先复制场景副本到真实表，再按这里的规则批量调整日期时间字段。默认会跳过疑似创建/更新时间字段。"
+            message={t('dataScene.dateRulesAlert')}
           />
           <Space>
 	            <Button
@@ -1423,43 +1424,43 @@ export default function DataScenePage() {
                   const res = await suggestSceneDateRules(detail.id);
                   setDateRules(res.data.items);
                   setSelectedRuleKeys([]);
-                  message.success('已重新生成规则建议');
+                  message.success(t('dataScene.regenRulesSuccess'));
                 } finally {
                   setRulesLoading(false);
                 }
               }}
             >
-              重新识别日期字段
+              {t('dataScene.btnReidentifyDateFields')}
             </Button>
 	            <Button disabled={!canEditScene} onClick={enableBusinessDateRules}>
-	              启用业务日期
+	              {t('dataScene.btnEnableBusinessDate')}
 	            </Button>
 	            <Button disabled={!canEditScene} onClick={disableAuditDateRules}>
-	              停用审计字段
+	              {t('dataScene.btnDisableAuditFields')}
 	            </Button>
           </Space>
           <BatchActionBar
             selectedCount={selectedRuleKeys.length}
-            label={`已选择 ${selectedRuleKeys.length} 条规则`}
-            clearText="取消选择"
+            label={t('dataScene.selectedRulesCount', { count: selectedRuleKeys.length })}
+            clearText={t('dataScene.clearSelection')}
             onClear={() => setSelectedRuleKeys([])}
             actions={(
 	              <Button size="small" disabled={!canEditScene} onClick={applyBulkRuleToSelected}>
-	                套用到已选
+	                {t('dataScene.btnApplyToSelected')}
 	              </Button>
             )}
           />
           <Space wrap>
-            <Text>批量规则</Text>
+            <Text>{t('dataScene.bulkRuleLabel')}</Text>
             <Select
               size="small"
               value={bulkRuleType}
               style={{ width: 150 }}
               onChange={value => setBulkRuleType(value as DateRuleType)}
               options={[
-                { value: 'shift_by_apply_date', label: '按启用日平移' },
-                { value: 'set_apply_date', label: '设为启用日' },
-                { value: 'keep', label: '保持不变' },
+                { value: 'shift_by_apply_date', label: t('dataScene.ruleShiftByApplyDate') },
+                { value: 'set_apply_date', label: t('dataScene.ruleSetApplyDate') },
+                { value: 'keep', label: t('dataScene.ruleKeep') },
               ]}
             />
             <InputNumber
@@ -1473,9 +1474,9 @@ export default function DataScenePage() {
               checked={bulkRulePreserveTime}
               onChange={setBulkRulePreserveTime}
             />
-            <Text type="secondary">保留时分秒</Text>
+            <Text type="secondary">{t('dataScene.colPreserveTime')}</Text>
             <Button onClick={applyBulkRuleToEnabled}>
-              套用到已启用
+              {t('dataScene.btnApplyToEnabled')}
             </Button>
           </Space>
           <Table

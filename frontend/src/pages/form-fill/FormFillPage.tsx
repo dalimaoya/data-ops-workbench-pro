@@ -66,48 +66,33 @@ const STATUS_COLOR: Record<string, string> = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
-  draft: '草稿',
-  enabled: '启用',
-  running: '进行中',
-  closed: '已关闭',
-  submitted: '已提交',
-  returned: '已退回',
-  approved: '已审核',
-  written_back: '已回写',
-  archived: '已归档',
+  draft: 'formFill.statusDraft',
+  enabled: 'formFill.statusEnabled',
+  running: 'formFill.statusRunning',
+  closed: 'formFill.statusClosed',
+  submitted: 'formFill.statusSubmitted',
+  returned: 'formFill.statusReturned',
+  approved: 'formFill.statusApproved',
+  written_back: 'formFill.statusWrittenBack',
+  archived: 'formFill.statusArchived',
 };
 
 const TASK_STATUS_ORDER = ['draft', 'submitted', 'returned', 'approved', 'written_back'];
-const SUBMISSION_STATUS_OPTIONS = ['draft', 'submitted', 'returned', 'approved', 'written_back'].map(status => ({
-  label: STATUS_LABEL[status] || status,
-  value: status,
-}));
-const TASK_CYCLE_OPTIONS = [
-  { label: '一次性', value: 'once' },
-  { label: '每日', value: 'daily' },
-  { label: '每周', value: 'weekly' },
-  { label: '每月', value: 'monthly' },
-];
-const PERIOD_SCOPE_OPTIONS = [
-  { label: '全部周期', value: 'all' },
-  { label: '本期提交', value: 'current' },
-  { label: '补填记录', value: 'backfill' },
-];
 const TASK_PERIOD_STATE_META: Record<string, { label: string; color: string }> = {
-  open: { label: '本期开放', color: 'blue' },
-  overdue: { label: '逾期补填', color: 'red' },
-  closed: { label: '任务关闭', color: 'default' },
-  draft: { label: '草稿任务', color: 'default' },
+  open: { label: 'formFill.periodStateOpen', color: 'blue' },
+  overdue: { label: 'formFill.periodStateOverdue', color: 'red' },
+  closed: { label: 'formFill.periodStateClosed', color: 'default' },
+  draft: { label: 'formFill.periodStateDraft', color: 'default' },
 };
 
 const TODO_STATUS_META: Record<string, { label: string; color: string; tone: string; action: string; priority: number }> = {
-  returned: { label: '退回修订', color: 'orange', tone: '#fff7e6', action: '继续编辑', priority: 1 },
-  draft: { label: '草稿待提交', color: 'default', tone: '#f8fafc', action: '继续编辑', priority: 2 },
-  need_fill: { label: '待填写', color: 'blue', tone: '#e6f4ff', action: '去填写', priority: 3 },
-  submitted: { label: '已提交', color: 'processing', tone: '#f0f9ff', action: '查看详情', priority: 4 },
-  approved: { label: '已审核', color: 'green', tone: '#f6ffed', action: '查看详情', priority: 5 },
-  written_back: { label: '已完成', color: 'purple', tone: '#f9f0ff', action: '查看详情', priority: 6 },
-  closed: { label: '已关闭', color: 'default', tone: '#f5f5f5', action: '查看任务', priority: 7 },
+  returned: { label: 'formFill.todoStatusReturned', color: 'orange', tone: '#fff7e6', action: 'formFill.todoActionContinueEdit', priority: 1 },
+  draft: { label: 'formFill.todoStatusDraft', color: 'default', tone: '#f8fafc', action: 'formFill.todoActionContinueEdit', priority: 2 },
+  need_fill: { label: 'formFill.todoStatusNeedFill', color: 'blue', tone: '#e6f4ff', action: 'formFill.todoActionGoFill', priority: 3 },
+  submitted: { label: 'formFill.todoStatusSubmitted', color: 'processing', tone: '#f0f9ff', action: 'formFill.todoActionViewDetail', priority: 4 },
+  approved: { label: 'formFill.todoStatusApproved', color: 'green', tone: '#f6ffed', action: 'formFill.todoActionViewDetail', priority: 5 },
+  written_back: { label: 'formFill.todoStatusWrittenBack', color: 'purple', tone: '#f9f0ff', action: 'formFill.todoActionViewDetail', priority: 6 },
+  closed: { label: 'formFill.todoStatusClosed', color: 'default', tone: '#f5f5f5', action: 'formFill.todoActionViewTask', priority: 7 },
 };
 
 const latestSubmissionTime = (item?: FormSubmissionItem | null) => {
@@ -283,6 +268,21 @@ export default function FormFillPage() {
     label: item.task_name,
     value: item.id,
   })), [tasks]);
+  const submissionStatusOptions = useMemo(() => ['draft', 'submitted', 'returned', 'approved', 'written_back'].map(status => ({
+    label: t(STATUS_LABEL[status] || status),
+    value: status,
+  })), [t]);
+  const taskCycleOptions = useMemo(() => [
+    { label: t('formFill.cycleOnce'), value: 'once' },
+    { label: t('formFill.cycleDaily'), value: 'daily' },
+    { label: t('formFill.cycleWeekly'), value: 'weekly' },
+    { label: t('formFill.cycleMonthly'), value: 'monthly' },
+  ], [t]);
+  const periodScopeOptions = useMemo(() => [
+    { label: t('formFill.periodScopeAll'), value: 'all' },
+    { label: t('formFill.periodScopeCurrent'), value: 'current' },
+    { label: t('formFill.periodScopeBackfill'), value: 'backfill' },
+  ], [t]);
   const submissionPeriodOptions = useMemo(() => (submissionPeriodSummary?.periods || []).map(item => ({
     label: `${item.period_label}（${item.total}）`,
     value: item.period_key,
@@ -297,7 +297,7 @@ export default function FormFillPage() {
     effectiveActions.filter(action => FORM_FILL_SCOPE_ACTIONS.includes(action))
   ), [effectiveActions]);
   const scopeLabel = formatProjectScopeLabel(projectId, folderId, currentProject, currentFolder);
-  const formNoPermissionText = `当前账号在${scopeLabel}暂无填报授权，可联系管理员在“项目权限”中授予填报、提交、审核、回写或表单管理动作。`;
+  const formNoPermissionText = t('formFill.noPermissionText', { scope: scopeLabel });
   const getFormFillEmptyText = (fallbackText: string) => buildProjectScopedEmptyText({
     projectId,
     folderId,
@@ -346,7 +346,7 @@ export default function FormFillPage() {
   };
 
   const renderStatus = (status: string) => (
-    <Tag color={STATUS_COLOR[status] || 'default'}>{STATUS_LABEL[status] || status}</Tag>
+    <Tag color={STATUS_COLOR[status] || 'default'}>{STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status}</Tag>
   );
 
   const renderTaskPeriod = (record: FormTaskItem) => {
@@ -354,7 +354,7 @@ export default function FormFillPage() {
     return (
       <Space size={4} wrap>
         <Tag color={record.current_period_overdue ? 'red' : 'blue'}>{record.current_period_label || record.cycle_type || '-'}</Tag>
-        <Tag color={meta.color}>{meta.label}</Tag>
+        <Tag color={meta.color}>{t(meta.label)}</Tag>
         {record.current_due_at ? <Typography.Text type="secondary">{renderTableTime(record.current_due_at)}</Typography.Text> : null}
       </Space>
     );
@@ -365,7 +365,7 @@ export default function FormFillPage() {
       <Tag color={record.is_current_period_submission === false ? 'orange' : 'blue'}>
         {record.submission_period_label || '-'}
       </Tag>
-      {record.is_current_period_submission === false ? <Tag color="orange">补填</Tag> : null}
+      {record.is_current_period_submission === false ? <Tag color="orange">{t('formFill.backfill')}</Tag> : null}
     </Space>
   );
 
@@ -415,7 +415,7 @@ export default function FormFillPage() {
           label: STATUS_LABEL[statusKey] || statusKey,
           color: STATUS_COLOR[statusKey] || 'default',
           tone: '#f8fafc',
-          action: '查看任务',
+          action: 'formFill.todoActionViewTask',
           priority: 8,
         };
         return { task, latest, statusKey, meta, mineCount: mine.length };
@@ -447,15 +447,15 @@ export default function FormFillPage() {
   const pendingReviewBackfillCount = pendingReviewPeriodSummary?.backfill_count || 0;
   const todoSummaryItems = useMemo(() => {
     const items = [
-      { key: 'todo', label: '待处理任务', value: todoUrgentCount, color: '#1677ff', background: '#e6f4ff' },
-      { key: 'submitted', label: '我的待审核', value: todoSubmittedCount, color: '#08979c', background: '#e6fffb' },
-      { key: 'review', label: '待我审核', value: visiblePendingReviewSubmissions.length, color: '#d46b08', background: '#fff7e6' },
-      { key: 'done', label: '已审核/回写', value: todoCompletedCount, color: '#389e0d', background: '#f6ffed' },
+      { key: 'todo', label: t('formFill.summaryTodo'), value: todoUrgentCount, color: '#1677ff', background: '#e6f4ff' },
+      { key: 'submitted', label: t('formFill.summaryMyPendingReview'), value: todoSubmittedCount, color: '#08979c', background: '#e6fffb' },
+      { key: 'review', label: t('formFill.summaryReviewByMe'), value: visiblePendingReviewSubmissions.length, color: '#d46b08', background: '#fff7e6' },
+      { key: 'done', label: t('formFill.summaryApprovedWritten'), value: todoCompletedCount, color: '#389e0d', background: '#f6ffed' },
     ];
     if (hasProjectAction('approve')) {
       items.splice(3, 0, {
         key: 'reviewBackfill',
-        label: '补填待审',
+        label: t('formFill.summaryBackfillPending'),
         value: pendingReviewBackfillCount,
         color: '#d46b08',
         background: '#fff7e6',
@@ -469,6 +469,7 @@ export default function FormFillPage() {
     todoSubmittedCount,
     todoUrgentCount,
     visiblePendingReviewSubmissions.length,
+    t,
   ]);
 
   const fetchData = async (filters: SubmissionFilters = submissionFilters) => {
@@ -506,7 +507,7 @@ export default function FormFillPage() {
       setPendingReviewPeriodSummary(pendingReviewRes.data.period_summary || null);
       setTables(tableRes.data.items || []);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载填报数据失败'));
+      message.error(errorMessage(err, t('formFill.loadDataFailed')));
     } finally {
       setLoading(false);
     }
@@ -629,7 +630,7 @@ export default function FormFillPage() {
       setTaskDetailSubmissions(res.data.items || []);
       setTaskDetailPeriodSummary(res.data.period_summary || null);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载任务提交记录失败'));
+      message.error(errorMessage(err, t('formFill.loadTaskSubmissionsFailed')));
     } finally {
       setTaskDetailLoading(false);
     }
@@ -689,12 +690,12 @@ export default function FormFillPage() {
         submit_mode: values.submit_mode,
         remark: values.remark,
       });
-      message.success('填报表单已创建');
+      message.success(t('formFill.formCreated'));
       setFormModalOpen(false);
       formForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '创建填报表单失败'));
+      message.error(errorMessage(err, t('formFill.createFormFailed')));
     } finally {
       setSaving(false);
     }
@@ -724,12 +725,12 @@ export default function FormFillPage() {
         submit_policy: values.submit_policy,
         remark: values.remark,
       });
-      message.success('填报任务已创建');
+      message.success(t('formFill.taskCreated'));
       setTaskModalOpen(false);
       taskForm.resetFields();
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '创建填报任务失败'));
+      message.error(errorMessage(err, t('formFill.createTaskFailed')));
     } finally {
       setSaving(false);
     }
@@ -754,7 +755,7 @@ export default function FormFillPage() {
       const res = await getProjectForm(task.form_id);
       setSubmissionSchema((res.data.form_schema || null) as FormSchema | null);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载填报表单结构失败'));
+      message.error(errorMessage(err, t('formFill.loadFormSchemaFailed')));
     }
   };
 
@@ -770,7 +771,7 @@ export default function FormFillPage() {
   const openCreateSubmission = () => {
     const defaultTask = tasks.find(canSubmitForTask) || tasks.find(canCreateSubmissionForTask);
     if (!defaultTask) {
-      message.warning('当前账号暂无可填报的进行中任务');
+      message.warning(t('formFill.noFillableRunningTask'));
       return;
     }
     setSubmissionMode('create');
@@ -787,7 +788,7 @@ export default function FormFillPage() {
 
   const openCreateSubmissionForTask = (task: FormTaskItem) => {
     if (!canCreateSubmissionForTask(task)) {
-      message.warning('当前账号无权在该任务下新增提交');
+      message.warning(t('formFill.noPermissionAddSubmission'));
       return;
     }
     const defaultFolder = task.target_folder_ids.includes(Number(folderId))
@@ -808,7 +809,7 @@ export default function FormFillPage() {
   const openEditSubmission = async (record: FormSubmissionItem) => {
     if (!['draft', 'returned'].includes(record.status)) return;
     if (!isTaskRunning(record.task_id)) {
-      message.warning('填报任务未进行中，不能编辑或提交');
+      message.warning(t('formFill.taskNotRunningCannotEdit'));
       return;
     }
     try {
@@ -817,7 +818,7 @@ export default function FormFillPage() {
       const detail = res.data;
       const task = tasks.find(item => item.id === detail.task_id) || null;
       if (!task) {
-        message.error('当前填报任务不可见，无法编辑该提交');
+        message.error(t('formFill.taskNotVisibleCannotEdit'));
         return;
       }
       setSubmissionMode('edit');
@@ -832,7 +833,7 @@ export default function FormFillPage() {
       });
       setSubmissionModalOpen(true);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载填报提交失败'));
+      message.error(errorMessage(err, t('formFill.loadSubmissionFailed')));
     } finally {
       setSaving(false);
     }
@@ -845,24 +846,24 @@ export default function FormFillPage() {
       const selectedTask = tasks.find(item => item.id === values.task_id) || null;
       if (submissionMode === 'edit' && editingSubmission) {
         if (!canEditSubmission(editingSubmission)) {
-          message.warning('当前账号无权编辑该填报记录');
+          message.warning(t('formFill.noPermissionEditSubmission'));
           return;
         }
         if (values.submit && !canSubmitSubmissionRecord(editingSubmission)) {
-          message.warning('当前账号无权提交该记录');
+          message.warning(t('formFill.noPermissionSubmitRecord'));
           return;
         }
       } else {
         if (!canCreateSubmissionForTask(selectedTask)) {
-          message.warning('当前账号暂无可填报的进行中任务');
+          message.warning(t('formFill.noFillableRunningTask'));
           return;
         }
         if (values.submit && !canSubmitForTask(selectedTask)) {
-          message.warning('当前账号无权直接提交该任务，可先保存为草稿');
+          message.warning(t('formFill.noPermissionDirectSubmit'));
           return;
         }
         if (!values.submit && !canSaveDraftForTask(selectedTask)) {
-          message.warning('当前账号无权保存该任务草稿');
+          message.warning(t('formFill.noPermissionSaveDraft'));
           return;
         }
       }
@@ -871,9 +872,9 @@ export default function FormFillPage() {
         await updateFormSubmission(editingSubmission.id, { data });
         if (values.submit) {
           await submitFormSubmission(editingSubmission.id);
-          message.success('填报数据已重新提交');
+          message.success(t('formFill.dataResubmitted'));
         } else {
-          message.success('填报数据已更新为草稿');
+          message.success(t('formFill.dataUpdatedToDraft'));
         }
       } else {
         await createFormSubmission(values.task_id, {
@@ -881,7 +882,7 @@ export default function FormFillPage() {
           data,
           submit: values.submit,
         });
-        message.success(values.submit ? '填报数据已提交' : '填报草稿已保存');
+        message.success(values.submit ? t('formFill.dataSubmitted') : t('formFill.draftSaved'));
       }
       if (options?.continueAdd && submissionMode === 'create') {
         submissionForm.setFieldsValue({
@@ -895,7 +896,7 @@ export default function FormFillPage() {
       }
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '保存填报数据失败'));
+      message.error(errorMessage(err, t('formFill.saveDataFailed')));
     } finally {
       setSaving(false);
     }
@@ -903,7 +904,7 @@ export default function FormFillPage() {
 
   const openReview = async (record: FormSubmissionItem, action: 'approve' | 'return') => {
     if (!canReviewSubmissionRecord(record)) {
-      message.warning('当前账号无权审核该提交');
+      message.warning(t('formFill.noPermissionReview'));
       return;
     }
     setReviewTarget(record);
@@ -915,7 +916,7 @@ export default function FormFillPage() {
       const res = await getFormSubmission(record.id);
       setReviewDetail(res.data);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载提交详情失败'));
+      message.error(errorMessage(err, t('formFill.loadDetailFailed')));
     }
   };
 
@@ -926,24 +927,24 @@ export default function FormFillPage() {
       const res = await getFormSubmission(record.id);
       setDetailTarget(res.data);
     } catch (err: any) {
-      message.error(errorMessage(err, '加载提交详情失败'));
+      message.error(errorMessage(err, t('formFill.loadDetailFailed')));
     }
   };
 
   const handleWritebackPreview = async (record: FormSubmissionItem) => {
     if (!canWritebackSubmissionRecord(record)) {
-      message.warning('当前账号无权回写该提交');
+      message.warning(t('formFill.noPermissionWriteback'));
       return;
     }
     try {
       setSaving(true);
       const res = await generateSubmissionWritebackPreview(record.id);
-      message.success('回写预演已生成');
+      message.success(t('formFill.writebackPreviewGenerated'));
       setDetailTarget(res.data);
       setDetailModalOpen(true);
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '生成回写预演失败'));
+      message.error(errorMessage(err, t('formFill.generateWritebackPreviewFailed')));
     } finally {
       setSaving(false);
     }
@@ -951,18 +952,18 @@ export default function FormFillPage() {
 
   const handlePrepareBackup = async (record: FormSubmissionItem) => {
     if (!canWritebackSubmissionRecord(record)) {
-      message.warning('当前账号无权生成该提交的回写前备份');
+      message.warning(t('formFill.noPermissionPrepareBackup'));
       return;
     }
     try {
       setSaving(true);
       const res = await prepareSubmissionWritebackBackup(record.id);
-      message.success('回写前备份已生成');
+      message.success(t('formFill.backupGenerated'));
       setDetailTarget(res.data);
       setDetailModalOpen(true);
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '生成回写前备份失败'));
+      message.error(errorMessage(err, t('formFill.generateBackupFailed')));
     } finally {
       setSaving(false);
     }
@@ -970,18 +971,18 @@ export default function FormFillPage() {
 
   const handleExecuteWriteback = async (record: FormSubmissionItem) => {
     if (!canWritebackSubmissionRecord(record)) {
-      message.warning('当前账号无权执行该提交回写');
+      message.warning(t('formFill.noPermissionExecuteWriteback'));
       return;
     }
     try {
       setSaving(true);
       const res = await executeSubmissionWriteback(record.id);
-      message.success('填报回写已执行');
+      message.success(t('formFill.writebackExecuted'));
       setDetailTarget(res.data);
       setDetailModalOpen(true);
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '执行填报回写失败'));
+      message.error(errorMessage(err, t('formFill.executeWritebackFailed')));
     } finally {
       setSaving(false);
     }
@@ -989,20 +990,20 @@ export default function FormFillPage() {
 
   const handleSubmitExisting = async (record: FormSubmissionItem) => {
     if (!canSubmitSubmissionRecord(record)) {
-      message.warning('当前账号无权提交该记录');
+      message.warning(t('formFill.noPermissionSubmitRecord'));
       return;
     }
     if (!isTaskRunning(record.task_id)) {
-      message.warning('填报任务未进行中，不能提交');
+      message.warning(t('formFill.taskNotRunningCannotSubmit'));
       return;
     }
     try {
       setSaving(true);
       await submitFormSubmission(record.id);
-      message.success('填报数据已提交');
+      message.success(t('formFill.dataSubmitted'));
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '提交填报数据失败'));
+      message.error(errorMessage(err, t('formFill.submitDataFailed')));
     } finally {
       setSaving(false);
     }
@@ -1010,20 +1011,20 @@ export default function FormFillPage() {
 
   const handleCopySubmission = async (record: FormSubmissionItem) => {
     if (!canCopySubmissionRecord(record)) {
-      message.warning('当前账号无权复制该填报记录');
+      message.warning(t('formFill.noPermissionCopy'));
       return;
     }
     if (!isTaskRunning(record.task_id)) {
-      message.warning('填报任务未进行中，不能复制为草稿');
+      message.warning(t('formFill.taskNotRunningCannotCopy'));
       return;
     }
     try {
       setSaving(true);
       const res = await copyFormSubmissionAsDraft(record.id);
-      message.success(`已复制为草稿：${res.data.submission_code}`);
+      message.success(t('formFill.copiedAsDraft', { code: res.data.submission_code }));
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, '复制填报草稿失败'));
+      message.error(errorMessage(err, t('formFill.copyDraftFailed')));
     } finally {
       setSaving(false);
     }
@@ -1059,7 +1060,7 @@ export default function FormFillPage() {
         action: reviewAction,
         comment: values.comment,
       });
-      message.success(reviewAction === 'approve' ? '已审核通过' : '已退回填报');
+      message.success(reviewAction === 'approve' ? t('formFill.reviewApproved') : t('formFill.reviewReturned'));
       setReviewModalOpen(false);
       setReviewTarget(null);
       setReviewDetail(null);
@@ -1068,7 +1069,7 @@ export default function FormFillPage() {
         await loadTaskDetailSubmissions(taskDetail);
       }
     } catch (err: any) {
-      message.error(errorMessage(err, '审核填报失败'));
+      message.error(errorMessage(err, t('formFill.reviewFailed')));
     } finally {
       setSaving(false);
     }
@@ -1078,14 +1079,14 @@ export default function FormFillPage() {
     try {
       setSaving(true);
       const res = await updateFormTaskStatus(record.id, { status });
-      message.success(status === 'closed' ? '填报任务已关闭' : '填报任务已重开');
+      message.success(status === 'closed' ? t('formFill.taskClosed') : t('formFill.taskReopened'));
       if (taskDetail?.id === record.id) {
         setTaskDetail(res.data);
         await loadTaskDetailSubmissions(res.data);
       }
       fetchData();
     } catch (err: any) {
-      message.error(errorMessage(err, status === 'closed' ? '关闭填报任务失败' : '重开填报任务失败'));
+      message.error(errorMessage(err, status === 'closed' ? t('formFill.closeTaskFailed') : t('formFill.reopenTaskFailed')));
     } finally {
       setSaving(false);
     }
@@ -1095,10 +1096,10 @@ export default function FormFillPage() {
     if (record.status === 'closed') {
       return (
         <Popconfirm
-          title="重开填报任务"
-          description="重开后填报员可继续新增、编辑草稿并提交。"
-          okText="重开"
-          cancelText="取消"
+          title={t('formFill.reopenTaskTitle')}
+          description={t('formFill.reopenTaskDesc')}
+          okText={t('formFill.reopen')}
+          cancelText={t('formFill.cancel')}
           disabled={!canManageTask(record)}
           onConfirm={() => handleUpdateTaskStatus(record, 'running')}
         >
@@ -1108,17 +1109,17 @@ export default function FormFillPage() {
             disabled={!canManageTask(record)}
             loading={saving}
           >
-            重开
+            {t('formFill.reopen')}
           </Button>
         </Popconfirm>
       );
     }
     return (
       <Popconfirm
-        title="关闭填报任务"
-        description="关闭后填报员不能新增、编辑或提交草稿；已提交和已审核记录仍可继续审核、预演、备份和回写。"
-        okText="关闭"
-        cancelText="取消"
+        title={t('formFill.closeTaskTitle')}
+        description={t('formFill.closeTaskDesc')}
+        okText={t('formFill.close')}
+        cancelText={t('formFill.cancel')}
         disabled={!canManageTask(record)}
         onConfirm={() => handleUpdateTaskStatus(record, 'closed')}
       >
@@ -1129,32 +1130,32 @@ export default function FormFillPage() {
           disabled={!canManageTask(record)}
           loading={saving}
         >
-          关闭
+          {t('formFill.close')}
         </Button>
       </Popconfirm>
     );
   };
 
   const formColumns = [
-    { title: '表单名称', dataIndex: 'form_name', key: 'form_name', width: 180 },
-    { title: '关联表', dataIndex: 'table_alias', key: 'table_alias', width: 180, render: (_: unknown, record: ProjectFormItem) => record.table_alias || record.table_name },
-    { title: '目录', dataIndex: 'folder_id', key: 'folder_id', width: 180, render: folderLabel },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: renderStatus },
-    { title: '更新时间', dataIndex: 'updated_at', key: 'updated_at', width: 170, render: renderTableTime },
+    { title: t('formFill.colFormName'), dataIndex: 'form_name', key: 'form_name', width: 180 },
+    { title: t('formFill.colRelatedTable'), dataIndex: 'table_alias', key: 'table_alias', width: 180, render: (_: unknown, record: ProjectFormItem) => record.table_alias || record.table_name },
+    { title: t('formFill.colFolder'), dataIndex: 'folder_id', key: 'folder_id', width: 180, render: folderLabel },
+    { title: t('formFill.colStatus'), dataIndex: 'status', key: 'status', width: 100, render: renderStatus },
+    { title: t('formFill.colUpdatedAt'), dataIndex: 'updated_at', key: 'updated_at', width: 170, render: renderTableTime },
   ];
 
   const taskColumns = [
-    { title: '任务名称', dataIndex: 'task_name', key: 'task_name', width: 180 },
-    { title: '表单', dataIndex: 'form_name', key: 'form_name', width: 160 },
-    { title: '填报范围', dataIndex: 'target_folder_ids', key: 'target_folder_ids', width: 240, render: (ids: number[]) => <Space size={4} wrap>{ids.map(id => <Tag key={id}>{folderLabel(id)}</Tag>)}</Space> },
+    { title: t('formFill.colTaskName'), dataIndex: 'task_name', key: 'task_name', width: 180 },
+    { title: t('formFill.colForm'), dataIndex: 'form_name', key: 'form_name', width: 160 },
+    { title: t('formFill.colFillScope'), dataIndex: 'target_folder_ids', key: 'target_folder_ids', width: 240, render: (ids: number[]) => <Space size={4} wrap>{ids.map(id => <Tag key={id}>{folderLabel(id)}</Tag>)}</Space> },
     {
-      title: '当前周期',
+      title: t('formFill.colCurrentPeriod'),
       key: 'current_period',
       width: 220,
       render: (_: unknown, record: FormTaskItem) => renderTaskPeriod(record),
     },
     {
-      title: '提交数',
+      title: t('formFill.colSubmissionCount'),
       dataIndex: 'submission_total',
       key: 'submission_total',
       width: 220,
@@ -1164,30 +1165,30 @@ export default function FormFillPage() {
         if (!total) return <Tag>0</Tag>;
         return (
           <Space size={4} wrap>
-            <Tag color="blue">共 {total}</Tag>
+            <Tag color="blue">{t('formFill.totalCount', { count: total })}</Tag>
             {TASK_STATUS_ORDER.filter(status => counts[status]).map(status => (
               <Tag key={status} color={STATUS_COLOR[status] || 'default'}>
-                {STATUS_LABEL[status] || status} {counts[status]}
+                {STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status} {counts[status]}
               </Tag>
             ))}
           </Space>
         );
       },
     },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: renderStatus },
-    { title: '更新时间', dataIndex: 'updated_at', key: 'updated_at', width: 170, render: renderTableTime },
+    { title: t('formFill.colStatus'), dataIndex: 'status', key: 'status', width: 100, render: renderStatus },
+    { title: t('formFill.colUpdatedAt'), dataIndex: 'updated_at', key: 'updated_at', width: 170, render: renderTableTime },
     {
-      title: '操作',
+      title: t('formFill.colAction'),
       key: 'action',
       fixed: 'right' as const,
       width: 320,
       render: (_: unknown, record: FormTaskItem) => (
         <Space size={4} wrap>
           <Button size="small" icon={<EyeOutlined />} onClick={() => openTaskDetail(record)}>
-            详情
+            {t('formFill.detail')}
           </Button>
           <Button size="small" onClick={() => focusTaskSubmissions(record)}>
-            查看提交
+            {t('formFill.viewSubmissions')}
           </Button>
           {renderTaskStatusAction(record)}
         </Space>
@@ -1196,17 +1197,17 @@ export default function FormFillPage() {
   ];
 
   const submissionColumns = [
-    { title: '提交编号', dataIndex: 'submission_code', key: 'submission_code', width: 190 },
-    { title: '任务', dataIndex: 'task_name', key: 'task_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.task_name || taskNameById.get(record.task_id) || '-' },
-    { title: '表单', dataIndex: 'form_name', key: 'form_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.form_name || formNameById.get(record.form_id) || '-' },
-    { title: '提交人', dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
-    { title: '填报范围', dataIndex: 'folder_id', key: 'folder_id', width: 180, render: folderLabel },
-    { title: '所属周期', key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 110, render: renderStatus },
-    { title: '提交时间', dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
-    { title: '审核人', dataIndex: 'reviewed_by', key: 'reviewed_by', width: 120, render: (value?: string) => value || '-' },
+    { title: t('formFill.colSubmissionCode'), dataIndex: 'submission_code', key: 'submission_code', width: 190 },
+    { title: t('formFill.colTask'), dataIndex: 'task_name', key: 'task_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.task_name || taskNameById.get(record.task_id) || '-' },
+    { title: t('formFill.colForm'), dataIndex: 'form_name', key: 'form_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.form_name || formNameById.get(record.form_id) || '-' },
+    { title: t('formFill.colSubmitter'), dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
+    { title: t('formFill.colFillScope'), dataIndex: 'folder_id', key: 'folder_id', width: 180, render: folderLabel },
+    { title: t('formFill.colPeriod'), key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
+    { title: t('formFill.colStatus'), dataIndex: 'status', key: 'status', width: 110, render: renderStatus },
+    { title: t('formFill.colSubmittedAt'), dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
+    { title: t('formFill.colReviewer'), dataIndex: 'reviewed_by', key: 'reviewed_by', width: 120, render: (value?: string) => value || '-' },
     {
-      title: '操作',
+      title: t('formFill.colAction'),
       key: 'action',
       fixed: 'right' as const,
       width: Math.max(ACTION_COLUMN_WIDTH, 700),
@@ -1217,7 +1218,7 @@ export default function FormFillPage() {
             icon={<EyeOutlined />}
             onClick={() => openDetail(record)}
           >
-            详情
+            {t('formFill.detail')}
           </Button>
           <Button
             size="small"
@@ -1226,7 +1227,7 @@ export default function FormFillPage() {
             loading={saving}
             onClick={() => openEditSubmission(record)}
           >
-            编辑
+            {t('formFill.edit')}
           </Button>
           <Button
             size="small"
@@ -1235,13 +1236,13 @@ export default function FormFillPage() {
             loading={saving}
             onClick={() => handleCopySubmission(record)}
           >
-            复制
+            {t('formFill.copy')}
           </Button>
           <Popconfirm
-            title="提交填报数据"
-            description="将当前草稿或退回记录提交给审核人处理。"
-            okText="提交"
-            cancelText="取消"
+            title={t('formFill.submitDataTitle')}
+            description={t('formFill.submitDataDesc')}
+            okText={t('formFill.submit')}
+            cancelText={t('formFill.cancel')}
             disabled={!canSubmitSubmissionRecord(record)}
             onConfirm={() => handleSubmitExisting(record)}
           >
@@ -1251,7 +1252,7 @@ export default function FormFillPage() {
               disabled={!canSubmitSubmissionRecord(record)}
               loading={saving}
             >
-              提交
+              {t('formFill.submit')}
             </Button>
           </Popconfirm>
           <Button
@@ -1261,13 +1262,13 @@ export default function FormFillPage() {
             loading={saving}
             onClick={() => handleWritebackPreview(record)}
           >
-            预演
+            {t('formFill.preview')}
           </Button>
           <Popconfirm
-            title="生成回写前备份"
-            description="将创建目标表备份，不写入真实业务表。"
-            okText="生成"
-            cancelText="取消"
+            title={t('formFill.prepareBackupTitle')}
+            description={t('formFill.prepareBackupDesc')}
+            okText={t('formFill.generate')}
+            cancelText={t('formFill.cancel')}
             disabled={!canWritebackSubmissionRecord(record)}
             onConfirm={() => handlePrepareBackup(record)}
           >
@@ -1277,14 +1278,14 @@ export default function FormFillPage() {
               disabled={!canWritebackSubmissionRecord(record)}
               loading={saving}
             >
-              备份
+              {t('formFill.backup')}
             </Button>
           </Popconfirm>
           <Popconfirm
-            title="执行填报回写"
-            description="将写入真实业务表，请确认已生成备份并核对预演结果。"
-            okText="执行"
-            cancelText="取消"
+            title={t('formFill.executeWritebackTitle')}
+            description={t('formFill.executeWritebackDesc')}
+            okText={t('formFill.execute')}
+            cancelText={t('formFill.cancel')}
             disabled={!canWritebackSubmissionRecord(record)}
             onConfirm={() => handleExecuteWriteback(record)}
           >
@@ -1295,7 +1296,7 @@ export default function FormFillPage() {
               disabled={!canWritebackSubmissionRecord(record)}
               loading={saving}
             >
-              回写
+              {t('formFill.writeback')}
             </Button>
           </Popconfirm>
           <Button
@@ -1304,7 +1305,7 @@ export default function FormFillPage() {
             disabled={!record.writeback_batch_no}
             onClick={() => openWritebackLog(record)}
           >
-            日志
+            {t('formFill.log')}
           </Button>
           <Button
             size="small"
@@ -1312,7 +1313,7 @@ export default function FormFillPage() {
             disabled={!canReviewSubmissionRecord(record)}
             onClick={() => openReview(record, 'approve')}
           >
-            通过
+            {t('formFill.approve')}
           </Button>
           <Button
             size="small"
@@ -1320,7 +1321,7 @@ export default function FormFillPage() {
             disabled={!canReviewSubmissionRecord(record)}
             onClick={() => openReview(record, 'return')}
           >
-            退回
+            {t('formFill.return')}
           </Button>
         </Space>
       ),
@@ -1333,7 +1334,7 @@ export default function FormFillPage() {
         allowClear
         showSearch
         optionFilterProp="label"
-        placeholder="任务"
+        placeholder={t('formFill.colTask')}
         style={{ width: 180 }}
         value={submissionFilters.task_id}
         options={taskOptions}
@@ -1341,21 +1342,21 @@ export default function FormFillPage() {
       />
       <Select
         allowClear
-        placeholder="状态"
+        placeholder={t('formFill.colStatus')}
         style={{ width: 140 }}
         value={submissionFilters.status}
-        options={SUBMISSION_STATUS_OPTIONS}
+        options={submissionStatusOptions}
         onChange={(value) => applySubmissionFilters({ status: value })}
       />
       {submissionFilters.statuses?.length ? (
         <Space size={4} wrap>
           {submissionFilters.statuses.map(status => (
             <Tag key={status} color={STATUS_COLOR[status] || 'default'}>
-              {STATUS_LABEL[status] || status}
+              {STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status}
             </Tag>
           ))}
           <Button size="small" onClick={() => applySubmissionFilters({ statuses: undefined })}>
-            清除状态组
+            {t('formFill.clearStatusGroup')}
           </Button>
         </Space>
       ) : null}
@@ -1363,7 +1364,7 @@ export default function FormFillPage() {
         allowClear
         showSearch
         optionFilterProp="label"
-        placeholder="填报范围"
+        placeholder={t('formFill.colFillScope')}
         style={{ width: 180 }}
         value={submissionFilters.folder_id}
         options={submissionFilterFolderOptions}
@@ -1371,10 +1372,10 @@ export default function FormFillPage() {
         onChange={(value) => applySubmissionFilters({ folder_id: value })}
       />
       <Select
-        placeholder="周期口径"
+        placeholder={t('formFill.periodScope')}
         style={{ width: 140 }}
         value={submissionFilters.period_scope || 'all'}
-        options={PERIOD_SCOPE_OPTIONS}
+        options={periodScopeOptions}
         onChange={(value) => applySubmissionFilters({
           period_scope: value === 'all' ? undefined : value as SubmissionFilters['period_scope'],
         })}
@@ -1383,7 +1384,7 @@ export default function FormFillPage() {
         allowClear
         showSearch
         optionFilterProp="label"
-        placeholder="所属周期"
+        placeholder={t('formFill.colPeriod')}
         style={{ width: 180 }}
         value={submissionFilters.period_key}
         options={submissionPeriodOptions}
@@ -1391,20 +1392,20 @@ export default function FormFillPage() {
       />
       <Input
         allowClear
-        placeholder="提交人"
+        placeholder={t('formFill.colSubmitter')}
         style={{ width: 160 }}
         value={submissionFilters.submitter_user}
         onChange={(event) => applySubmissionFilters({ submitter_user: event.target.value || undefined })}
       />
       <Space size={6}>
-        <span>我的填报</span>
+        <span>{t('formFill.myFilling')}</span>
         <Switch
           checked={!!submissionFilters.mine}
           onChange={(checked) => applySubmissionFilters({ mine: checked })}
         />
       </Space>
-      <Button onClick={focusPendingReview}>待审核</Button>
-      <Button onClick={resetSubmissionFilters}>重置</Button>
+      <Button onClick={focusPendingReview}>{t('formFill.pendingReview')}</Button>
+      <Button onClick={resetSubmissionFilters}>{t('formFill.reset')}</Button>
     </Space>
   );
 
@@ -1435,20 +1436,20 @@ export default function FormFillPage() {
         <Space direction="vertical" size={10} style={{ width: '100%' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
             <Space direction="vertical" size={0}>
-              <Typography.Text strong>{options?.title || '周期台账'}</Typography.Text>
+              <Typography.Text strong>{options?.title || t('formFill.periodLedger')}</Typography.Text>
               <Typography.Text type="secondary">
-                {options?.description || '当前筛选范围内的提交周期分布，补填记录按提交所属周期归档。'}
+                {options?.description || t('formFill.periodLedgerDesc')}
               </Typography.Text>
             </Space>
             <Space wrap>
               <Button size="small" onClick={() => onScope(undefined)}>
-                全部 {summary.total || 0}
+                {t('formFill.scopeAll', { count: summary.total || 0 })}
               </Button>
               <Button size="small" onClick={() => onScope('current')}>
-                本期 {summary.current_period_count || 0}
+                {t('formFill.scopeCurrent', { count: summary.current_period_count || 0 })}
               </Button>
               <Button size="small" danger onClick={() => onScope('backfill')}>
-                补填 {summary.backfill_count || 0}
+                {t('formFill.scopeBackfill', { count: summary.backfill_count || 0 })}
               </Button>
             </Space>
           </div>
@@ -1461,13 +1462,13 @@ export default function FormFillPage() {
                 onClick={() => onPeriod(item.period_key)}
               >
                 {item.period_label}：{item.total}
-                {item.backfill_count ? ` / 补填 ${item.backfill_count}` : ''}
+                {item.backfill_count ? t('formFill.periodTagBackfill', { count: item.backfill_count }) : ''}
               </Tag>
             ))}
-            {summary.periods?.length ? null : <Tag>暂无周期记录</Tag>}
+            {summary.periods?.length ? null : <Tag>{t('formFill.noPeriodRecord')}</Tag>}
             {summary.latest_activity_at ? (
               <Typography.Text type="secondary">
-                最近提交：{renderTableTime(summary.latest_activity_at)}
+                {t('formFill.latestSubmission')}{renderTableTime(summary.latest_activity_at)}
               </Typography.Text>
             ) : null}
           </Space>
@@ -1479,22 +1480,22 @@ export default function FormFillPage() {
   const submissionPeriodLedger = renderPeriodLedger(submissionPeriodSummary);
 
   const taskDetailSubmissionColumns = [
-    { title: '提交编号', dataIndex: 'submission_code', key: 'submission_code', width: 190 },
-    { title: '提交人', dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
-    { title: '填报范围', dataIndex: 'folder_id', key: 'folder_id', width: 160, render: folderLabel },
-    { title: '所属周期', key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 110, render: renderStatus },
-    { title: '提交时间', dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
-    { title: '审核人', dataIndex: 'reviewed_by', key: 'reviewed_by', width: 120, render: (value?: string) => value || '-' },
+    { title: t('formFill.colSubmissionCode'), dataIndex: 'submission_code', key: 'submission_code', width: 190 },
+    { title: t('formFill.colSubmitter'), dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
+    { title: t('formFill.colFillScope'), dataIndex: 'folder_id', key: 'folder_id', width: 160, render: folderLabel },
+    { title: t('formFill.colPeriod'), key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
+    { title: t('formFill.colStatus'), dataIndex: 'status', key: 'status', width: 110, render: renderStatus },
+    { title: t('formFill.colSubmittedAt'), dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
+    { title: t('formFill.colReviewer'), dataIndex: 'reviewed_by', key: 'reviewed_by', width: 120, render: (value?: string) => value || '-' },
     {
-      title: '操作',
+      title: t('formFill.colAction'),
       key: 'action',
       fixed: 'right' as const,
       width: 220,
       render: (_: unknown, record: FormSubmissionItem) => (
         <Space size={4} wrap>
           <Button size="small" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
-            详情
+            {t('formFill.detail')}
           </Button>
           <Button
             size="small"
@@ -1502,7 +1503,7 @@ export default function FormFillPage() {
             disabled={!canReviewSubmissionRecord(record)}
             onClick={() => openReview(record, 'approve')}
           >
-            通过
+            {t('formFill.approve')}
           </Button>
           <Button
             size="small"
@@ -1510,7 +1511,7 @@ export default function FormFillPage() {
             disabled={!canReviewSubmissionRecord(record)}
             onClick={() => openReview(record, 'return')}
           >
-            退回
+            {t('formFill.return')}
           </Button>
         </Space>
       ),
@@ -1518,27 +1519,27 @@ export default function FormFillPage() {
   ];
 
   const pendingReviewColumns = [
-    { title: '提交编号', dataIndex: 'submission_code', key: 'submission_code', width: 190 },
-    { title: '任务', dataIndex: 'task_name', key: 'task_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.task_name || taskNameById.get(record.task_id) || '-' },
-    { title: '提交人', dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
-    { title: '填报范围', dataIndex: 'folder_id', key: 'folder_id', width: 160, render: folderLabel },
-    { title: '所属周期', key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
-    { title: '提交时间', dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
+    { title: t('formFill.colSubmissionCode'), dataIndex: 'submission_code', key: 'submission_code', width: 190 },
+    { title: t('formFill.colTask'), dataIndex: 'task_name', key: 'task_name', width: 160, render: (_: unknown, record: FormSubmissionItem) => record.task_name || taskNameById.get(record.task_id) || '-' },
+    { title: t('formFill.colSubmitter'), dataIndex: 'submitter_user', key: 'submitter_user', width: 120 },
+    { title: t('formFill.colFillScope'), dataIndex: 'folder_id', key: 'folder_id', width: 160, render: folderLabel },
+    { title: t('formFill.colPeriod'), key: 'period', width: 170, render: (_: unknown, record: FormSubmissionItem) => renderSubmissionPeriod(record) },
+    { title: t('formFill.colSubmittedAt'), dataIndex: 'submitted_at', key: 'submitted_at', width: 170, render: renderTableTime },
     {
-      title: '操作',
+      title: t('formFill.colAction'),
       key: 'action',
       fixed: 'right' as const,
       width: 280,
       render: (_: unknown, record: FormSubmissionItem) => (
         <Space size={4} wrap>
           <Button size="small" icon={<EyeOutlined />} onClick={() => openDetail(record)}>
-            详情
+            {t('formFill.detail')}
           </Button>
           <Button size="small" icon={<CheckOutlined />} disabled={!canReviewSubmissionRecord(record)} onClick={() => openReview(record, 'approve')}>
-            通过
+            {t('formFill.approve')}
           </Button>
           <Button size="small" icon={<RollbackOutlined />} disabled={!canReviewSubmissionRecord(record)} onClick={() => openReview(record, 'return')}>
-            退回
+            {t('formFill.return')}
           </Button>
         </Space>
       ),
@@ -1549,15 +1550,15 @@ export default function FormFillPage() {
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'flex-start', marginBottom: 16, flexWrap: 'wrap' }}>
         <Space direction="vertical" size={2}>
-          <Typography.Text strong style={{ fontSize: 16 }}>我的待办</Typography.Text>
+          <Typography.Text strong style={{ fontSize: 16 }}>{t('formFill.myTodo')}</Typography.Text>
           <Typography.Text type="secondary">
-            {user?.display_name || user?.username ? `当前账号：${user?.display_name || user?.username}` : '当前账号'}
+            {user?.display_name || user?.username ? t('formFill.currentAccountWithName', { name: user?.display_name || user?.username }) : t('formFill.currentAccount')}
           </Typography.Text>
         </Space>
         <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={() => fetchData()} loading={loading}>刷新</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => fetchData()} loading={loading}>{t('formFill.refresh')}</Button>
           <Button type="primary" icon={<PlusOutlined />} onClick={openCreateSubmission} disabled={runningTaskOptions.length === 0}>
-            新建提交
+            {t('formFill.newSubmission')}
           </Button>
         </Space>
       </div>
@@ -1592,7 +1593,7 @@ export default function FormFillPage() {
         ))}
       </div>
 
-      <Divider titlePlacement="start">任务入口</Divider>
+      <Divider titlePlacement="start">{t('formFill.taskEntry')}</Divider>
       {todoTaskCards.length ? (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
           {todoTaskCards.map(item => (
@@ -1617,7 +1618,7 @@ export default function FormFillPage() {
                       {item.task.form_name || formNameById.get(item.task.form_id) || '-'}
                     </Typography.Text>
                   </Space>
-                  <Tag color={item.meta.color}>{item.meta.label}</Tag>
+                  <Tag color={item.meta.color}>{t(item.meta.label)}</Tag>
                 </div>
                 <Space size={4} wrap style={{ marginTop: 10 }}>
                   {item.task.target_folder_ids.map(id => <Tag key={id}>{folderLabel(id)}</Tag>)}
@@ -1625,15 +1626,15 @@ export default function FormFillPage() {
                 <div style={{ marginTop: 12, display: 'grid', gap: 6 }}>
                   <Space size={4} wrap>{renderTaskPeriod(item.task)}</Space>
                   <Typography.Text type="secondary">
-                    我的提交：{item.mineCount}
-                    {item.latest ? ` / 最近 ${renderTableTime(item.latest.submitted_at || item.latest.updated_at || item.latest.created_at)}` : ''}
+                    {t('formFill.myCardSubmission')}{item.mineCount}
+                    {item.latest ? t('formFill.cardLatestTime', { time: renderTableTime(item.latest.submitted_at || item.latest.updated_at || item.latest.created_at) }) : ''}
                   </Typography.Text>
                   {item.latest ? (
                     <Typography.Text type="secondary" ellipsis>
-                      最新记录：{item.latest.submission_code}
+                      {t('formFill.latestRecord')}{item.latest.submission_code}
                     </Typography.Text>
                   ) : (
-                    <Typography.Text type="secondary">最新记录：-</Typography.Text>
+                    <Typography.Text type="secondary">{t('formFill.latestRecord')}-</Typography.Text>
                   )}
                 </div>
               </div>
@@ -1642,38 +1643,38 @@ export default function FormFillPage() {
                   type={['need_fill', 'draft', 'returned'].includes(item.statusKey) ? 'primary' : 'default'}
                   onClick={() => handleTodoPrimaryAction(item)}
                 >
-                  {item.meta.action}
+                  {t(item.meta.action)}
                 </Button>
-                <Button onClick={() => openTaskDetail(item.task)}>任务详情</Button>
-                <Button onClick={() => focusTaskSubmissions(item.task)}>查看提交</Button>
+                <Button onClick={() => openTaskDetail(item.task)}>{t('formFill.taskDetail')}</Button>
+                <Button onClick={() => focusTaskSubmissions(item.task)}>{t('formFill.viewSubmissions')}</Button>
               </Space>
             </div>
           ))}
         </div>
       ) : (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={getFormFillEmptyText('暂无待办任务')} />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={getFormFillEmptyText(t('formFill.emptyTodoTask'))} />
       )}
 
-      <Divider titlePlacement="start">审核待处理</Divider>
+      <Divider titlePlacement="start">{t('formFill.reviewPending')}</Divider>
       {hasProjectAction('approve') ? (
         <>
           {pendingReviewBackfillCount ? (
             <Alert
               type="warning"
               showIcon
-              message={`当前有 ${pendingReviewBackfillCount} 条补填提交待审核`}
-              description="补填提交属于历史周期，审核通过或回写前需要确认补填口径。"
+              message={t('formFill.backfillPendingAlert', { count: pendingReviewBackfillCount })}
+              description={t('formFill.backfillPendingAlertDesc')}
               action={(
                 <Button size="small" onClick={() => focusSubmissionRecords({ status: 'submitted', period_scope: 'backfill' })}>
-                  查看补填待审
+                  {t('formFill.viewBackfillPending')}
                 </Button>
               )}
               style={{ marginBottom: 12 }}
             />
           ) : null}
           {renderPeriodLedger(pendingReviewPeriodSummary, {
-            title: '审核周期台账',
-            description: '待审核提交的周期分布，补填提交会优先提示审核风险。',
+            title: t('formFill.reviewPeriodLedger'),
+            description: t('formFill.reviewPeriodLedgerDesc'),
             onScope: scope => focusSubmissionRecords({ status: 'submitted', period_scope: scope }),
             onPeriod: periodKey => focusSubmissionRecords({ status: 'submitted', period_key: periodKey }),
           })}
@@ -1684,14 +1685,14 @@ export default function FormFillPage() {
             dataSource={visiblePendingReviewSubmissions}
             columns={pendingReviewColumns}
             pagination={false}
-            locale={createTableLocale('暂无待审核提交')}
+            locale={createTableLocale(t('formFill.emptyPendingReview'))}
             scroll={tableScroll(1080)}
           />
         </>
       ) : (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description={permissionLoading ? '正在校验当前项目/目录权限' : `当前账号在${scopeLabel}暂无审核授权`}
+          description={permissionLoading ? t('formFill.checkingPermission') : t('formFill.noReviewPermission', { scope: scopeLabel })}
         />
       )}
     </>
@@ -1702,22 +1703,22 @@ export default function FormFillPage() {
       value: 'todo',
       label: (
         <Space size={6}>
-          <span>我的待办</span>
+          <span>{t('formFill.myTodo')}</span>
           <Badge count={todoUrgentCount} size="small" overflowCount={99} />
         </Space>
       ),
     },
     {
       value: 'forms',
-      label: '填报表单',
+      label: t('formFill.tabForms'),
     },
     {
       value: 'tasks',
-      label: '填报任务',
+      label: t('formFill.tabTasks'),
     },
     {
       value: 'submissions',
-      label: '提交记录',
+      label: t('formFill.tabSubmissions'),
     },
   ];
 
@@ -1730,7 +1731,7 @@ export default function FormFillPage() {
         dataSource={forms}
         columns={formColumns}
         pagination={false}
-        locale={createTableLocale(getFormFillEmptyText('暂无填报表单'))}
+        locale={createTableLocale(getFormFillEmptyText(t('formFill.emptyForms')))}
         scroll={tableScroll(900)}
       />
     ),
@@ -1741,7 +1742,7 @@ export default function FormFillPage() {
         dataSource={tasks}
         columns={taskColumns}
         pagination={false}
-        locale={createTableLocale(getFormFillEmptyText('暂无填报任务'))}
+        locale={createTableLocale(getFormFillEmptyText(t('formFill.emptyTasks')))}
         scroll={tableScroll(1500)}
       />
     ),
@@ -1755,7 +1756,7 @@ export default function FormFillPage() {
           dataSource={submissions}
           columns={submissionColumns}
           pagination={false}
-          locale={createTableLocale(getFormFillEmptyText('暂无提交记录'))}
+          locale={createTableLocale(getFormFillEmptyText(t('formFill.emptySubmissions')))}
           scroll={tableScroll(1280)}
         />
       </>
@@ -1765,14 +1766,14 @@ export default function FormFillPage() {
   return (
     <div>
       <PageHeader
-        title="填报管理"
+        title={t('formFill.pageTitle')}
         description={t('pageIntro.formFill')}
         actions={(
           <Space wrap>
-            <Button icon={<ReloadOutlined />} onClick={() => fetchData()} loading={loading}>刷新</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateForm} disabled={!hasProjectAction('manage_form')}>新建表单</Button>
-            <Button icon={<FileDoneOutlined />} onClick={openCreateTask} disabled={!hasProjectAction('manage_form') || forms.length === 0}>新建任务</Button>
-            <Button icon={<PlusOutlined />} onClick={openCreateSubmission} disabled={runningTaskOptions.length === 0}>新建提交</Button>
+            <Button icon={<ReloadOutlined />} onClick={() => fetchData()} loading={loading}>{t('formFill.refresh')}</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={openCreateForm} disabled={!hasProjectAction('manage_form')}>{t('formFill.newForm')}</Button>
+            <Button icon={<FileDoneOutlined />} onClick={openCreateTask} disabled={!hasProjectAction('manage_form') || forms.length === 0}>{t('formFill.newTask')}</Button>
+            <Button icon={<PlusOutlined />} onClick={openCreateSubmission} disabled={runningTaskOptions.length === 0}>{t('formFill.newSubmission')}</Button>
           </Space>
         )}
       />
@@ -1782,7 +1783,7 @@ export default function FormFillPage() {
           type="warning"
           showIcon
           style={{ marginBottom: 12 }}
-          message="当前项目/目录暂无填报授权"
+          message={t('formFill.noScopePermissionTitle')}
           description={formNoPermissionText}
         />
       ) : null}
@@ -1807,57 +1808,57 @@ export default function FormFillPage() {
         </Space>
       </Card>
 
-      <Modal title="新建填报表单" open={formModalOpen} onCancel={() => setFormModalOpen(false)} onOk={handleCreateForm} confirmLoading={saving} destroyOnHidden>
+      <Modal title={t('formFill.newFormTitle')} open={formModalOpen} onCancel={() => setFormModalOpen(false)} onOk={handleCreateForm} confirmLoading={saving} destroyOnHidden>
         <Form form={formForm} layout="vertical">
-          <Form.Item name="table_config_id" label="关联纳管表" rules={[{ required: true, message: '请选择关联纳管表' }]}>
+          <Form.Item name="table_config_id" label={t('formFill.relatedManagedTable')} rules={[{ required: true, message: t('formFill.selectRelatedManagedTable') }]}>
             <Select showSearch optionFilterProp="label" options={tableOptions} />
           </Form.Item>
-          <Form.Item name="folder_id" label="所属目录" rules={[{ required: true, message: '请选择所属目录' }]}>
+          <Form.Item name="folder_id" label={t('formFill.belongFolder')} rules={[{ required: true, message: t('formFill.selectBelongFolder') }]}>
             <Select options={folderOptions} />
           </Form.Item>
-          <Form.Item name="form_name" label="表单名称" rules={[{ required: true, message: '请输入表单名称' }]}>
+          <Form.Item name="form_name" label={t('formFill.colFormName')} rules={[{ required: true, message: t('formFill.inputFormName') }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select options={[{ label: '启用', value: 'enabled' }, { label: '草稿', value: 'draft' }]} />
+          <Form.Item name="status" label={t('formFill.colStatus')}>
+            <Select options={[{ label: t('formFill.statusEnabled'), value: 'enabled' }, { label: t('formFill.statusDraft'), value: 'draft' }]} />
           </Form.Item>
           <Form.Item name="form_type" hidden><Input /></Form.Item>
           <Form.Item name="submit_mode" hidden><Input /></Form.Item>
-          <Form.Item name="remark" label="备注">
+          <Form.Item name="remark" label={t('formFill.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>
 
-      <Modal title="新建填报任务" open={taskModalOpen} onCancel={() => setTaskModalOpen(false)} onOk={handleCreateTask} confirmLoading={saving} destroyOnHidden>
+      <Modal title={t('formFill.newTaskTitle')} open={taskModalOpen} onCancel={() => setTaskModalOpen(false)} onOk={handleCreateTask} confirmLoading={saving} destroyOnHidden>
         <Form form={taskForm} layout="vertical">
-          <Form.Item name="form_id" label="填报表单" rules={[{ required: true, message: '请选择填报表单' }]}>
+          <Form.Item name="form_id" label={t('formFill.fillForm')} rules={[{ required: true, message: t('formFill.selectFillForm') }]}>
             <Select options={formOptions} />
           </Form.Item>
-          <Form.Item name="task_name" label="任务名称" rules={[{ required: true, message: '请输入任务名称' }]}>
+          <Form.Item name="task_name" label={t('formFill.colTaskName')} rules={[{ required: true, message: t('formFill.inputTaskName') }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="target_folder_ids" label="填报范围" rules={[{ required: true, message: '请选择填报范围' }]}>
+          <Form.Item name="target_folder_ids" label={t('formFill.colFillScope')} rules={[{ required: true, message: t('formFill.selectFillScope') }]}>
             <Select mode="multiple" options={folderOptions} />
           </Form.Item>
-          <Form.Item name="status" label="状态">
-            <Select options={[{ label: '进行中', value: 'running' }, { label: '草稿', value: 'draft' }]} />
+          <Form.Item name="status" label={t('formFill.colStatus')}>
+            <Select options={[{ label: t('formFill.statusRunning'), value: 'running' }, { label: t('formFill.statusDraft'), value: 'draft' }]} />
           </Form.Item>
-          <Form.Item name="cycle_type" label="周期">
-            <Select options={TASK_CYCLE_OPTIONS} />
+          <Form.Item name="cycle_type" label={t('formFill.cycle')}>
+            <Select options={taskCycleOptions} />
           </Form.Item>
-          <Form.Item name="due_at" label="截止时间">
+          <Form.Item name="due_at" label={t('formFill.dueAt')}>
             <DatePicker showTime style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="submit_policy" hidden><Input /></Form.Item>
-          <Form.Item name="remark" label="备注">
+          <Form.Item name="remark" label={t('formFill.remark')}>
             <Input.TextArea rows={2} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title={submissionMode === 'edit' ? '编辑提交' : '新建提交'}
+        title={submissionMode === 'edit' ? t('formFill.editSubmissionTitle') : t('formFill.newSubmissionTitle')}
         open={submissionModalOpen}
         onCancel={closeSubmissionModal}
         onOk={() => handleSaveSubmission()}
@@ -1868,7 +1869,7 @@ export default function FormFillPage() {
             <CancelBtn />
             {submissionMode === 'create' ? (
               <Button loading={saving} onClick={() => handleSaveSubmission({ continueAdd: true })}>
-                保存并继续新增
+                {t('formFill.saveAndContinue')}
               </Button>
             ) : null}
             <OkBtn />
@@ -1876,21 +1877,21 @@ export default function FormFillPage() {
         )}
       >
         <Form form={submissionForm} layout="vertical">
-          <Form.Item name="task_id" label="填报任务" rules={[{ required: true, message: '请选择填报任务' }]}>
+          <Form.Item name="task_id" label={t('formFill.fillTask')} rules={[{ required: true, message: t('formFill.selectFillTask') }]}>
             <Select
               options={submissionMode === 'create' ? runningTaskOptions : taskOptions}
               disabled={submissionMode === 'edit'}
               onChange={(value) => loadSubmissionSchema(value)}
             />
           </Form.Item>
-          <Form.Item name="folder_id" label="填报范围" rules={[{ required: true, message: '请选择填报范围' }]}>
+          <Form.Item name="folder_id" label={t('formFill.colFillScope')} rules={[{ required: true, message: t('formFill.selectFillScope') }]}>
             <Select options={submissionFolderOptions} disabled={submissionMode === 'edit'} />
           </Form.Item>
           <FormSchemaRenderer schema={submissionSchema} />
-          <Form.Item name="submit" label="提交状态" valuePropName="checked">
+          <Form.Item name="submit" label={t('formFill.submitStatus')} valuePropName="checked">
             <Switch
-              checkedChildren="提交"
-              unCheckedChildren="草稿"
+              checkedChildren={t('formFill.submit')}
+              unCheckedChildren={t('formFill.statusDraft')}
               disabled={submissionMode === 'edit'
                 ? !editingSubmission || !canSubmitSubmissionRecord(editingSubmission)
                 : !canSubmitForTask(submissionTask)}
@@ -1900,7 +1901,7 @@ export default function FormFillPage() {
       </Modal>
 
       <Modal
-        title={reviewAction === 'approve' ? '审核通过' : '退回填报'}
+        title={reviewAction === 'approve' ? t('formFill.reviewApproveTitle') : t('formFill.reviewReturnTitle')}
         open={reviewModalOpen}
         onCancel={() => setReviewModalOpen(false)}
         onOk={handleReview}
@@ -1923,14 +1924,14 @@ export default function FormFillPage() {
           validation={(reviewDetail?.validation_result || null) as any}
         />
         <Form form={reviewForm} layout="vertical">
-          <Form.Item name="comment" label="审核意见">
+          <Form.Item name="comment" label={t('formFill.reviewComment')}>
             <Input.TextArea rows={3} />
           </Form.Item>
         </Form>
       </Modal>
 
       <Modal
-        title="提交详情"
+        title={t('formFill.submissionDetailTitle')}
         open={detailModalOpen}
         onCancel={() => setDetailModalOpen(false)}
         footer={null}
@@ -1954,22 +1955,22 @@ export default function FormFillPage() {
       </Modal>
 
       <DetailDrawer
-        title={taskDetail?.task_name || '任务详情'}
-        subtitle={taskDetail ? `任务编号：${taskDetail.task_code}` : undefined}
+        title={taskDetail?.task_name || t('formFill.taskDetail')}
+        subtitle={taskDetail ? t('formFill.taskCodeLabel', { code: taskDetail.task_code }) : undefined}
         open={taskDrawerOpen}
         onClose={closeTaskDetail}
         width={WIDE_DETAIL_DRAWER_WIDTH}
         actions={taskDetail ? (
           <Space wrap>
             <Button icon={<ReloadOutlined />} loading={taskDetailLoading} onClick={() => loadTaskDetailSubmissions(taskDetail)}>
-              刷新
+              {t('formFill.refresh')}
             </Button>
-            <Button onClick={() => focusTaskSubmissions(taskDetail)}>查看提交</Button>
+            <Button onClick={() => focusTaskSubmissions(taskDetail)}>{t('formFill.viewSubmissions')}</Button>
             <Button type="primary" disabled={!taskDetailStatusCounts.submitted} onClick={() => focusTaskPendingReview(taskDetail)}>
-              待审核
+              {t('formFill.pendingReview')}
             </Button>
             {renderTaskStatusAction(taskDetail)}
-            <Button onClick={closeTaskDetail}>关闭</Button>
+            <Button onClick={closeTaskDetail}>{t('formFill.close')}</Button>
           </Space>
         ) : null}
         destroyOnHidden
@@ -1981,46 +1982,46 @@ export default function FormFillPage() {
               size="small"
               column={2}
               items={[
-                { key: 'form', label: '填报表单', children: taskDetail.form_name || '-' },
-                { key: 'status', label: '任务状态', children: renderStatus(taskDetail.status) },
-                { key: 'folders', label: '填报范围', span: 2, children: <Space size={4} wrap>{taskDetail.target_folder_ids.map(id => <Tag key={id}>{folderLabel(id)}</Tag>)}</Space> },
-                { key: 'policy', label: '提交策略', children: taskDetail.submit_policy || '-' },
-                { key: 'cycle', label: '周期', children: taskDetail.cycle_type || '-' },
-                { key: 'due', label: '截止时间', children: renderTableTime(taskDetail.due_at) },
-                { key: 'period', label: '当前周期', children: taskDetail.current_period_label || '-' },
-                { key: 'periodDue', label: '本期截止', children: renderTableTime(taskDetail.current_due_at) },
-                { key: 'periodPolicy', label: '周期口径', span: 2, children: taskDetail.current_period_policy || '-' },
-                { key: 'latest', label: '最近提交', children: renderTableTime(taskDetailLatestSubmissionAt) },
-                { key: 'remark', label: '备注', span: 2, children: taskDetail.remark || '-' },
+                { key: 'form', label: t('formFill.fillForm'), children: taskDetail.form_name || '-' },
+                { key: 'status', label: t('formFill.taskStatus'), children: renderStatus(taskDetail.status) },
+                { key: 'folders', label: t('formFill.colFillScope'), span: 2, children: <Space size={4} wrap>{taskDetail.target_folder_ids.map(id => <Tag key={id}>{folderLabel(id)}</Tag>)}</Space> },
+                { key: 'policy', label: t('formFill.submitPolicy'), children: taskDetail.submit_policy || '-' },
+                { key: 'cycle', label: t('formFill.cycle'), children: taskDetail.cycle_type || '-' },
+                { key: 'due', label: t('formFill.dueAt'), children: renderTableTime(taskDetail.due_at) },
+                { key: 'period', label: t('formFill.colCurrentPeriod'), children: taskDetail.current_period_label || '-' },
+                { key: 'periodDue', label: t('formFill.currentPeriodDue'), children: renderTableTime(taskDetail.current_due_at) },
+                { key: 'periodPolicy', label: t('formFill.periodScope'), span: 2, children: taskDetail.current_period_policy || '-' },
+                { key: 'latest', label: t('formFill.latestSubmissionLabel'), children: renderTableTime(taskDetailLatestSubmissionAt) },
+                { key: 'remark', label: t('formFill.remark'), span: 2, children: taskDetail.remark || '-' },
               ]}
             />
-            <Divider titlePlacement="start">提交状态</Divider>
+            <Divider titlePlacement="start">{t('formFill.submissionStatusTitle')}</Divider>
             <Space size={6} wrap>
-              <Tag color="blue">共 {taskDetailSubmissions.length}</Tag>
+              <Tag color="blue">{t('formFill.totalCount', { count: taskDetailSubmissions.length })}</Tag>
               {TASK_STATUS_ORDER.filter(status => taskDetailStatusCounts[status]).map(status => (
                 <Tag key={status} color={STATUS_COLOR[status] || 'default'}>
-                  {STATUS_LABEL[status] || status} {taskDetailStatusCounts[status]}
+                  {STATUS_LABEL[status] ? t(STATUS_LABEL[status]) : status} {taskDetailStatusCounts[status]}
                 </Tag>
               ))}
-              {!taskDetailSubmissions.length ? <Tag>暂无提交</Tag> : null}
+              {!taskDetailSubmissions.length ? <Tag>{t('formFill.noSubmission')}</Tag> : null}
             </Space>
-            <Divider titlePlacement="start">周期台账</Divider>
+            <Divider titlePlacement="start">{t('formFill.periodLedger')}</Divider>
             {taskDetailPeriodSummary?.backfill_count ? (
               <Alert
                 type="warning"
                 showIcon
-                message={`该任务存在 ${taskDetailPeriodSummary.backfill_count} 条补填记录`}
-                description="补填记录来自历史周期，审核和回写前需要确认补填口径。"
+                message={t('formFill.taskBackfillAlert', { count: taskDetailPeriodSummary.backfill_count })}
+                description={t('formFill.taskBackfillAlertDesc')}
                 style={{ marginBottom: 12 }}
               />
             ) : null}
             {renderPeriodLedger(taskDetailPeriodSummary, {
-              title: '任务周期台账',
-              description: '当前任务范围内的提交周期分布，点击可跳转到提交记录筛选。',
+              title: t('formFill.taskPeriodLedger'),
+              description: t('formFill.taskPeriodLedgerDesc'),
               onScope: scope => focusSubmissionRecords({ task_id: taskDetail.id, period_scope: scope }),
               onPeriod: periodKey => focusSubmissionRecords({ task_id: taskDetail.id, period_key: periodKey }),
             })}
-            <Divider titlePlacement="start">任务内提交</Divider>
+            <Divider titlePlacement="start">{t('formFill.taskInnerSubmissions')}</Divider>
             <Table
               rowKey="id"
               size="small"
@@ -2028,7 +2029,7 @@ export default function FormFillPage() {
               dataSource={taskDetailSubmissions}
               columns={taskDetailSubmissionColumns}
               pagination={false}
-              locale={createTableLocale('暂无任务提交记录')}
+              locale={createTableLocale(t('formFill.emptyTaskSubmissions'))}
               scroll={tableScroll(1150)}
             />
           </>

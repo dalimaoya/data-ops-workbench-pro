@@ -297,26 +297,26 @@ export default function DataBrowse() {
         openWritebackResult({
           title: t('dataBrowse.saveSuccess', { updated: result.updated, changes: result.change_count }),
           status: 'success',
-          resultMessage: `在线编辑已写回真实表 ${tableDisplayName}`,
+          resultMessage: t('dataBrowse.inlineEditWrittenBack', { table: tableDisplayName }),
           writebackBatchNo: result.writeback_batch_no,
           items: [
-            { label: '更新行数', value: `${result.updated} 行` },
-            { label: '变更字段数', value: `${result.change_count} 项` },
-            { label: '备份版本', value: result.backup_version_no },
-            { label: '备份表', value: result.backup_table },
+            { label: t('dataBrowse.updatedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.updated }) },
+            { label: t('dataBrowse.changedFieldsLabel'), value: t('dataBrowse.itemsValue', { count: result.change_count }) },
+            { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
+            { label: t('dataBrowse.backupTableLabel'), value: result.backup_table },
           ],
         });
       } else {
         openWritebackResult({
           title: t('dataBrowse.savePartial', { success: result.success, failed: result.failed }),
           status: 'warning',
-          resultMessage: `在线编辑部分写回：成功 ${result.success} 行，失败 ${result.failed} 行`,
+          resultMessage: t('dataBrowse.inlineEditPartialWriteback', { success: result.success, failed: result.failed }),
           description: result.failed_details?.[0]?.error,
           writebackBatchNo: result.writeback_batch_no,
           items: [
-            { label: '成功行数', value: `${result.success} 行` },
-            { label: '失败行数', value: `${result.failed} 行` },
-            { label: '备份版本', value: result.backup_version_no },
+            { label: t('dataBrowse.successRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.success }) },
+            { label: t('dataBrowse.failedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.failed }) },
+            { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
           ],
         });
       }
@@ -523,25 +523,25 @@ export default function DataBrowse() {
         openWritebackResult({
           title: t('dataBrowse.batchInsertSuccess', { count: result.success }),
           status: 'success',
-          resultMessage: `批量新增已写入真实表 ${tableDisplayName}`,
+          resultMessage: t('dataBrowse.batchInsertWritten', { table: tableDisplayName }),
           writebackBatchNo: result.writeback_batch_no,
           items: [
-            { label: '新增行数', value: `${result.success} 行` },
-            { label: '备份版本', value: result.backup_version_no },
-            { label: '备份表', value: result.backup_table },
+            { label: t('dataBrowse.insertedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.success }) },
+            { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
+            { label: t('dataBrowse.backupTableLabel'), value: result.backup_table },
           ],
         });
       } else {
         openWritebackResult({
           title: t('dataBrowse.batchInsertPartial', { success: result.success, failed: result.failed }),
           status: 'warning',
-          resultMessage: `批量新增部分完成：成功 ${result.success} 行，失败 ${result.failed} 行`,
+          resultMessage: t('dataBrowse.batchInsertPartialDone', { success: result.success, failed: result.failed }),
           description: result.failed_details?.[0]?.error,
           writebackBatchNo: result.writeback_batch_no,
           items: [
-            { label: '成功行数', value: `${result.success} 行` },
-            { label: '失败行数', value: `${result.failed} 行` },
-            { label: '备份版本', value: result.backup_version_no },
+            { label: t('dataBrowse.successRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.success }) },
+            { label: t('dataBrowse.failedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.failed }) },
+            { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
           ],
         });
       }
@@ -693,11 +693,11 @@ export default function DataBrowse() {
           items={[
             { label: t('common.datasource'), value: datasourceName },
             { label: t('common.tableName'), value: tableDisplayName },
-            { label: '影响范围', value: `${selectedRowKeys.length} 行真实数据` },
+            { label: t('dataBrowse.impactScopeLabel'), value: t('dataBrowse.realDataRows', { count: selectedRowKeys.length }) },
           ]}
           warnings={[
-            '删除后会直接影响真实业务表，请确认当前筛选和选中行无误。',
-            '操作会写入日志审计，必要时请先确认已有可用备份。',
+            t('dataBrowse.deleteWarning1'),
+            t('dataBrowse.deleteWarning2'),
           ]}
         />
       ),
@@ -713,25 +713,25 @@ export default function DataBrowse() {
             openWritebackResult({
               title: t('dataBrowse.deleteSuccess', { count: result.deleted }),
               status: 'success',
-              resultMessage: `已删除 ${result.deleted} 行真实数据`,
+              resultMessage: t('dataBrowse.deletedRealData', { count: result.deleted }),
               writebackBatchNo: result.writeback_batch_no,
               items: [
-                { label: '删除行数', value: `${result.deleted} 行` },
-                { label: '备份版本', value: result.backup_version_no },
-                { label: '备份表', value: result.backup_table },
+                { label: t('dataBrowse.deletedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.deleted }) },
+                { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
+                { label: t('dataBrowse.backupTableLabel'), value: result.backup_table },
               ],
             });
           } else {
             openWritebackResult({
               title: t('dataBrowse.deletePartial', { deleted: result.deleted, failed: result.failed }),
               status: 'warning',
-              resultMessage: `删除部分完成：成功 ${result.deleted} 行，失败 ${result.failed} 行`,
+              resultMessage: t('dataBrowse.deletePartialDone', { success: result.deleted, failed: result.failed }),
               description: result.failed_details?.[0]?.error,
               writebackBatchNo: result.writeback_batch_no,
               items: [
-                { label: '成功行数', value: `${result.deleted} 行` },
-                { label: '失败行数', value: `${result.failed} 行` },
-                { label: '备份版本', value: result.backup_version_no },
+                { label: t('dataBrowse.successRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.deleted }) },
+                { label: t('dataBrowse.failedRowsLabel'), value: t('dataBrowse.rowsValue', { count: result.failed }) },
+                { label: t('dataBrowse.backupVersionLabel'), value: result.backup_version_no },
               ],
             });
           }
@@ -754,13 +754,13 @@ export default function DataBrowse() {
       openWritebackResult({
         title: t('dataBrowse.clearTableSuccess', { count: res.data.deleted_count }),
         status: 'success',
-        resultMessage: `已清空真实表 ${tableDisplayName}`,
+        resultMessage: t('dataBrowse.clearedRealTable', { table: tableDisplayName }),
         writebackBatchNo: res.data.writeback_batch_no,
         items: [
-          { label: '删除行数', value: `${res.data.deleted_count} 行` },
-          { label: '备份版本', value: res.data.backup_version_no },
-          { label: '备份表', value: res.data.backup_table },
-          { label: '备份行数', value: `${res.data.backup_record_count} 行` },
+          { label: t('dataBrowse.deletedRowsLabel'), value: t('dataBrowse.rowsValue', { count: res.data.deleted_count }) },
+          { label: t('dataBrowse.backupVersionLabel'), value: res.data.backup_version_no },
+          { label: t('dataBrowse.backupTableLabel'), value: res.data.backup_table },
+          { label: t('dataBrowse.backupRowsLabel'), value: t('dataBrowse.rowsValue', { count: res.data.backup_record_count }) },
         ],
       });
       setClearModalOpen(false);
@@ -816,7 +816,7 @@ export default function DataBrowse() {
           items={[
             { label: t('common.datasource'), value: datasourceName },
             { label: t('common.tableName'), value: tableDisplayName },
-            ...(writebackBatchNo ? [{ label: '回写批次', value: writebackBatchNo }] : []),
+            ...(writebackBatchNo ? [{ label: t('dataBrowse.writebackBatchLabel'), value: writebackBatchNo }] : []),
             ...items,
           ]}
           onViewLog={() => {
@@ -915,7 +915,7 @@ export default function DataBrowse() {
                     onClick={() => setAiQueryOpen(!aiQueryOpen)}
                     style={aiQueryOpen ? {} : { borderColor: '#1677ff', color: '#1677ff' }}
                   >
-                    🤖 AI 查询
+                    {t('dataBrowse.aiQueryBtn')}
                   </Button>
                 )}
               </Space>
@@ -971,7 +971,7 @@ export default function DataBrowse() {
                       onClick={() => setBatchFillOpen(true)}
                       style={{ borderColor: '#722ed1', color: '#722ed1' }}
                     >
-                      🤖 AI 批量修改
+                      {t('dataBrowse.aiBatchEditBtn')}
                     </Button>
                   )}
                   {canEditTable && aiEnabled && (
@@ -980,7 +980,7 @@ export default function DataBrowse() {
                       onClick={() => setSmartFillOpen(true)}
                       style={{ borderColor: '#13c2c2', color: '#13c2c2' }}
                     >
-                      🧠 AI 智能填充
+                      {t('dataBrowse.aiSmartFillBtn')}
                     </Button>
                   )}
                 </>
@@ -1108,13 +1108,13 @@ export default function DataBrowse() {
           items={[
             { label: t('common.datasource'), value: datasourceName },
             { label: t('common.tableName'), value: tableDisplayName },
-            { label: '当前总行数', value: `${total} 行` },
+            { label: t('dataBrowse.currentTotalRowsLabel'), value: t('dataBrowse.rowsValue', { count: total }) },
           ]}
           warnings={[
-            '清空表会删除当前真实表全部数据，影响范围大于当前分页。',
-            '操作会写入日志审计，执行前请确认备份和回退路径可用。',
+            t('dataBrowse.clearWarning1'),
+            t('dataBrowse.clearWarning2'),
           ]}
-          confirmText={`请输入真实表名 ${tableName || '-'} 后再确认。`}
+          confirmText={t('dataBrowse.clearConfirmText', { table: tableName || '-' })}
         />
         <Input
           style={{ marginTop: 12 }}
@@ -1221,15 +1221,15 @@ export default function DataBrowse() {
       >
         <DangerConfirmContent
           message={t('dataBrowse.diffSummary', { count: diffData.length })}
-          description="确认后会把当前编辑差异写回真实业务表。"
+          description={t('dataBrowse.diffConfirmDescription')}
           items={[
             { label: t('common.datasource'), value: datasourceName },
             { label: t('common.tableName'), value: tableDisplayName },
-            { label: '变更字段数', value: `${diffData.length} 项` },
+            { label: t('dataBrowse.changedFieldsLabel'), value: t('dataBrowse.itemsValue', { count: diffData.length }) },
           ]}
           warnings={[
-            '请重点核对主键、时间字段和系统字段相关变更。',
-            '写回结果会写入日志审计，失败或部分成功需要按审计记录追踪。',
+            t('dataBrowse.diffWarning1'),
+            t('dataBrowse.diffWarning2'),
           ]}
         />
         <Table
