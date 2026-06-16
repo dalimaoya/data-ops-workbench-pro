@@ -637,6 +637,56 @@ def list_permitted_folder_ids(
     return sorted(permitted)
 
 
+def list_visible_folder_ids(
+    db: Session,
+    *,
+    user: UserAccount,
+    project_id: int,
+) -> list[int]:
+    """Folder ids the user can SEE at all in a project — i.e. holds ANY granted
+    action on (intersected with their role ceiling), plus descendants of granted
+    folders. Admins/superadmins see every folder. Unlike list_permitted_folder_ids
+    (single action) this unions across all actions, so a filler granted only
+    fill/submit (no view) is not wrongly hidden from the scope picker.
+    """
+    folders = db.query(ProjectFolder).filter(
+        ProjectFolder.project_id == project_id,
+        ProjectFolder.is_deleted == 0,
+    ).order_by(ProjectFolder.path.asc(), ProjectFolder.id.asc()).all()
+    if is_admin_scope(user):
+        return [folder.id for folder in folders]
+    ceiling = role_allowed_actions(user.role if user else "")
+    if not ceiling:
+        return []
+    rows = db.query(ProjectFolderPermission).filter(
+        ProjectFolderPermission.project_id == project_id,
+        ProjectFolderPermission.status == "enabled",
+        ProjectFolderPermission.is_deleted == 0,
+    ).all()
+    user_id = str(user.id) if user and user.id is not None else ""
+    user_role = user.role if user else ""
+    granted_folder_ids: set[Optional[int]] = set()
+    for row in rows:
+        if row.subject_type == "role" and row.subject_id != user_role:
+            continue
+        if row.subject_type == "user" and row.subject_id != user_id:
+            continue
+        if ceiling.intersection(parse_actions(row.actions_json)):
+            granted_folder_ids.add(row.folder_id)
+    if None in granted_folder_ids:  # project-wide grant
+        return [folder.id for folder in folders]
+    by_id = {folder.id: folder for folder in folders}
+    permitted: set[int] = set()
+    for granted_id in granted_folder_ids:
+        granted_folder = by_id.get(granted_id)
+        if granted_folder is None:
+            continue
+        for folder in folders:
+            if _is_same_or_descendant(folder, granted_folder):
+                permitted.add(folder.id)
+    return sorted(permitted)
+
+
 def _folder_ancestor_ids(db: Session, project_id: int, folder_id: Optional[int]) -> list[int]:
     if folder_id is None:
         return []

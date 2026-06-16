@@ -18,6 +18,7 @@ from app.services.project_permissions import (
     has_folder_permission,
     list_folder_permissions,
     list_permitted_folder_ids,
+    list_visible_folder_ids,
     permission_to_item,
     resolve_user_folder_actions,
     update_folder_permission,
@@ -28,6 +29,10 @@ from app.utils.auth import get_current_user, require_role
 from app.i18n import t
 
 router = APIRouter(prefix="/api/projects", tags=["项目空间"])
+
+# Roles whose project/folder listing is filtered to only what they're granted on.
+# Higher-trust roles (operator/admin/superadmin) keep full structure visibility.
+_SCOPED_LIST_ROLES = {"filler", "viewer"}
 
 
 class FolderPermissionPayload(BaseModel):
@@ -94,6 +99,12 @@ def list_projects(
     if keyword:
         query = query.filter(ProjectSpace.project_name.contains(keyword))
     rows = query.order_by(ProjectSpace.id.asc()).all()
+    # Low-trust roles (填报/查看) only see projects where they hold at least one
+    # folder grant — closes the "any user enumerates every project" disclosure and
+    # keeps their scope picker clean. Operator/admin keep full structure visibility
+    # (their ops tools are coarse role-gated, not folder-scoped).
+    if user and user.role in _SCOPED_LIST_ROLES:
+        rows = [p for p in rows if list_visible_folder_ids(db, user=user, project_id=p.id)]
     return {"items": [_project_to_item(row) for row in rows]}
 
 
@@ -127,6 +138,11 @@ def list_project_folders(
         ProjectFolder.project_id == resolved_project_id,
         ProjectFolder.is_deleted == 0,
     ).order_by(ProjectFolder.path.asc(), ProjectFolder.sort_no.asc(), ProjectFolder.id.asc()).all()
+    # Low-trust roles (填报/查看) only see folders they hold a grant on (+descendants),
+    # so the scope picker offers only folders they can actually act in.
+    if user and user.role in _SCOPED_LIST_ROLES:
+        visible = set(list_visible_folder_ids(db, user=user, project_id=resolved_project_id))
+        rows = [row for row in rows if row.id in visible]
     return {"items": [_folder_to_item(row) for row in rows]}
 
 

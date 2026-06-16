@@ -18,6 +18,7 @@ from app.services.project_context import ensure_default_project, ensure_project_
 from app.services.project_permissions import (
     has_folder_permission,
     list_permitted_folder_ids,
+    list_visible_folder_ids,
     resolve_user_folder_actions,
     upsert_folder_permission,
 )
@@ -123,6 +124,53 @@ def test_folder_permission_inherits_to_children_and_respects_role_limit():
                 folder_id=child.id,
             )
             assert viewer_actions == {"view"}
+        finally:
+            db.close()
+
+
+def test_list_visible_folder_ids_scopes_filler_to_granted_subtree():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = _session_factory(Path(tmp))()
+        try:
+            project, dept, child, sibling = _seed_project(db)
+            root = db.query(ProjectFolder).filter(
+                ProjectFolder.project_id == project.id,
+                ProjectFolder.parent_id.is_(None),
+            ).one()
+            admin2 = db.query(UserAccount).filter(UserAccount.username == "admin2").one()
+            filler = UserAccount(id=104, username="filler1", password_hash="x", role="filler", status="enabled")
+            db.add(filler)
+            db.commit()
+
+            # Grant fill/submit ONLY (no 'view') on dept — must still count as visible,
+            # which list_permitted_folder_ids(action='view') would wrongly miss.
+            upsert_folder_permission(
+                db,
+                project_id=project.id,
+                folder_id=dept.id,
+                subject_type="user",
+                subject_id=str(filler.id),
+                actions=["fill", "submit"],
+                operator="admin",
+            )
+            db.commit()
+
+            visible = set(list_visible_folder_ids(db, user=filler, project_id=project.id))
+            # dept + its descendant child are visible; root and sibling are not
+            assert visible == {dept.id, child.id}
+            # the view-only helper would miss this fill/submit grant entirely
+            assert list_permitted_folder_ids(db, user=filler, project_id=project.id, action="view") == []
+
+            # admin sees every folder (no scoping)
+            assert set(list_visible_folder_ids(db, user=admin2, project_id=project.id)) == {
+                root.id, dept.id, child.id, sibling.id,
+            }
+
+            # a filler with no grant sees nothing
+            filler2 = UserAccount(id=105, username="filler2", password_hash="x", role="filler", status="enabled")
+            db.add(filler2)
+            db.commit()
+            assert list_visible_folder_ids(db, user=filler2, project_id=project.id) == []
         finally:
             db.close()
 
