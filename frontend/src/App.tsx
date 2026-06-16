@@ -164,7 +164,7 @@ function App() {
           <Route path="/data-maintenance/diff/:taskId" element={<RequireRole roles={['admin', 'operator']}><DiffPreview /></RequireRole>} />
           <Route path="/smart-import" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-smart-import"><SmartImportPage /></PluginGuard></RequireRole>} />
           <Route path="/log-center" element={<LogCenter />} />
-          <Route path="/version-rollback" element={<RequireRole roles={['admin']}><VersionRollback /></RequireRole>} />
+          <Route path="/version-rollback" element={<RequireRole roles={['admin', 'operator']}><VersionRollback /></RequireRole>} />
           <Route path="/approval-center" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-approval"><ApprovalCenter /></PluginGuard></RequireRole>} />
           <Route path="/user-management" element={<RequireRole roles={['admin']}><UserManagement /></RequireRole>} />
           <Route path="/project-permissions" element={<RequireRole roles={['admin']}><ProjectPermissionsPage /></RequireRole>} />

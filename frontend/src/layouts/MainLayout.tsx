@@ -168,6 +168,15 @@ export default function MainLayout() {
   const forceCollapsed = viewportWidth < 900;
   const siderWidth = collapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH;
 
+  // Hide items the current role can't see, then drop any group left empty — so a
+  // non-superadmin (e.g. operator in the ops workbench, who sees only the
+  // data-ops subset) never gets orphan group headers with nothing under them.
+  const isItemVisibleForRole = (item: MenuItem) =>
+    !(item.roles && userRole !== 'superadmin' && !item.roles.includes(userRole));
+  const visibleGroups = menuGroups
+    .map(group => ({ ...group, items: group.items.filter(isItemVisibleForRole) }))
+    .filter(group => group.items.length > 0);
+
   // Expand state for submenus
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
@@ -501,7 +510,7 @@ export default function MainLayout() {
 
         {/* Menu Items - Grouped */}
         <div style={{ padding: '8px 10px 4px 10px', flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-          {menuGroups.map((group, groupIdx) => (
+          {visibleGroups.map((group, groupIdx) => (
             <div key={group.groupLabelKey}>
               {/* Group divider + label (skip for first group) */}
               {groupIdx > 0 && (

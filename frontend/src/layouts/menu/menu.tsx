@@ -99,7 +99,9 @@ const versionMaintenanceItems: MenuItem[] = [
 ];
 
 const dataRollbackItems: MenuItem[] = [
-  { key: '/version-rollback', icon: <HistoryOutlined />, labelKey: 'menu.versionRollback', roles: ['admin'] },
+  // operator may browse/preview backup versions (backup_version allows
+  // admin|operator); the destructive rollback action stays admin-gated server-side.
+  { key: '/version-rollback', icon: <HistoryOutlined />, labelKey: 'menu.versionRollback', roles: ['admin', 'operator'] },
 ];
 
 const tableManagementPluginDefs: PluginMenuDef[] = [

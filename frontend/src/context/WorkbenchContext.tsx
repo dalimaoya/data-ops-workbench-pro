@@ -1,9 +1,13 @@
 /**
  * Workbench projection: resolves which of the three role-projected workbenches
  * (fill / manage / ops) the current user sees, over the shared project+folder
- * permission model. Admins/superadmins can switch among all three; others are
- * resolved from their folder effectiveActions, aligned with the backend
- * ROLE_ACTION_LIMITS (operator can never reach ops).
+ * permission model. The three target roles map cleanly:
+ *  - 管理员 admin/superadmin -> all three workbenches
+ *  - 运维   operator         -> ops (data-ops toolbox) + fill, plus manage when
+ *                              granted manage_form/approve on the active folder
+ *  - 填报   filler/viewer/…  -> fill only (manage if granted manage_form/approve)
+ * Admin-only ops items stay hidden inside ops via per-item role gating, so
+ * operator sees the data-ops subset, not the full admin toolbox.
  */
 import { createContext, useContext, useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useAuth } from './AuthContext';
@@ -15,8 +19,9 @@ const STORAGE_KEY = 'dataops.workbenchMode';
 /** Workbenches available to a (role, effectiveActions) pair. First entry is the default. */
 export function availableWorkbenches(role: string, actions: string[]): WorkbenchMode[] {
   if (role === 'superadmin' || role === 'admin') return ['ops', 'manage', 'fill'];
-  if (actions.includes('manage_form') || actions.includes('approve')) return ['manage', 'fill'];
-  return ['fill'];
+  const canManage = actions.includes('manage_form') || actions.includes('approve');
+  if (role === 'operator') return canManage ? ['ops', 'manage', 'fill'] : ['ops', 'fill'];
+  return canManage ? ['manage', 'fill'] : ['fill'];
 }
 
 interface WorkbenchContextValue {
