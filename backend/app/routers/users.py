@@ -49,12 +49,12 @@ class UserOut(BaseModel):
         from_attributes = True
 
 
-VALID_ROLES = ("superadmin", "admin", "operator", "viewer")
+VALID_ROLES = ("superadmin", "admin", "operator", "filler", "viewer")
 
 # Role hierarchy: which roles can a given role create/manage?
 _MANAGEABLE_ROLES = {
-    "superadmin": {"admin", "operator", "viewer"},
-    "admin": {"operator", "viewer"},
+    "superadmin": {"admin", "operator", "filler", "viewer"},
+    "admin": {"operator", "filler", "viewer"},
 }
 
 

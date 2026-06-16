@@ -232,7 +232,8 @@
     "admin": "管理员",
     "operator": "操作员",
     "readonly": "只读用户",
-    "viewer": "只读用户"
+    "viewer": "只读用户",
+    "filler": "填报员"
   },
   "header": {
     "changePassword": "修改密码",

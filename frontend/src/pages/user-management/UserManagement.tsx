@@ -26,15 +26,17 @@ export default function UserManagement() {
   const { t } = useTranslation();
   const { user: currentUser } = useAuth();
 
-  // superadmin can create admin; admin can only create operator/viewer
+  // superadmin can create admin; admin can only create operator/filler/viewer
   const roleOptions = currentUser?.role === 'superadmin'
     ? [
         { label: t('role.admin'), value: 'admin' },
         { label: t('role.operator'), value: 'operator' },
+        { label: t('role.filler'), value: 'filler' },
         { label: t('role.viewer'), value: 'viewer' },
       ]
     : [
         { label: t('role.operator'), value: 'operator' },
+        { label: t('role.filler'), value: 'filler' },
         { label: t('role.viewer'), value: 'viewer' },
       ];
 
@@ -42,6 +44,7 @@ export default function UserManagement() {
     superadmin: t('role.superadmin'),
     admin: t('role.admin'),
     operator: t('role.operator'),
+    filler: t('role.filler'),
     viewer: t('role.viewer'),
     readonly: t('role.viewer'),  // backward compat
   };
@@ -50,14 +53,15 @@ export default function UserManagement() {
     superadmin: 'purple',
     admin: 'red',
     operator: 'blue',
+    filler: 'green',
     viewer: 'default',
     readonly: 'default',
   };
 
   const manageableRoles = currentUser?.role === 'superadmin'
-    ? new Set(['admin', 'operator', 'viewer'])
+    ? new Set(['admin', 'operator', 'filler', 'viewer'])
     : currentUser?.role === 'admin'
-      ? new Set(['operator', 'viewer'])
+      ? new Set(['operator', 'filler', 'viewer'])
       : new Set<string>();
 
   const canManageUser = (record: UserItem) => (

@@ -56,6 +56,10 @@ ROLE_ACTION_LIMITS = {
         "approve",
         "manage_form",
     },
+    # Dedicated filling role (数据填报): can see, fill and submit forms, but no
+    # data-ops, export or approval. Like operator it still needs explicit folder
+    # grants — the ceiling only caps what a grant can ever resolve to.
+    "filler": {"view", "fill", "submit"},
     "viewer": {"view", "export"},
 }
 

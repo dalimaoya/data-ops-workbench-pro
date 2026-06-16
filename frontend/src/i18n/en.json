@@ -232,7 +232,8 @@
     "admin": "Admin",
     "operator": "Operator",
     "readonly": "Readonly",
-    "viewer": "Viewer"
+    "viewer": "Viewer",
+    "filler": "Filler"
   },
   "header": {
     "changePassword": "Change Password",

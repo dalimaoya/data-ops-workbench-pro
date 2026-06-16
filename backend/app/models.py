@@ -452,7 +452,7 @@ class UserAccount(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(64), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(32), nullable=False, default="operator")  # superadmin / admin / operator / viewer
+    role = Column(String(32), nullable=False, default="operator")  # superadmin / admin / operator / filler / viewer
     display_name = Column(String(128), nullable=True)
     status = Column(String(32), nullable=False, default="enabled")
     last_login_at = Column(DateTime, nullable=True)  # v3.6: track last login time
