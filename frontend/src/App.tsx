@@ -150,7 +150,7 @@ function App() {
           <Route path="/table-config/create" element={<RequireRole roles={['admin']}><TableConfigCreate /></RequireRole>} />
           <Route path="/table-config/detail/:id" element={<RequireRole roles={['admin']}><TableConfigDetail /></RequireRole>} />
           <Route path="/table-config/fields/:id" element={<RequireRole roles={['admin']}><FieldConfigPage /></RequireRole>} />
-          <Route path="/data-maintenance" element={<MaintenanceList />} />
+          <Route path="/data-maintenance" element={<RequireRole roles={['admin', 'operator']}><MaintenanceList /></RequireRole>} />
           <Route path="/form-fill" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><FormFillPage /></RequireAction>} />
           <Route path="/form-fill/batch" element={<RequireAction actions={['fill', 'submit', 'manage_form']}><BatchFillPage /></RequireAction>} />
           <Route path="/form-design" element={<RequireAction actions={['manage_form']}><FormDesignerPage /></RequireAction>} />
@@ -159,11 +159,11 @@ function App() {
           <Route path="/license" element={<RequireRole roles={['admin']}><LicensePage /></RequireRole>} />
           <Route path="/data-scene" element={<RequireRole roles={['admin']}><DataScenePage /></RequireRole>} />
           <Route path="/db-maintenance" element={<RequireRole roles={['admin', 'operator']}><DatabaseMaintenance /></RequireRole>} />
-          <Route path="/data-maintenance/browse/:id" element={<DataBrowse />} />
+          <Route path="/data-maintenance/browse/:id" element={<RequireRole roles={['admin', 'operator']}><DataBrowse /></RequireRole>} />
           <Route path="/data-maintenance/import/:id" element={<RequireRole roles={['admin', 'operator']}><ImportPage /></RequireRole>} />
           <Route path="/data-maintenance/diff/:taskId" element={<RequireRole roles={['admin', 'operator']}><DiffPreview /></RequireRole>} />
           <Route path="/smart-import" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-smart-import"><SmartImportPage /></PluginGuard></RequireRole>} />
-          <Route path="/log-center" element={<LogCenter />} />
+          <Route path="/log-center" element={<RequireRole roles={['admin', 'operator']}><LogCenter /></RequireRole>} />
           <Route path="/version-rollback" element={<RequireRole roles={['admin', 'operator']}><VersionRollback /></RequireRole>} />
           <Route path="/approval-center" element={<RequireRole roles={['admin', 'operator']}><PluginGuard pluginId="plugin-approval"><ApprovalCenter /></PluginGuard></RequireRole>} />
           <Route path="/user-management" element={<RequireRole roles={['admin']}><UserManagement /></RequireRole>} />
