@@ -11,6 +11,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from app.database import engine, Base, SessionLocal
 from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs, data_scene, project_memory, form_fill, form_design, data_review, form_approvals
+from app.routers import batch_manage as batch_manage_router
 from app.routers import ai_config as ai_config_router
 from app.routers import auth as auth_router
 from app.routers import license as license_router
@@ -238,6 +239,8 @@ app.include_router(dashboard_router.router)
 app.include_router(datasource.router)
 app.include_router(table_config.router)
 app.include_router(field_config.router)
+# 库表纳管批量能力已核心化(不再依赖 plugin-batch-ops 加载);角色门控仍在路由内。
+app.include_router(batch_manage_router.router)
 app.include_router(data_maintenance.router)
 app.include_router(backup_version.router)
 app.include_router(data_scene.router)
