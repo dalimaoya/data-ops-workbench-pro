@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { useDatasourceOnline } from '../context/DatasourceOnlineContext';
 import { useProjectContext } from '../context/ProjectContext';
 import { useWorkbench } from '../context/WorkbenchContext';
+import { useAuth } from '../context/AuthContext';
 import { renderTableTime } from '../utils/tableUi';
 
 const { Text } = Typography;
@@ -34,6 +35,11 @@ export default function Home() {
   const { onlineStatus } = useDatasourceOnline();
   const { projectId, folderId } = useProjectContext();
   const { mode: workbenchMode } = useWorkbench();
+  const { user } = useAuth();
+  // Mirror the route guards so dashboard shortcuts/cards never deep-link a role
+  // into a page it will only get bounced out of (e.g. operator -> /datasource).
+  const isAdmin = user?.role === 'superadmin' || user?.role === 'admin';
+  const canRoute = (roles?: string[]) => !roles || isAdmin || (!!user && roles.includes(user.role));
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [operations, setOperations] = useState<RecentOperation[]>([]);
   const [trends, setTrends] = useState<TrendDay[]>([]);
@@ -75,26 +81,30 @@ export default function Home() {
   const statusColor = (s: string) =>
     s === 'success' ? 'green' : s === 'failed' ? 'red' : 'orange';
 
-  // Shortcuts are projected by workbench so each role sees only entries it can act on.
+  // Shortcuts are projected by workbench AND filtered by role, so each user sees
+  // only entries whose target route their role can actually open (roles mirror
+  // the App.tsx route guards). Without this an operator's ops dashboard offers
+  // 新建数据源 / 表配置 which only bounce back to home.
   const opsShortcuts = [
-    { label: t('home.shortcutNewDs'), icon: <PlusOutlined />, path: '/datasource/create' },
-    { label: t('home.shortcutTableConfig'), icon: <SettingOutlined />, path: '/table-config' },
-    { label: t('home.shortcutMaintenance'), icon: <ToolOutlined />, path: '/data-maintenance' },
-    { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center' },
-    { label: t('home.shortcutRollback'), icon: <HistoryOutlined />, path: '/version-rollback' },
+    { label: t('home.shortcutNewDs'), icon: <PlusOutlined />, path: '/datasource/create', roles: ['admin'] },
+    { label: t('home.shortcutTableConfig'), icon: <SettingOutlined />, path: '/table-config', roles: ['admin'] },
+    { label: t('home.shortcutMaintenance'), icon: <ToolOutlined />, path: '/data-maintenance', roles: ['admin', 'operator'] },
+    { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center', roles: ['admin', 'operator'] },
+    { label: t('home.shortcutRollback'), icon: <HistoryOutlined />, path: '/version-rollback', roles: ['admin', 'operator'] },
   ];
   const manageShortcuts = [
     { label: t('home.shortcutFormManage'), icon: <FormOutlined />, path: '/form-fill' },
-    { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center' },
+    { label: t('home.shortcutLogs'), icon: <FileTextOutlined />, path: '/log-center', roles: ['admin', 'operator'] },
   ];
   const fillShortcuts = [
     { label: t('home.shortcutMyFilling'), icon: <FormOutlined />, path: '/form-fill' },
   ];
-  const shortcuts = workbenchMode === 'ops'
+  const shortcuts = (workbenchMode === 'ops'
     ? opsShortcuts
     : workbenchMode === 'manage'
       ? manageShortcuts
-      : fillShortcuts;
+      : fillShortcuts
+  ).filter(s => canRoute((s as { roles?: string[] }).roles));
 
   const healthIcon = (status: string) => {
     if (status === 'ok') return <CheckCircleOutlined style={{ color: '#52c41a', fontSize: 18 }} />;
@@ -113,13 +123,16 @@ export default function Home() {
     return map[tp] || tp;
   };
 
+  // datasource/table/abnormal cards deep-link to admin-only pages; only make them
+  // clickable for roles that can open those routes (others see the count, inert).
+  const adminCardNav = (path: string) => (canRoute(['admin']) ? () => navigate(path) : undefined);
   const statCards = [
-    { key: 'datasource', color: '#2B5AED', icon: <DatabaseOutlined />, title: t('home.datasourceCount'), value: stats?.datasource_count ?? 0, onClick: () => navigate('/datasource'), hoverable: true },
-    { key: 'table', color: '#7C3AED', icon: <TableOutlined />, title: t('home.tableCount'), value: stats?.table_count ?? 0, onClick: () => navigate('/table-config'), hoverable: true },
+    { key: 'datasource', color: '#2B5AED', icon: <DatabaseOutlined />, title: t('home.datasourceCount'), value: stats?.datasource_count ?? 0, onClick: adminCardNav('/datasource'), hoverable: canRoute(['admin']) },
+    { key: 'table', color: '#7C3AED', icon: <TableOutlined />, title: t('home.tableCount'), value: stats?.table_count ?? 0, onClick: adminCardNav('/table-config'), hoverable: canRoute(['admin']) },
     { key: 'export', color: '#3B82F6', icon: <ExportOutlined />, title: t('home.todayExport'), value: stats?.today_export ?? 0, valueStyle: { color: '#3B82F6' } },
     { key: 'import', color: '#22C55E', icon: <ImportOutlined />, title: t('home.todayImport'), value: stats?.today_import ?? 0, valueStyle: { color: '#22C55E' } },
     { key: 'writeback', color: '#F59E0B', icon: <EditOutlined />, title: t('home.todayWriteback'), value: stats?.today_writeback ?? 0, valueStyle: { color: '#F59E0B' } },
-    { key: 'abnormal', color: '#EF4444', icon: <AlertOutlined />, title: t('home.structureAbnormal'), value: stats?.structure_abnormal ?? 0, onClick: () => navigate('/table-config'), hoverable: true, valueStyle: { color: (stats?.structure_abnormal ?? 0) > 0 ? '#EF4444' : '#22C55E' } },
+    { key: 'abnormal', color: '#EF4444', icon: <AlertOutlined />, title: t('home.structureAbnormal'), value: stats?.structure_abnormal ?? 0, onClick: adminCardNav('/table-config'), hoverable: canRoute(['admin']), valueStyle: { color: (stats?.structure_abnormal ?? 0) > 0 ? '#EF4444' : '#22C55E' } },
   ];
 
   return (
