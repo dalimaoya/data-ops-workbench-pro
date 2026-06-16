@@ -4,6 +4,7 @@ import {
 } from 'antd';
 import { UploadOutlined, ReloadOutlined, CopyOutlined } from '@ant-design/icons';
 import type { UploadProps } from 'antd';
+import { useTranslation } from 'react-i18next';
 import { fetchLicenseStatus, fetchFingerprint, importLicense, type LicenseStatus, type FingerprintInfo } from '../../api/license';
 
 const { Title, Text, Paragraph } = Typography;
@@ -12,20 +13,22 @@ const STATE_COLOR: Record<string, string> = {
   none: 'default', active: 'success', grace: 'warning', expired: 'error', invalid: 'error',
 };
 const STATE_LABEL: Record<string, string> = {
-  none: '未导入授权', active: '已授权', grace: '宽限期', expired: '已过期', invalid: '无效',
+  none: 'license.stateNone', active: 'license.stateActive', grace: 'license.stateGrace', expired: 'license.stateExpired', invalid: 'license.stateInvalid',
 };
 
 function QuotaBar({ label, used, limit }: { label: string; used: number; limit: number | null }) {
+  const { t } = useTranslation();
   const pct = limit ? Math.min(100, Math.round((used / limit) * 100)) : 0;
   return (
     <div style={{ marginBottom: 8 }}>
-      <Text>{label}：{used}{limit != null ? ` / ${limit}` : '（不限）'}</Text>
+      <Text>{label}{t('license.quotaSep')}{used}{limit != null ? ` / ${limit}` : t('license.unlimited')}</Text>
       {limit != null && <Progress percent={pct} status={used >= limit ? 'exception' : 'normal'} size="small" />}
     </div>
   );
 }
 
 export default function LicensePage() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<LicenseStatus | null>(null);
   const [fp, setFp] = useState<FingerprintInfo | null>(null);
   const [loading, setLoading] = useState(false);
@@ -37,11 +40,11 @@ export default function LicensePage() {
       setStatus(s.data);
       setFp(f.data);
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || '加载授权状态失败');
+      message.error(err?.response?.data?.detail || t('license.loadStatusFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -50,10 +53,10 @@ export default function LicensePage() {
     maxCount: 1,
     showUploadList: false,
     beforeUpload: (file) => {
-      if (file.size > 256 * 1024) { message.error('license 文件过大'); return Upload.LIST_IGNORE; }
+      if (file.size > 256 * 1024) { message.error(t('license.fileTooLarge')); return Upload.LIST_IGNORE; }
       importLicense(file as unknown as File)
-        .then((res) => { message.success(`导入完成：${res.data.state}`); load(); })
-        .catch((err) => message.error(err?.response?.data?.detail || '导入失败'));
+        .then((res) => { message.success(t('license.importDone', { state: res.data.state })); load(); })
+        .catch((err) => message.error(err?.response?.data?.detail || t('license.importFailed')));
       return false; // manual upload
     },
   };
@@ -61,7 +64,7 @@ export default function LicensePage() {
   const copyFp = () => {
     if (fp?.fingerprint) {
       navigator.clipboard?.writeText(fp.fingerprint);
-      message.success('已复制机器指纹');
+      message.success(t('license.fingerprintCopied'));
     }
   };
 
@@ -69,59 +72,59 @@ export default function LicensePage() {
 
   return (
     <div>
-      <Title level={4}>离线授权</Title>
+      <Title level={4}>{t('license.pageTitle')}</Title>
       {state === 'none' && (
         <Alert type="info" showIcon style={{ marginBottom: 12 }}
-          message="当前未导入授权，所有功能按默认策略放行（等同试用 / 激活码现状）。" />
+          message={t('license.noneAlert')} />
       )}
       {(state === 'grace' || state === 'expired' || state === 'invalid') && (
         <Alert type={state === 'grace' ? 'warning' : 'error'} showIcon style={{ marginBottom: 12 }}
-          message={`授权状态：${STATE_LABEL[state]}`}
-          description={state === 'invalid' ? '签名/指纹校验未通过，已按"无有效授权"放行，请重新导入匹配本机的授权。'
-            : state === 'grace' ? '授权已过期，处于宽限期：仍可读，但禁止新建项目/用户。'
-            : '授权已超出宽限期：受限模块不可用，请尽快续期。'} />
+          message={t('license.statusAlertMessage', { status: t(STATE_LABEL[state]) })}
+          description={state === 'invalid' ? t('license.invalidDesc')
+            : state === 'grace' ? t('license.graceDesc')
+            : t('license.expiredDesc')} />
       )}
 
       <Row gutter={12}>
         <Col span={14}>
-          <Card size="small" title="授权状态" loading={loading}
-            extra={<Button size="small" icon={<ReloadOutlined />} onClick={load}>刷新</Button>}>
+          <Card size="small" title={t('license.statusTitle')} loading={loading}
+            extra={<Button size="small" icon={<ReloadOutlined />} onClick={load}>{t('license.refresh')}</Button>}>
             {status && (
               <>
                 <Descriptions size="small" column={1} bordered>
-                  <Descriptions.Item label="状态"><Tag color={STATE_COLOR[state]}>{STATE_LABEL[state]}</Tag></Descriptions.Item>
-                  <Descriptions.Item label="授权号">{status.license_no || '-'}</Descriptions.Item>
-                  <Descriptions.Item label="到期">{status.expires_at ? new Date(status.expires_at).toLocaleString('zh-CN') : '永久 / 无'}</Descriptions.Item>
-                  {status.grace_until && <Descriptions.Item label="宽限至">{new Date(status.grace_until).toLocaleString('zh-CN')}</Descriptions.Item>}
-                  <Descriptions.Item label="指纹匹配">
-                    {status.fingerprint_match == null ? '-' : status.fingerprint_match ? <Tag color="success">匹配</Tag> : <Tag color="error">不符</Tag>}
+                  <Descriptions.Item label={t('license.fieldState')}><Tag color={STATE_COLOR[state]}>{t(STATE_LABEL[state])}</Tag></Descriptions.Item>
+                  <Descriptions.Item label={t('license.fieldLicenseNo')}>{status.license_no || '-'}</Descriptions.Item>
+                  <Descriptions.Item label={t('license.fieldExpires')}>{status.expires_at ? new Date(status.expires_at).toLocaleString('zh-CN') : t('license.permanentOrNone')}</Descriptions.Item>
+                  {status.grace_until && <Descriptions.Item label={t('license.fieldGraceUntil')}>{new Date(status.grace_until).toLocaleString('zh-CN')}</Descriptions.Item>}
+                  <Descriptions.Item label={t('license.fieldFingerprintMatch')}>
+                    {status.fingerprint_match == null ? '-' : status.fingerprint_match ? <Tag color="success">{t('license.matched')}</Tag> : <Tag color="error">{t('license.mismatched')}</Tag>}
                   </Descriptions.Item>
-                  <Descriptions.Item label="模块">{status.modules.length ? status.modules.join('、') : '-'}</Descriptions.Item>
-                  <Descriptions.Item label="插件">{status.plugin_keys.length ? status.plugin_keys.join('、') : '-'}</Descriptions.Item>
+                  <Descriptions.Item label={t('license.fieldModules')}>{status.modules.length ? status.modules.join(t('license.listSep')) : '-'}</Descriptions.Item>
+                  <Descriptions.Item label={t('license.fieldPlugins')}>{status.plugin_keys.length ? status.plugin_keys.join(t('license.listSep')) : '-'}</Descriptions.Item>
                 </Descriptions>
                 <div style={{ marginTop: 12 }}>
-                  <QuotaBar label="项目数" used={status.quota.projects.used} limit={status.quota.projects.limit} />
-                  <QuotaBar label="用户数" used={status.quota.users.used} limit={status.quota.users.limit} />
+                  <QuotaBar label={t('license.quotaProjects')} used={status.quota.projects.used} limit={status.quota.projects.limit} />
+                  <QuotaBar label={t('license.quotaUsers')} used={status.quota.users.used} limit={status.quota.users.limit} />
                 </div>
               </>
             )}
           </Card>
         </Col>
         <Col span={10}>
-          <Card size="small" title="导入授权" style={{ marginBottom: 12 }}>
+          <Card size="small" title={t('license.importTitle')} style={{ marginBottom: 12 }}>
             <Upload {...uploadProps}>
-              <Button icon={<UploadOutlined />} type="primary">导入 license 文件</Button>
+              <Button icon={<UploadOutlined />} type="primary">{t('license.importButton')}</Button>
             </Upload>
             <Paragraph type="secondary" style={{ marginTop: 8, fontSize: 12 }}>
-              支持 .lic / .json 离线授权文件，导入后立即生效（无需重启）。
+              {t('license.importHint')}
             </Paragraph>
           </Card>
-          <Card size="small" title="本机指纹" loading={loading}>
+          <Card size="small" title={t('license.fingerprintTitle')} loading={loading}>
             {fp && (
               <Space direction="vertical" style={{ width: '100%' }}>
                 <Text code copyable={{ text: fp.fingerprint }} style={{ wordBreak: 'break-all', fontSize: 12 }}>{fp.fingerprint}</Text>
-                <Button size="small" icon={<CopyOutlined />} onClick={copyFp}>复制指纹</Button>
-                <Text type="secondary" style={{ fontSize: 12 }}>将此指纹提供给授权方，以签发绑定本机的 License（{fp.algorithm}）。</Text>
+                <Button size="small" icon={<CopyOutlined />} onClick={copyFp}>{t('license.copyFingerprint')}</Button>
+                <Text type="secondary" style={{ fontSize: 12 }}>{t('license.fingerprintHint', { algorithm: fp.algorithm })}</Text>
               </Space>
             )}
           </Card>
