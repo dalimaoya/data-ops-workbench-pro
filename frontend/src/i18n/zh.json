@@ -1870,7 +1870,17 @@
     "addField": "添加字段",
     "saveActivate": "保存并激活",
     "mappingHint": "每个字段必须映射一个物理列（8.5）。保存并激活后，该表单的填报提交将走字段规则引擎校验；未激活前仍按旧版 schema 行为。",
-    "emptyFields": "尚无字段，点击「从纳管表初始化」或「添加字段」"
+    "emptyFields": "尚无字段，点击「从纳管表初始化」或「添加字段」",
+    "colLabelPh": "如 业务编码",
+    "colDataColumn": "数据列",
+    "fieldMustBindColumn": "「{label}」需要选择一个数据列",
+    "designerHint": "这里设计填报人看到的表:每行一列。「显示名」是填报人看到的列名,「数据列」是它存到哪个字段(从该表单可用字段里选)。库表结构由平台处理,你只管业务列。",
+    "ftString": "文本",
+    "ftNumber": "数字",
+    "ftDate": "日期",
+    "ftDatetime": "日期时间",
+    "ftEnum": "下拉",
+    "ftBool": "是否"
   },
   "reviewBoard": {
     "loadFailed": "加载失败",

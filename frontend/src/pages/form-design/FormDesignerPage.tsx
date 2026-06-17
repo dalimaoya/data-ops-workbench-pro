@@ -17,12 +17,15 @@ const { Title, Text } = Typography;
 
 const FIELD_TYPES = ['string', 'number', 'date', 'datetime', 'enum', 'bool'];
 
+// A designed column = what the filler sees (label) bound to one data field (field_key).
+// We no longer expose a separate "map to physical column" control: the field IS the
+// column, and db_mapping_field is derived = field_key on save. This keeps the designer
+// filler-facing (业务语言) instead of feeling like a DB-table editor.
 interface FieldRow {
   key: string;          // react row key (stable)
-  field_key: string;
-  label: string;
+  field_key: string;    // the bound data column (from the form's available columns)
+  label: string;        // 显示名 — what the filler sees
   field_type: string;
-  db_mapping_field: string;
   is_required: boolean;
   default_value: string;
   default_reuse_last: boolean;
@@ -35,7 +38,7 @@ interface FieldRow {
 let rowSeq = 0;
 const emptyRow = (): FieldRow => ({
   key: `f${rowSeq++}`,
-  field_key: '', label: '', field_type: 'string', db_mapping_field: '',
+  field_key: '', label: '', field_type: 'string',
   is_required: false, default_value: '', default_reuse_last: false,
   range_min: null, range_max: null, format_pattern: '', enum_values: '',
 });
@@ -83,7 +86,7 @@ export default function FormDesignerPage() {
         return {
           key: `f${rowSeq++}`,
           field_key: f.field_key, label: f.label || f.field_key, field_type: f.field_type || 'string',
-          db_mapping_field: f.db_mapping_field, is_required: !!f.is_required,
+          is_required: !!f.is_required,
           default_value: f.default_value || '', default_reuse_last: !!f.default_reuse_last,
           range_min: range?.min ?? null, range_max: range?.max ?? null,
           format_pattern: fmt?.pattern || '',
@@ -103,15 +106,14 @@ export default function FormDesignerPage() {
 
   const initFromTable = () => {
     if (!columns.length) { message.info(t('formDesign.noColumnsAvailable')); return; }
-    setFields(columns.map(c => ({ ...emptyRow(), field_key: c, label: c, db_mapping_field: c })));
+    setFields(columns.map(c => ({ ...emptyRow(), field_key: c, label: c })));
   };
 
   const save = async () => {
     if (!formId) return;
     if (!fields.length) { message.warning(t('formDesign.addAtLeastOneField')); return; }
     for (const f of fields) {
-      if (!f.field_key.trim()) { message.error(t('formDesign.fieldKeyRequired')); return; }
-      if (!f.db_mapping_field) { message.error(t('formDesign.fieldMustMapColumn', { field_key: f.field_key })); return; }
+      if (!f.field_key.trim()) { message.error(t('formDesign.fieldMustBindColumn', { label: f.label || '' })); return; }
     }
     const keys = fields.map(f => f.field_key.trim());
     if (new Set(keys).size !== keys.length) { message.error(t('formDesign.fieldKeyUnique')); return; }
@@ -135,7 +137,7 @@ export default function FormDesignerPage() {
       const created = await createDesignVersion(formId, {
         fields: fields.map((f, idx) => ({
           field_key: f.field_key.trim(), label: f.label.trim() || f.field_key.trim(),
-          field_type: f.field_type, db_mapping_field: f.db_mapping_field,
+          field_type: f.field_type, db_mapping_field: f.field_key.trim(),  // field IS the column
           default_value: f.default_value || null, default_reuse_last: f.default_reuse_last,
           enum_values: f.enum_values.split(',').map(s => s.trim()).filter(Boolean),
           display_order: idx, is_required: f.is_required,
@@ -152,16 +154,18 @@ export default function FormDesignerPage() {
     }
   };
 
+  const TYPE_LABEL: Record<string, string> = {
+    string: t('formDesign.ftString'), number: t('formDesign.ftNumber'), date: t('formDesign.ftDate'),
+    datetime: t('formDesign.ftDatetime'), enum: t('formDesign.ftEnum'), bool: t('formDesign.ftBool'),
+  };
   const cols: ColumnsType<FieldRow> = [
-    { title: t('formDesign.colFieldKey'), dataIndex: 'field_key', width: 140, render: (_, r) => (
-      <Input size="small" value={r.field_key} placeholder="biz_code" onChange={e => updateField(r.key, { field_key: e.target.value })} /> ) },
-    { title: t('formDesign.colLabel'), dataIndex: 'label', width: 120, render: (_, r) => (
-      <Input size="small" value={r.label} onChange={e => updateField(r.key, { label: e.target.value })} /> ) },
+    { title: t('formDesign.colLabel'), dataIndex: 'label', width: 160, render: (_, r) => (
+      <Input size="small" value={r.label} placeholder={t('formDesign.colLabelPh')} onChange={e => updateField(r.key, { label: e.target.value })} /> ) },
+    { title: t('formDesign.colDataColumn'), dataIndex: 'field_key', width: 160, render: (_, r) => (
+      <Select size="small" style={{ width: '100%' }} showSearch value={r.field_key || undefined} placeholder={t('formDesign.selectColumn')}
+        options={columns.map(c => ({ label: c, value: c }))} onChange={v => updateField(r.key, { field_key: v })} /> ) },
     { title: t('formDesign.colType'), dataIndex: 'field_type', width: 110, render: (_, r) => (
-      <Select size="small" style={{ width: '100%' }} value={r.field_type} options={FIELD_TYPES.map(ft => ({ label: ft, value: ft }))} onChange={v => updateField(r.key, { field_type: v })} /> ) },
-    { title: t('formDesign.colMapColumn'), dataIndex: 'db_mapping_field', width: 160, render: (_, r) => (
-      <Select size="small" style={{ width: '100%' }} showSearch value={r.db_mapping_field || undefined} placeholder={t('formDesign.selectColumn')}
-        options={columns.map(c => ({ label: c, value: c }))} onChange={v => updateField(r.key, { db_mapping_field: v })} /> ) },
+      <Select size="small" style={{ width: '100%' }} value={r.field_type} options={FIELD_TYPES.map(ft => ({ label: TYPE_LABEL[ft] || ft, value: ft }))} onChange={v => updateField(r.key, { field_type: v })} /> ) },
     { title: t('formDesign.colRequired'), dataIndex: 'is_required', width: 60, render: (_, r) => (
       <Switch size="small" checked={r.is_required} onChange={v => updateField(r.key, { is_required: v })} /> ) },
     { title: t('formDesign.colDefaultValue'), dataIndex: 'default_value', width: 110, render: (_, r) => (
@@ -218,7 +222,7 @@ export default function FormDesignerPage() {
         >
           <Alert
             type="info" showIcon style={{ marginBottom: 12 }}
-            message={t('formDesign.mappingHint')}
+            message={t('formDesign.designerHint')}
           />
           <Table<FieldRow>
             rowKey="key" size="small" loading={loading} columns={cols} dataSource={fields}

@@ -1870,7 +1870,17 @@
     "addField": "Add field",
     "saveActivate": "Save and activate",
     "mappingHint": "Each field must be mapped to a physical column (8.5). After saving and activating, this form's submissions go through the field rule engine for validation; before activation it still follows legacy schema behavior.",
-    "emptyFields": "No fields yet. Click \"Initialize from managed table\" or \"Add field\""
+    "emptyFields": "No fields yet. Click \"Initialize from managed table\" or \"Add field\"",
+    "colLabelPh": "e.g. Biz code",
+    "colDataColumn": "Data column",
+    "fieldMustBindColumn": "\"{label}\" must bind a data column",
+    "designerHint": "Design what the filler sees: each row is a column. \"Label\" is the column name the filler sees; \"Data column\" is which field it stores into (pick from this form's available fields). The platform handles the table structure — you only define business columns.",
+    "ftString": "Text",
+    "ftNumber": "Number",
+    "ftDate": "Date",
+    "ftDatetime": "Datetime",
+    "ftEnum": "Dropdown",
+    "ftBool": "Yes/No"
   },
   "reviewBoard": {
     "loadFailed": "Failed to load",
