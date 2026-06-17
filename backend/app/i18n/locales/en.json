@@ -429,5 +429,8 @@
   "form_fill.batch_modify_not_allowed": "Current batch status does not allow modification",
   "form_fill.batch_submit_not_allowed": "Current batch status does not allow submitting",
   "form_fill.batch_no_rows": "The batch has no rows to submit",
-  "form_fill.batch_writeback_only_approved": "Only approved batches can execute writeback"
+  "form_fill.batch_writeback_only_approved": "Only approved batches can execute writeback",
+  "form_fill.invalid_collection_table_name": "Invalid collection table name (letters/digits/underscore only, must start with a letter or underscore, length<=64): {name}",
+  "form_fill.collection_needs_columns": "A platform-collection / create-in-DB form needs at least one business column",
+  "form_fill.invalid_collection_origin": "Invalid collection table origin: {origin}"
 }
