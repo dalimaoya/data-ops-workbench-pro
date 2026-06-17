@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Card, Form, Select, Button, Input, Space, Table, message, Spin, Tag, Descriptions } from 'antd';
 import { SearchOutlined, KeyOutlined } from '@ant-design/icons';
 import { listDatasources, getDatasourceDatabases, type Datasource } from '../../api/datasource';
@@ -31,6 +31,9 @@ export default function TableConfigCreate() {
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
   const { projectId, folderId } = useProjectContext();
+  const [sp] = useSearchParams();
+  const seededRef = useRef(false);
+  const presetTable = sp.get('table_name') || undefined;  // unified picker pre-selects one table
   const [datasources, setDatasources] = useState<Datasource[]>([]);
   const [selectedDs, setSelectedDs] = useState<number | undefined>();
   const [remoteTables, setRemoteTables] = useState<RemoteTableInfo[]>([]);
@@ -60,13 +63,51 @@ export default function TableConfigCreate() {
     listDatasources({ page_size: 100, project_id: projectId }).then(r => {
       const list = r.data || [];
       setDatasources(list);
-      // 默认选中第1个连接正常的数据源
-      if (list.length > 0) {
+      // When the unified picker pre-selected a table, the preseed effect drives
+      // selection; otherwise default to the first healthy datasource.
+      if (!presetTable && list.length > 0) {
         const healthy = findFirstHealthyDs(list, onlineStatus);
         if (healthy) handleDsChange(healthy.id, list);
       }
     });
   }, [projectId]);
+
+  // Preseed from the unified onboard picker (?datasource_id&db_name&table_name).
+  // Split in two idempotent steps so a re-render can't leave it half-done:
+  // (A) set datasource/db + load that db's tables; (B) once the target table shows
+  // up in the loaded list, select it -> jumps to preview+config (skips the picker).
+  useEffect(() => {
+    if (seededRef.current || !presetTable || !datasources.length) return;
+    const dsParam = Number(sp.get('datasource_id')) || undefined;
+    if (!dsParam) return;
+    seededRef.current = true;
+    (async () => {
+      let useDb = sp.get('db_name') || undefined;
+      setSelectedDs(dsParam);
+      try {
+        const dbRes = await getDatasourceDatabases(dsParam);
+        const dbs = dbRes.data.databases || [];
+        setDatabases(dbs);
+        if (!useDb) useDb = getPreferredDatabase(dbs, datasources.find(d => d.id === dsParam)?.database_name);
+      } catch { /* some db types can't list databases */ }
+      setSelectedDb(useDb);
+      try {
+        const res = await getRemoteTables(dsParam, useDb ? { db_name: useDb } : undefined);
+        setRemoteTables(res.data.tables || []);
+      } catch (e: any) { message.error(e?.response?.data?.detail || t('tableConfig.getTablesFailed')); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datasources, presetTable]);
+
+  const tableSeedRef = useRef(false);
+  useEffect(() => {
+    if (tableSeedRef.current || !presetTable || selectedTable || remoteTables.length === 0) return;
+    const tbl = remoteTables.find(x => x.table_name === presetTable);
+    if (!tbl) return;
+    tableSeedRef.current = true;
+    handleSelectTable(tbl);  // selectedDs/selectedDb already set by the effect above
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteTables, presetTable, selectedTable]);
 
   const handleDsChange = async (dsId: number, sourceDatasources = datasources) => {
     setSelectedDs(dsId);
@@ -128,7 +169,9 @@ export default function TableConfigCreate() {
     }
   };
 
-  const handleSelectTable = async (tbl: RemoteTableInfo) => {
+  const handleSelectTable = async (tbl: RemoteTableInfo, dsOverride?: number, dbOverride?: string) => {
+    const ds = dsOverride ?? selectedDs;
+    const db = dbOverride ?? selectedDb;
     setSelectedTable(tbl);
     form.setFieldsValue({
       table_name: tbl.table_name,
@@ -138,11 +181,11 @@ export default function TableConfigCreate() {
     });
 
     // Fetch preview data
-    if (selectedDs) {
+    if (ds) {
       setLoadingPreview(true);
       try {
-        const res = await api.get(`/table-config/remote-preview/${selectedDs}`, {
-          params: { table_name: tbl.table_name, sample_limit: 5, ...(selectedDb ? { db_name: selectedDb } : {}) },
+        const res = await api.get(`/table-config/remote-preview/${ds}`, {
+          params: { table_name: tbl.table_name, sample_limit: 5, ...(db ? { db_name: db } : {}) },
         });
         const cols: RemoteColumn[] = res.data.columns || [];
         setPreviewColumns(cols);

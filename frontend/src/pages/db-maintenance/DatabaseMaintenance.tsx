@@ -76,6 +76,7 @@ export default function DatabaseMaintenance() {
   const navigate = useNavigate();
   const { onlineStatus } = useDatasourceOnline();
   const [searchParams] = useSearchParams();
+  const onboardSeededRef = useRef(false);  // unified picker deep-link (?onboard=t1,t2): preselect once
   const { projectId, folderId } = useProjectContext();
 
   // Step management
@@ -219,6 +220,18 @@ export default function DatabaseMaintenance() {
       loadTables(selectedDsId);
     }
   }, [selectedDsId, loadTables]);
+
+  // Preselect the tables handed off by the unified onboard picker (?onboard=t1,t2),
+  // once they appear in the loaded list — the user then clicks 开始批量处理.
+  useEffect(() => {
+    const onboard = searchParams.get('onboard');
+    if (onboardSeededRef.current || !onboard || remoteTables.length === 0) return;
+    const want = new Set(onboard.split(',').map(s => s.trim()).filter(Boolean));
+    const names = remoteTables.filter(rt => want.has(rt.table_name) && !rt.is_managed).map(rt => rt.table_name);
+    if (names.length === 0) return;
+    onboardSeededRef.current = true;
+    setSelectedTableNames(names);
+  }, [remoteTables, searchParams]);
 
   // Filtered tables
   const filteredTables = useMemo(() => {

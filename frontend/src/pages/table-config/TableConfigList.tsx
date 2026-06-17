@@ -7,6 +7,7 @@ import {
   type TableConfig,
 } from '../../api/tableConfig';
 import { listDatasources, getDatasourceDatabases, type Datasource } from '../../api/datasource';
+import TableOnboardPicker from './TableOnboardPicker';
 import { buildDatasourceOptions } from '../../utils/datasourceOptions';
 import { useDatasourceOnline } from '../../context/DatasourceOnlineContext';
 import { findFirstHealthyDs } from '../../utils/datasourceHelper';
@@ -35,6 +36,7 @@ export default function TableConfigList() {
   const [databases, setDatabases] = useState<string[]>([]);
   const [databaseLoading, setDatabaseLoading] = useState(false);
   const [filters, setFilters] = useState<{ datasource_id?: number; db_name?: string; keyword?: string }>({});
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const fetchData = async () => {
     if (!projectId) return;
@@ -182,9 +184,9 @@ export default function TableConfigList() {
       <Button
         type="primary"
         icon={<PlusOutlined />}
-        onClick={() => navigate(`/table-config/create?project_id=${projectId || ''}&folder_id=${folderId || ''}`)}
+        onClick={() => setPickerOpen(true)}
       >
-        {t('tableConfig.createNew')}
+        {t('tableConfig.onboard')}
       </Button>
     }>
       <Space wrap style={{ marginBottom: 16 }}>
@@ -225,6 +227,17 @@ export default function TableConfigList() {
           onChange: (p, ps) => { setPage(p); setPageSize(ps); },
         })}
         locale={createTableLocale(t('common.noData'))}
+      />
+
+      <TableOnboardPicker
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        datasources={datasources}
+        projectId={projectId}
+        folderId={folderId}
+        onlineStatus={onlineStatus}
+        defaultDatasourceId={filters.datasource_id}
+        defaultDbName={filters.db_name}
       />
     </Card>
   );
