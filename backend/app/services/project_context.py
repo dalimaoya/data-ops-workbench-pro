@@ -209,6 +209,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_license_grant_migration(cur)
         _run_p5_multirow_migration(cur)
         _run_fillcore_storage_migration(cur)
+        _run_fillcore_collection_store_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -306,6 +307,17 @@ def _run_fillcore_storage_migration(cur: sqlite3.Cursor) -> None:
         return
     _add_column_if_missing(cur, "project_form", "storage_mode", "VARCHAR(32) NOT NULL DEFAULT 'managed'")
     _add_column_if_missing(cur, "table_config", "origin", "VARCHAR(32) NOT NULL DEFAULT 'onboarded'")
+    _record_migration(cur, key)
+
+
+def _run_fillcore_collection_store_migration(cur: sqlite3.Cursor) -> None:
+    """填报核心重构 P-A2: mark a datasource as the platform 采集库 (where 平台采集 forms
+    auto-create their tables). Additive, default 0 (no datasource is a collection store
+    until an admin opts one in). Idempotent + ledger-tracked."""
+    key = "fillcore_collection_store"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "datasource_config", "is_collection_store", "SMALLINT NOT NULL DEFAULT 0")
     _record_migration(cur, key)
 
 

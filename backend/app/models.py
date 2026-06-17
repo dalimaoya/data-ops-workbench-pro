@@ -201,6 +201,9 @@ class DatasourceConfig(AuditMixin, Base):
     last_test_message = Column(String(1000), nullable=True)
     last_test_at = Column(DateTime, nullable=True)
     remark = Column(String(500), nullable=True)
+    # 填报核心重构(P-A2): admin marks one datasource as the platform's 采集库 — the
+    # default place 平台采集 (storage_mode='collect') forms create their fb_collect_* tables.
+    is_collection_store = Column(SmallInteger, nullable=False, default=0)
 
 
 # ── 2. table_config ──
