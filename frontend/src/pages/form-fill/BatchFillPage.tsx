@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
-  Card, Table, Button, Input, Select, Space, Tag, message, Typography, Tooltip, Alert, Popconfirm,
+  Card, Button, Select, Space, Tag, message, Typography, Alert, Popconfirm, Spin,
 } from 'antd';
-import { PlusOutlined, DeleteOutlined, SaveOutlined, CheckCircleOutlined, SendOutlined, ReloadOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import { SaveOutlined, CheckCircleOutlined, SendOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useProjectContext } from '../../context/ProjectContext';
 import PageHeader from '../../components/PageHeader';
@@ -11,14 +10,16 @@ import {
   listProjectForms, getProjectForm, createFormBatch, saveBatchRows, validateFormBatch, submitFormBatch,
   type ProjectFormItem, type BatchItem, type BatchValidateReport, type BatchRowPayload,
 } from '../../api/formFill';
+import type { LedgerColumn, LedgerRow, UniverLedgerGridHandle } from './UniverLedgerGrid';
+
+// Univer pulls in a full spreadsheet engine (~1.6 MB gzip). Lazy-load it so its
+// chunk only downloads when a multi-row form is actually opened, keeping it out
+// of the main bundle.
+const UniverLedgerGrid = lazy(() => import('./UniverLedgerGrid'));
 
 const { Text } = Typography;
 
 interface SchemaField { field_name: string; field_alias?: string; required?: boolean; editable?: boolean; }
-interface EditableRow { _key: string; [k: string]: unknown; }
-
-let _seq = 0;
-const newKey = () => `r${Date.now()}_${_seq++}`;
 
 const BATCH_STATUS_COLOR: Record<string, string> = {
   draft: 'default', submitted: 'processing', approved: 'cyan', returned: 'warning',
@@ -26,31 +27,33 @@ const BATCH_STATUS_COLOR: Record<string, string> = {
 };
 
 export default function BatchFillPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { projectId, folderId, folders } = useProjectContext();
 
   const [forms, setForms] = useState<ProjectFormItem[]>([]);
   const [formId, setFormId] = useState<number | undefined>();
   const [form, setForm] = useState<ProjectFormItem | null>(null);
   const [targetFolder, setTargetFolder] = useState<number | undefined>(folderId);
-  const [rows, setRows] = useState<EditableRow[]>([]);
   const [batch, setBatch] = useState<BatchItem | null>(null);
   const [report, setReport] = useState<BatchValidateReport | null>(null);
   const [loading, setLoading] = useState(false);
+  const gridRef = useRef<UniverLedgerGridHandle>(null);
 
   const folderOptions = useMemo(() => folders.map(f => ({
     label: f.path === '/' ? f.folder_name : f.path, value: f.id,
   })), [folders]);
 
-  const fields: SchemaField[] = useMemo(() => {
+  const columns: LedgerColumn[] = useMemo(() => {
     const raw = (form?.form_schema as { fields?: SchemaField[] } | undefined)?.fields;
-    return Array.isArray(raw) ? raw : [];
+    if (!Array.isArray(raw)) return [];
+    return raw.map(f => ({ field_name: f.field_name, field_alias: f.field_alias, required: f.required }));
   }, [form]);
 
-  // load multi-row forms in scope
+  const lang = i18n.language === 'en' ? 'en' : 'zh';
+
+  // forms are project-scoped; do NOT filter by the current folder (the batch's
+  // target folder is chosen separately below).
   const loadForms = useCallback(async () => {
-    // forms are project-scoped; do NOT filter by the current folder (the batch's target
-    // folder is chosen separately below).
     try {
       const res = await listProjectForms({ project_id: projectId, status: 'enabled' });
       setForms((res.data.items || []).filter(f => Number(f.multi_row_enabled) === 1));
@@ -63,7 +66,7 @@ export default function BatchFillPage() {
   useEffect(() => { setTargetFolder(folderId); }, [folderId]);
 
   const onSelectForm = useCallback(async (id: number) => {
-    setFormId(id); setBatch(null); setReport(null); setRows([]);
+    setFormId(id); setForm(null); setBatch(null); setReport(null);
     try {
       const res = await getProjectForm(id);
       setForm(res.data);
@@ -72,32 +75,24 @@ export default function BatchFillPage() {
     }
   }, [t]);
 
-  const addRow = () => setRows(prev => [...prev, { _key: newKey() }]);
-  const removeRow = (key: string) => setRows(prev => prev.filter(r => r._key !== key));
-  const setCell = (key: string, name: string, value: string) =>
-    setRows(prev => prev.map(r => (r._key === key ? { ...r, [name]: value } : r)));
-
-  const invalidKeys = useMemo(() => {
-    if (!report) return new Set<string>();
-    return new Set(report.rows.filter(r => !r.valid).map(r => r.row_uid));
-  }, [report]);
-
-  const toPayload = (): BatchRowPayload[] => rows.map(r => {
-    const data: Record<string, unknown> = {};
-    fields.forEach(f => { if (r[f.field_name] !== undefined) data[f.field_name] = r[f.field_name]; });
-    return { data, row_uid: r._key };
+  const toPayload = (rows: LedgerRow[]): BatchRowPayload[] => rows.map(r => {
+    const { _key, ...data } = r;
+    return { data, row_uid: _key };
   });
 
   const doSave = async () => {
     if (!formId) return;
     if (!targetFolder) { message.warning(t('batchFill.selectFolderFirst')); return; }
+    const rows = gridRef.current?.getRows() ?? [];
     if (!rows.length) { message.warning(t('batchFill.addRowFirst')); return; }
     setLoading(true);
     try {
+      const payload = toPayload(rows);
       const res = batch
-        ? await saveBatchRows(batch.id, { rows: toPayload() })
-        : await createFormBatch(formId, { folder_id: targetFolder, rows: toPayload() });
+        ? await saveBatchRows(batch.id, { rows: payload })
+        : await createFormBatch(formId, { folder_id: targetFolder, rows: payload });
       setBatch(res.data); setReport(null);
+      gridRef.current?.clearInvalid();
       message.success(t('batchFill.saved'));
     } catch (err: any) {
       message.error(err?.response?.data?.detail || t('batchFill.saveFailed'));
@@ -110,6 +105,8 @@ export default function BatchFillPage() {
     try {
       const res = await validateFormBatch(batch.id);
       setReport(res.data);
+      const invalidUids = new Set(res.data.rows.filter(r => !r.valid).map(r => r.row_uid));
+      gridRef.current?.setInvalidRows(invalidUids);
       if (res.data.valid) message.success(t('batchFill.allValid'));
       else message.warning(t('batchFill.someInvalid', { count: res.data.invalid }));
     } catch (err: any) {
@@ -129,32 +126,8 @@ export default function BatchFillPage() {
     } finally { setLoading(false); }
   };
 
-  const columns: ColumnsType<EditableRow> = [
-    { title: '#', width: 48, render: (_v, _r, i) => i + 1 },
-    ...fields.map(f => ({
-      title: (
-        <span>{f.field_alias || f.field_name}{f.required ? <Text type="danger"> *</Text> : null}</span>
-      ),
-      dataIndex: f.field_name,
-      render: (_v: unknown, row: EditableRow) => (
-        <Input
-          size="small"
-          value={(row[f.field_name] as string) ?? ''}
-          status={invalidKeys.has(row._key) && f.required && !row[f.field_name] ? 'error' : undefined}
-          onChange={e => setCell(row._key, f.field_name, e.target.value)}
-          placeholder={f.field_alias || f.field_name}
-        />
-      ),
-    })),
-    {
-      title: t('batchFill.colAction'), width: 64, fixed: 'right' as const,
-      render: (_v, row) => (
-        <Button type="text" size="small" danger icon={<DeleteOutlined />} onClick={() => removeRow(row._key)} />
-      ),
-    },
-  ];
-
   const canEdit = !batch || ['draft', 'returned', 'partially_returned'].includes(batch.status);
+  const gridReady = formId !== undefined && form?.id === formId && columns.length > 0;
 
   return (
     <div>
@@ -177,7 +150,7 @@ export default function BatchFillPage() {
         )}
       </Card>
 
-      {formId && (
+      {formId !== undefined && (
         <Card
           size="small"
           title={
@@ -190,7 +163,6 @@ export default function BatchFillPage() {
           }
           extra={
             <Space>
-              <Button icon={<PlusOutlined />} onClick={addRow} disabled={!canEdit} size="small">{t('batchFill.addRow')}</Button>
               <Button icon={<SaveOutlined />} onClick={doSave} loading={loading} disabled={!canEdit} size="small">{t('batchFill.saveDraft')}</Button>
               <Button icon={<CheckCircleOutlined />} onClick={doValidate} loading={loading} disabled={!batch} size="small">{t('batchFill.validate')}</Button>
               <Popconfirm title={t('batchFill.submitConfirm')} onConfirm={doSubmit} okText={t('batchFill.ok')} cancelText={t('batchFill.cancel')}>
@@ -199,15 +171,16 @@ export default function BatchFillPage() {
             </Space>
           }
         >
+          <Alert style={{ marginBottom: 8 }} type="info" showIcon message={t('batchFill.pasteHint')} />
           {report && !report.valid && (
             <Alert style={{ marginBottom: 8 }} type="warning" showIcon
                    message={t('batchFill.someInvalid', { count: report.invalid })} />
           )}
-          <Table<EditableRow>
-            rowKey="_key" size="small" columns={columns} dataSource={rows} pagination={false}
-            scroll={{ x: 'max-content', y: 420 }}
-            locale={{ emptyText: <Tooltip title={t('batchFill.addRow')}><span>{t('batchFill.emptyGrid')}</span></Tooltip> }}
-          />
+          <Suspense fallback={<div style={{ height: 460, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>}>
+            {gridReady
+              ? <UniverLedgerGrid key={formId} ref={gridRef} columns={columns} lang={lang} height={460} />
+              : <div style={{ height: 460, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>}
+          </Suspense>
         </Card>
       )}
     </div>

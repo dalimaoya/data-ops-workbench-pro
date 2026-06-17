@@ -2776,6 +2776,7 @@
     "refresh": "刷新",
     "noMultiRowForms": "当前范围内没有启用多行填报的表单。请先在表单设计中开启多行。",
     "gridTitle": "数据录入",
+    "pasteHint": "可从 Excel 整块复制粘贴，或逐格录入；粘贴内容按表单列顺序对齐。",
     "addRow": "加一行",
     "saveDraft": "保存草稿",
     "validate": "校验",

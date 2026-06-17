@@ -12,6 +12,8 @@
   "dependencies": {
     "@ant-design/icons": "^6.1.0",
     "@types/prismjs": "^1.26.6",
+    "@univerjs/preset-sheets-core": "0.25.0",
+    "@univerjs/presets": "0.25.0",
     "antd": "^6.3.3",
     "axios": "^1.13.6",
     "dayjs": "^1.11.20",
@@ -24,7 +26,8 @@
     "react-router-dom": "^7.13.1",
     "react-simple-code-editor": "^0.14.1",
     "remark-gfm": "^4.0.1",
-    "recharts": "^2.15.0"
+    "recharts": "^2.15.0",
+    "rxjs": "7.8.2"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",

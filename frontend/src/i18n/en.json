@@ -2776,6 +2776,7 @@
     "refresh": "Refresh",
     "noMultiRowForms": "No multi-row-enabled forms in scope. Enable multi-row in the form designer first.",
     "gridTitle": "Data Entry",
+    "pasteHint": "Paste a block straight from Excel, or type cell by cell; pasted columns align to the form's column order.",
     "addRow": "Add row",
     "saveDraft": "Save draft",
     "validate": "Validate",
