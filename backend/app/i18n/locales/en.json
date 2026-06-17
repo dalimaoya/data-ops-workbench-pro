@@ -432,5 +432,9 @@
   "form_fill.batch_writeback_only_approved": "Only approved batches can execute writeback",
   "form_fill.invalid_collection_table_name": "Invalid collection table name (letters/digits/underscore only, must start with a letter or underscore, length<=64): {name}",
   "form_fill.collection_needs_columns": "A platform-collection / create-in-DB form needs at least one business column",
-  "form_fill.invalid_collection_origin": "Invalid collection table origin: {origin}"
+  "form_fill.invalid_collection_origin": "Invalid collection table origin: {origin}",
+  "form_fill.invalid_storage_mode": "Invalid form storage mode: {mode}",
+  "form_fill.collection_create_admin_only": "Platform-collection / create-in-DB creates a physical table; admin only",
+  "form_fill.table_config_required": "The relate-to-managed-table mode requires choosing an onboarded table",
+  "form_fill.no_collection_store": "No 采集库 configured — an admin must first mark a datasource as the collection store"
 }

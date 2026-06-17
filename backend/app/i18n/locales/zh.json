@@ -432,5 +432,9 @@
   "form_fill.batch_writeback_only_approved": "只有已审核通过的批次可以执行回写",
   "form_fill.invalid_collection_table_name": "采集表名不合法（只允许字母/数字/下划线，且以字母或下划线开头，长度≤64）：{name}",
   "form_fill.collection_needs_columns": "平台采集/指定库建表至少需要定义一个业务列",
-  "form_fill.invalid_collection_origin": "采集表来源类型不合法：{origin}"
+  "form_fill.invalid_collection_origin": "采集表来源类型不合法：{origin}",
+  "form_fill.invalid_storage_mode": "表单数据落点类型不合法：{mode}",
+  "form_fill.collection_create_admin_only": "平台采集/指定库建表会创建物理表，仅管理员可操作",
+  "form_fill.table_config_required": "关联纳管表方式必须选择一张已纳管的表",
+  "form_fill.no_collection_store": "尚未配置采集库，请管理员先在数据源中把某个库标记为采集库"
 }

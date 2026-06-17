@@ -8,7 +8,10 @@ from typing import Any, Iterable, Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+import uuid
+
 from app.models import (
+    DatasourceConfig,
     FieldConfig,
     FormFillTask,
     FormSubmission,
@@ -16,11 +19,14 @@ from app.models import (
     UserAccount,
     _now_bjt,
 )
-from app.services.project_context import resolve_project_id
+from app.services.project_context import resolve_folder_id, resolve_project_id
 from app.services.project_permissions import (
     has_resource_permission,
+    is_admin_scope,
 )
 from app.i18n import t
+
+from .collection_table import create_collection_table
 
 from ._common import (
     DEFAULT_SUBMIT_MODE,
@@ -100,33 +106,86 @@ def update_form_submit_mode(db: Session, *, user: UserAccount, form_id: int, sub
     return form
 
 
+def _resolve_collection_datasource(db: Session, storage_mode: str, datasource_id: Optional[int]) -> DatasourceConfig:
+    """Resolve the datasource a collect/create form materialises its 采集表 in.
+    collect -> the admin-designated 采集库; create -> the caller-chosen datasource."""
+    if storage_mode == "collect":
+        ds = db.query(DatasourceConfig).filter(
+            DatasourceConfig.is_collection_store == 1,
+            DatasourceConfig.status == "enabled",
+            DatasourceConfig.is_deleted == 0,
+        ).order_by(DatasourceConfig.id.asc()).first()
+        if ds is None:
+            raise FormFillError(t("form_fill.no_collection_store"), 400)
+        return ds
+    ds = db.query(DatasourceConfig).filter(
+        DatasourceConfig.id == datasource_id,
+        DatasourceConfig.status == "enabled",
+        DatasourceConfig.is_deleted == 0,
+    ).first()
+    if ds is None:
+        raise FormFillError(t("form_fill.datasource_not_found_or_disabled"), 404)
+    return ds
+
+
 def create_project_form(
     db: Session,
     *,
     user: UserAccount,
     project_id: Optional[int],
     folder_id: Optional[int],
-    table_config_id: int,
+    table_config_id: Optional[int] = None,
     form_name: str,
     form_type: str = "single_table",
     form_schema: Optional[dict[str, Any]] = None,
     submit_mode: str = "review_writeback",
     status: str = "draft",
     remark: Optional[str] = None,
+    storage_mode: str = "managed",
+    collection: Optional[dict[str, Any]] = None,
 ) -> ProjectForm:
     resolved_project_id = resolve_project_id(db, project_id)
-    table_config = _get_table_config(db, table_config_id, resolved_project_id)
-    resolved_folder_id = _resolve_form_folder_id(db, resolved_project_id, folder_id, table_config_id)
-    _ensure_folder_action(db, user, resolved_project_id, resolved_folder_id, "manage_form")
-    if not has_resource_permission(
-        db,
-        user=user,
-        project_id=resolved_project_id,
-        resource_type="table_config",
-        resource_id=table_config.id,
-        action="view",
-    ):
-        raise FormFillError(t("form_fill.form_create_forbidden"), 403)
+    storage_mode = (storage_mode or "managed").strip().lower()
+    if storage_mode not in ("managed", "collect", "create"):
+        raise FormFillError(t("form_fill.invalid_storage_mode", mode=storage_mode), 400)
+
+    if storage_mode in ("collect", "create"):
+        # Materialising a physical table is DDL — admin-only, regardless of folder grants.
+        if not is_admin_scope(user):
+            raise FormFillError(t("form_fill.collection_create_admin_only"), 403)
+        resolved_folder_id = resolve_folder_id(db, resolved_project_id, folder_id)
+        _ensure_folder_action(db, user, resolved_project_id, resolved_folder_id, "manage_form")
+        spec = collection or {}
+        datasource = _resolve_collection_datasource(db, storage_mode, spec.get("datasource_id"))
+        table_name = (spec.get("table_name") or "").strip() or f"fb_collect_{uuid.uuid4().hex[:12]}"
+        table_config = create_collection_table(
+            db,
+            datasource=datasource,
+            user=user,
+            table_name=table_name,
+            table_alias=spec.get("table_alias") or form_name.strip(),
+            table_comment=spec.get("table_comment"),
+            fields=spec.get("fields") or [],
+            project_id=resolved_project_id,
+            folder_id=resolved_folder_id,
+            origin="collection" if storage_mode == "collect" else "created",
+        )
+    else:
+        if not table_config_id:
+            raise FormFillError(t("form_fill.table_config_required"), 400)
+        table_config = _get_table_config(db, table_config_id, resolved_project_id)
+        resolved_folder_id = _resolve_form_folder_id(db, resolved_project_id, folder_id, table_config_id)
+        _ensure_folder_action(db, user, resolved_project_id, resolved_folder_id, "manage_form")
+        if not has_resource_permission(
+            db,
+            user=user,
+            project_id=resolved_project_id,
+            resource_type="table_config",
+            resource_id=table_config.id,
+            action="view",
+        ):
+            raise FormFillError(t("form_fill.form_create_forbidden"), 403)
+
     if status not in VALID_FORM_STATUS:
         raise FormFillError(t("form_fill.form_status_invalid"))
     normalized_submit_mode = (submit_mode or DEFAULT_SUBMIT_MODE).strip().lower()
@@ -145,6 +204,7 @@ def create_project_form(
         submit_mode=normalized_submit_mode,
         status=status,
         remark=remark,
+        storage_mode=storage_mode,
         created_by=_username(user),
         updated_by=_username(user),
     )

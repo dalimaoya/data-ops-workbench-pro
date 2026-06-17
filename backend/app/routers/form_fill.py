@@ -52,10 +52,33 @@ from app.i18n import t
 router = APIRouter(prefix="/api/form-fill", tags=["填报管理"])
 
 
+class CollectionFieldInput(BaseModel):
+    name: str = Field(..., min_length=1, max_length=64)
+    type: str = "string"
+    required: bool = False
+    max_length: Optional[int] = None
+    label: Optional[str] = None
+    comment: Optional[str] = None
+
+
+class CollectionSpec(BaseModel):
+    # for storage_mode='create' the admin picks a datasource; 'collect' uses the
+    # designated 采集库, so datasource_id is ignored there.
+    datasource_id: Optional[int] = None
+    table_name: Optional[str] = None  # auto-generated fb_collect_* if omitted
+    table_alias: Optional[str] = None
+    table_comment: Optional[str] = None
+    fields: list[CollectionFieldInput] = Field(default_factory=list)
+
+
 class ProjectFormCreateRequest(BaseModel):
     project_id: Optional[int] = None
     folder_id: Optional[int] = None
-    table_config_id: int
+    # required only for storage_mode='managed' (relate to an existing managed table);
+    # for collect/create the table is created+onboarded and table_config_id is derived.
+    table_config_id: Optional[int] = None
+    storage_mode: str = "managed"  # managed | collect | create
+    collection: Optional[CollectionSpec] = None
     form_name: str = Field(..., min_length=1, max_length=128)
     form_type: str = "single_table"
     form_schema: Optional[dict[str, Any]] = None
@@ -178,6 +201,8 @@ def api_create_project_form(
             submit_mode=body.submit_mode,
             status=body.status,
             remark=body.remark,
+            storage_mode=body.storage_mode,
+            collection=body.collection.model_dump() if body.collection else None,
         )
         log_operation(
             db,
