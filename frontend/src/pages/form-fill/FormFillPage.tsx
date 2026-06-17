@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import {
-  Alert, Badge, Button, Card, Col, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Radio, Row, Segmented, Select, Space, Switch, Table, Tag, Typography, message,
+  Alert, Badge, Button, Card, Col, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Radio, Row, Segmented, Select, Space, Spin, Switch, Table, Tabs, Tag, Typography, message,
 } from 'antd';
 import { CheckOutlined, CloseOutlined, CopyOutlined, EditOutlined, EyeOutlined, FileDoneOutlined, FileSearchOutlined, FileTextOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined, SendOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -40,6 +40,10 @@ import {
 import { ACTION_COLUMN_WIDTH, createTableLocale, renderTableTime, tableScroll } from '../../utils/tableUi';
 import FormSchemaRenderer, { extractSchemaFormData, type FormSchema } from './FormSchemaRenderer';
 import FormSubmissionPreview from './FormSubmissionPreview';
+import type { LedgerColumn, LedgerRow } from './UniverLedgerGrid';
+
+// Heavy Univer engine — lazy so it stays in its own chunk off the main bundle.
+const UniverLedgerGrid = lazy(() => import('./UniverLedgerGrid'));
 
 type TabKey = 'todo' | 'forms' | 'tasks' | 'submissions';
 const FORM_FILL_SCOPE_ACTIONS = ['manage_form', 'fill', 'submit', 'approve', 'writeback'];
@@ -198,7 +202,8 @@ function errorMessage(err: any, fallback: string) {
 }
 
 export default function FormFillPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const viewerLang = i18n.language === 'en' ? 'en' : 'zh';
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const searchParamString = searchParams.toString();
@@ -243,6 +248,11 @@ export default function FormFillPage() {
   const [reviewTarget, setReviewTarget] = useState<FormSubmissionItem | null>(null);
   const [reviewDetail, setReviewDetail] = useState<FormSubmissionItem | null>(null);
   const [detailTarget, setDetailTarget] = useState<FormSubmissionItem | null>(null);
+  // Record viewer: WPS-style in-page tabs, one per form, each a read-only multi-row
+  // Excel grid of that form's records (replaces the per-record detail popup).
+  const [viewerForms, setViewerForms] = useState<{ formId: number; formName: string }[]>([]);
+  const [viewerActive, setViewerActive] = useState<string | undefined>();
+  const [viewerData, setViewerData] = useState<Record<number, { columns: LedgerColumn[]; rows: LedgerRow[]; loading: boolean }>>({});
   const [submissionTask, setSubmissionTask] = useState<FormTaskItem | null>(null);
   const [submissionSchema, setSubmissionSchema] = useState<FormSchema | null>(null);
   const [submissionMode, setSubmissionMode] = useState<'create' | 'edit'>('create');
@@ -968,15 +978,40 @@ export default function FormFillPage() {
     }
   };
 
+  // Open (or focus) a per-form viewer tab and load that form's records as a
+  // read-only multi-row grid. Replaces the per-record detail popup.
   const openDetail = async (record: FormSubmissionItem) => {
-    setDetailTarget(null);
-    setDetailModalOpen(true);
+    const formId = record.form_id;
+    const formName = record.form_name || `#${formId}`;
+    setViewerForms(prev => (prev.some(f => f.formId === formId) ? prev : [...prev, { formId, formName }]));
+    setViewerActive(String(formId));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setViewerData(prev => ({ ...prev, [formId]: { columns: [], rows: [], loading: true } }));
     try {
-      const res = await getFormSubmission(record.id);
-      setDetailTarget(res.data);
+      const res = await listFormSubmissions({ project_id: projectId, folder_id: folderId, include_data: true });
+      const records = (res.data.items || []).filter((s: FormSubmissionItem) => s.form_id === formId);
+      const schemaFields = ((records.find(r => r.form_schema)?.form_schema as { fields?: any[] } | undefined)?.fields) || [];
+      const columns: LedgerColumn[] = schemaFields.map((f: any) => ({ field_name: f.field_name, field_alias: f.field_alias, required: f.required }));
+      const rows: LedgerRow[] = records.map(s => {
+        const row: LedgerRow = { _key: String(s.id) };
+        columns.forEach(c => { const v = (s.data || {})[c.field_name]; row[c.field_name] = v == null ? '' : v; });
+        return row;
+      });
+      setViewerData(prev => ({ ...prev, [formId]: { columns, rows, loading: false } }));
     } catch (err: any) {
       message.error(errorMessage(err, t('formFill.loadDetailFailed')));
+      setViewerData(prev => ({ ...prev, [formId]: { columns: [], rows: [], loading: false } }));
     }
+  };
+
+  const closeViewerForm = (formId: number) => {
+    setViewerForms(prev => prev.filter(f => f.formId !== formId));
+    setViewerData(prev => { const next = { ...prev }; delete next[formId]; return next; });
+    setViewerActive(prev => {
+      if (prev !== String(formId)) return prev;
+      const remaining = viewerForms.filter(f => f.formId !== formId);
+      return remaining.length ? String(remaining[remaining.length - 1].formId) : undefined;
+    });
   };
 
   const handleWritebackPreview = async (record: FormSubmissionItem) => {
@@ -1908,6 +1943,52 @@ export default function FormFillPage() {
         </Card>
       )}
 
+      {/* Record viewer — WPS-style tabs, one per form, read-only multi-row grid. */}
+      {viewerForms.length > 0 && (
+        <Card size="small" style={{ marginBottom: 12 }} styles={{ body: { padding: 0 } }}>
+          <Tabs
+            type="editable-card"
+            hideAdd
+            activeKey={viewerActive}
+            onChange={setViewerActive}
+            onEdit={(targetKey, action) => { if (action === 'remove' && typeof targetKey === 'string') closeViewerForm(Number(targetKey)); }}
+            style={{ padding: '4px 8px 0' }}
+            items={viewerForms.map(f => {
+              const d = viewerData[f.formId];
+              const rowN = d?.rows.length || 0;
+              return {
+                key: String(f.formId),
+                label: `${f.formName}（${rowN}）`,
+                children: (
+                  <div style={{ padding: 8 }}>
+                    {!d || d.loading ? (
+                      <div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>
+                    ) : d.columns.length === 0 || rowN === 0 ? (
+                      <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                    ) : (
+                      <Suspense fallback={<div style={{ height: 180, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>}>
+                        {viewerActive === String(f.formId) && (
+                          <UniverLedgerGrid
+                            key={`viewer-${f.formId}-${rowN}`}
+                            columns={d.columns}
+                            initialRows={d.rows}
+                            lang={viewerLang}
+                            readOnly
+                            bare
+                            extraRows={0}
+                            height={Math.min(460, 56 + (rowN + 1) * 28)}
+                          />
+                        )}
+                      </Suspense>
+                    )}
+                  </div>
+                ),
+              };
+            })}
+          />
+        </Card>
+      )}
+
       <Card styles={{ body: { padding: 16 } }}>
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Segmented
@@ -2055,6 +2136,7 @@ export default function FormFillPage() {
           schema={(detailTarget?.form_schema || null) as FormSchema | null}
           diff={(detailTarget?.diff || null) as any}
           validation={(detailTarget?.validation_result || null) as any}
+          showTechnical
         />
       </Modal>
 

@@ -431,6 +431,7 @@ def list_form_submissions(
     mine: bool = False,
     period_scope: Optional[str] = None,
     period_key: Optional[str] = None,
+    include_data: bool = False,
 ) -> dict[str, Any]:
     resolved_project_id = resolve_project_id(db, project_id)
     normalized_period_scope = _normalize_period_scope(period_scope)
@@ -456,7 +457,7 @@ def list_form_submissions(
         query = query.filter(FormSubmission.submitter_user == _username(user))
     rows = query.order_by(FormSubmission.id.desc()).all()
     visible = [row for row in rows if _can_see_submission(db, user, row)]
-    items = [submission_to_item(row, db=db, user=user, include_data=False) for row in visible]
+    items = [submission_to_item(row, db=db, user=user, include_data=include_data) for row in visible]
     period_summary = _build_submission_period_summary(items)
     filtered_items = _filter_submission_items_by_period(
         items,

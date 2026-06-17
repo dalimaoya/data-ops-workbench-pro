@@ -377,6 +377,7 @@ def api_list_form_submissions(
     period_scope: Optional[str] = Query(None),
     period_key: Optional[str] = Query(None),
     mine: bool = False,
+    include_data: bool = False,
     db: Session = Depends(get_db),
     user: UserAccount = Depends(get_current_user),
 ):
@@ -393,6 +394,7 @@ def api_list_form_submissions(
             period_scope=period_scope,
             period_key=period_key,
             mine=mine,
+            include_data=include_data,
         )
     except FormFillError as exc:
         _raise_form_error(exc)
