@@ -19,7 +19,7 @@ const UniverLedgerGrid = lazy(() => import('./UniverLedgerGrid'));
 
 const { Text } = Typography;
 
-interface SchemaField { field_name: string; field_alias?: string; required?: boolean; editable?: boolean; }
+interface SchemaField { field_name: string; field_alias?: string; required?: boolean; editable?: boolean; remark?: string; }
 
 const BATCH_STATUS_COLOR: Record<string, string> = {
   draft: 'default', submitted: 'processing', approved: 'cyan', returned: 'warning',
@@ -46,8 +46,10 @@ export default function BatchFillPage() {
   const columns: LedgerColumn[] = useMemo(() => {
     const raw = (form?.form_schema as { fields?: SchemaField[] } | undefined)?.fields;
     if (!Array.isArray(raw)) return [];
-    return raw.map(f => ({ field_name: f.field_name, field_alias: f.field_alias, required: f.required }));
+    return raw.map(f => ({ field_name: f.field_name, field_alias: f.field_alias, required: f.required, remark: f.remark }));
   }, [form]);
+
+  const fieldNotes = useMemo(() => columns.filter(c => c.remark), [columns]);
 
   const lang = i18n.language === 'en' ? 'en' : 'zh';
 
@@ -179,13 +181,23 @@ export default function BatchFillPage() {
           }
         >
           <Alert style={{ marginBottom: 8 }} type="info" showIcon message={t('batchFill.pasteHint')} />
+          {fieldNotes.length > 0 && (
+            <div style={{ marginBottom: 8, padding: '6px 12px', background: '#fafafa', border: '1px solid #f0f0f0', borderRadius: 4 }}>
+              <Text strong style={{ marginRight: 8 }}>{t('batchFill.fieldNotes')}：</Text>
+              {fieldNotes.map(c => (
+                <Tag key={c.field_name} style={{ marginBottom: 4, whiteSpace: 'normal' }}>
+                  {c.field_alias || c.field_name}：{c.remark}
+                </Tag>
+              ))}
+            </div>
+          )}
           {report && !report.valid && (
             <Alert style={{ marginBottom: 8 }} type="warning" showIcon
                    message={t('batchFill.someInvalid', { count: report.invalid })} />
           )}
           <Suspense fallback={<div style={{ height: 460, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>}>
             {gridReady
-              ? <UniverLedgerGrid key={formId} ref={gridRef} columns={columns} lang={lang} height={460} />
+              ? <UniverLedgerGrid key={formId} ref={gridRef} columns={columns} headerGroups={form?.header_groups} lang={lang} height={460} readOnly={!canEdit} />
               : <div style={{ height: 460, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Spin /></div>}
           </Suspense>
         </Card>

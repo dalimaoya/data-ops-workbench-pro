@@ -8,7 +8,10 @@ from typing import Any, Optional
 from sqlalchemy.orm import Session
 
 from app.models import (
+    FieldConfig,
     FormApprovalRecord,
+    FormDesignVersion,
+    FormFieldDef,
     FormFillTask,
     FormSubmission,
     FormSubmissionBatch,
@@ -38,7 +41,50 @@ from .periods import (
 )
 
 
-def form_to_item(db: Session, row: ProjectForm, *, user: UserAccount, include_schema: bool = True) -> dict[str, Any]:
+def _overlay_field_remarks(db: Session, form: ProjectForm, schema: dict[str, Any]) -> None:
+    """P-B2: attach a per-column `remark` (口径/说明) onto each form_schema field so
+    the fill grid can show it. Baseline from FieldConfig.remark (schema-mode); for
+    designer-mode forms the active field defs' remark overrides (keyed by the physical
+    column). Mutates `schema` in place; a no-op when nothing has a remark."""
+    fields = schema.get("fields")
+    if not isinstance(fields, list) or not fields:
+        return
+    remark_by_name: dict[str, str] = {}
+    if form.table_config_id:
+        for fc in db.query(FieldConfig).filter(
+            FieldConfig.table_config_id == form.table_config_id, FieldConfig.is_deleted == 0
+        ).all():
+            if fc.remark:
+                remark_by_name[fc.field_name] = fc.remark
+    if form.design_mode == "designer" and form.current_version_id:
+        for d in db.query(FormFieldDef).filter(
+            FormFieldDef.version_id == form.current_version_id, FormFieldDef.is_deleted == 0
+        ).all():
+            if d.remark:
+                remark_by_name[d.db_mapping_field] = d.remark
+    if not remark_by_name:
+        return
+    for field in fields:
+        if isinstance(field, dict):
+            note = remark_by_name.get(field.get("field_name"))
+            if note:
+                field["remark"] = note
+
+
+def _active_header_groups(db: Session, form: ProjectForm) -> list[dict[str, Any]]:
+    """P-C2 ④: the active designer version's merged-header bands (design_json.headerGroups)."""
+    if not form.current_version_id:
+        return []
+    version = db.query(FormDesignVersion).filter(FormDesignVersion.id == form.current_version_id).first()
+    if version is None:
+        return []
+    design = _json_loads(version.design_json, {})
+    groups = design.get("headerGroups") if isinstance(design, dict) else None
+    return groups if isinstance(groups, list) else []
+
+
+def form_to_item(db: Session, row: ProjectForm, *, user: UserAccount, include_schema: bool = True,
+                 enrich_remark: bool = False) -> dict[str, Any]:
     table = db.query(TableConfig).filter(TableConfig.id == row.table_config_id).first()
     item = {
         "id": row.id,
@@ -61,7 +107,11 @@ def form_to_item(db: Session, row: ProjectForm, *, user: UserAccount, include_sc
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
     if include_schema:
-        item["form_schema"] = _json_loads(row.form_schema_json, {})
+        schema = _json_loads(row.form_schema_json, {})
+        if enrich_remark:
+            _overlay_field_remarks(db, row, schema)
+            item["header_groups"] = _active_header_groups(db, row)
+        item["form_schema"] = schema
     return item
 
 

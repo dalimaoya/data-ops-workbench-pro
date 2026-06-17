@@ -12,8 +12,9 @@ from sqlalchemy.orm import sessionmaker
 
 from app.database import Base
 from app.models import DatasourceConfig, FieldConfig, ProjectForm, TableConfig, UserAccount
-from app.services.form_design import activate_design_version, create_design_version
+from app.services.form_design import activate_design_version, create_design_version, get_active_design
 from app.services.form_fill import FormFillError, _prepare_submission_payload
+from app.services.form_fill.serializers import form_to_item
 from app.services.project_context import ensure_default_project, ensure_project_root_folder
 
 
@@ -97,6 +98,43 @@ def test_designer_form_validates_via_engine_and_applies_defaults():
         db.close()
 
 
+def test_remark_flows_from_designer_to_form_schema():
+    """P-B2: a designer field's remark round-trips and is overlaid onto the
+    form_schema the fill grid reads (matched by physical column == field_name)."""
+    db = _session()
+    try:
+        _, _root, _tc, form, admin = _setup(db)
+        form.form_schema_json = (
+            '{"fields": [{"field_name": "biz_code", "field_alias": "编码"},'
+            ' {"field_name": "amount", "field_alias": "金额"}]}'
+        )
+        db.flush()
+        version = create_design_version(
+            db, user=admin, form_id=form.id,
+            fields=[
+                {"field_key": "biz_code", "label": "编码", "db_mapping_field": "biz_code", "remark": "营业执照编码，须唯一"},
+                {"field_key": "amount", "label": "金额", "field_type": "number", "db_mapping_field": "amount"},
+            ],
+        )
+        activate_design_version(db, user=admin, version_id=version.id)
+        db.flush()
+        # designer detail returns the remark
+        detail = get_active_design(db, user=admin, form_id=form.id)
+        by_key = {f["field_key"]: f for f in detail["fields"]}
+        assert by_key["biz_code"]["remark"] == "营业执照编码，须唯一"
+        assert by_key["amount"]["remark"] is None
+        # enriched form_schema surfaces it to the fill grid (and omits empty ones)
+        item = form_to_item(db, form, user=admin, enrich_remark=True)
+        sf = {f["field_name"]: f for f in item["form_schema"]["fields"]}
+        assert sf["biz_code"]["remark"] == "营业执照编码，须唯一"
+        assert "remark" not in sf["amount"]
+        # without enrich_remark the schema is untouched (list endpoints stay cheap)
+        plain = form_to_item(db, form, user=admin)
+        assert all("remark" not in f for f in plain["form_schema"]["fields"])
+    finally:
+        db.close()
+
+
 def test_create_design_version_rejections():
     db = _session()
     try:
@@ -136,6 +174,7 @@ def test_legacy_schema_form_uses_unchanged_path():
 
 if __name__ == "__main__":
     test_designer_form_validates_via_engine_and_applies_defaults()
+    test_remark_flows_from_designer_to_form_schema()
     test_create_design_version_rejections()
     test_legacy_schema_form_uses_unchanged_path()
     print("ok")

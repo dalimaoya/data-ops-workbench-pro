@@ -231,7 +231,7 @@ def api_get_project_form(
 ):
     try:
         row = get_project_form(db, user=user, form_id=form_id)
-        return form_to_item(db, row, user=user)
+        return form_to_item(db, row, user=user, enrich_remark=True)
     except FormFillError as exc:
         _raise_form_error(exc)
 

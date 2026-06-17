@@ -12,6 +12,7 @@ export interface DesignFieldDef {
   is_required?: boolean;
   is_readonly?: boolean;
   is_visible?: boolean;
+  remark?: string | null;
 }
 
 export interface DesignValidationRule {
@@ -26,6 +27,8 @@ export interface ActiveDesign {
   form_id: number;
   design_mode: string;
   version: { id: number; version_no: number; status: string } | null;
+  /** design_json: { headerGroups?: { label, span }[] } (P-C2 ④) + future layout. */
+  design?: { headerGroups?: { label: string; span: number }[] } & Record<string, unknown>;
   fields: DesignFieldDef[];
   validations: DesignValidationRule[];
   available_columns: string[];

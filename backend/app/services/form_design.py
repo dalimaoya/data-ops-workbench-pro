@@ -101,6 +101,7 @@ def create_design_version(
             is_required=1 if field.get("is_required") else 0,
             is_readonly=1 if field.get("is_readonly") else 0,
             is_visible=0 if field.get("is_visible") is False else 1,
+            remark=(field.get("remark") or None),
             created_by=operator, updated_by=operator,
         )
         db.add(field_def)
@@ -168,6 +169,7 @@ def _design_detail(db: Session, form: ProjectForm, version: FormDesignVersion) -
         "form_id": form.id,
         "design_mode": form.design_mode,
         "version": {"id": version.id, "version_no": version.version_no, "status": version.status},
+        "design": _json_loads(version.design_json, {}),
         "fields": [
             {
                 "field_key": d.field_key, "label": d.label, "field_type": d.field_type,
@@ -176,6 +178,7 @@ def _design_detail(db: Session, form: ProjectForm, version: FormDesignVersion) -
                 "enum_values": _json_loads(d.enum_values_json, []),
                 "display_order": d.display_order, "is_required": bool(d.is_required),
                 "is_readonly": bool(d.is_readonly), "is_visible": bool(d.is_visible),
+                "remark": d.remark,
             }
             for d in defs
         ],
@@ -198,7 +201,7 @@ def get_active_design(db: Session, *, user: UserAccount, form_id: int) -> dict[s
         if form.current_version_id else None
     )
     if version is None:
-        detail = {"form_id": form.id, "design_mode": form.design_mode, "version": None, "fields": [], "validations": []}
+        detail = {"form_id": form.id, "design_mode": form.design_mode, "version": None, "design": {}, "fields": [], "validations": []}
     else:
         detail = _design_detail(db, form, version)
     detail["available_columns"] = available_columns

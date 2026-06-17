@@ -33,6 +33,8 @@ interface FieldRow {
   range_max: number | null;
   format_pattern: string;
   enum_values: string;  // comma-separated
+  remark: string;       // 口径/说明 shown to fillers
+  group: string;        // 表头分组 — parent header label (consecutive same-label cols merge)
 }
 
 let rowSeq = 0;
@@ -40,7 +42,7 @@ const emptyRow = (): FieldRow => ({
   key: `f${rowSeq++}`,
   field_key: '', label: '', field_type: 'string',
   is_required: false, default_value: '', default_reuse_last: false,
-  range_min: null, range_max: null, format_pattern: '', enum_values: '',
+  range_min: null, range_max: null, format_pattern: '', enum_values: '', remark: '', group: '',
 });
 
 export default function FormDesignerPage() {
@@ -78,7 +80,12 @@ export default function FormDesignerPage() {
         if (!r.field_key) continue;
         ruleByField.set(r.field_key, [...(ruleByField.get(r.field_key) || []), r]);
       }
-      setFields((active.data.fields || []).map(f => {
+      // expand saved header groups onto each field (column order == display_order)
+      const groupByIndex: string[] = [];
+      for (const g of active.data.design?.headerGroups || []) {
+        for (let k = 0; k < (g.span || 0); k++) groupByIndex.push(g.label || '');
+      }
+      setFields((active.data.fields || []).map((f, idx) => {
         const rules = ruleByField.get(f.field_key) || [];
         const range = rules.find(r => r.rule_type === 'range')?.config as { min?: number; max?: number } | undefined;
         const fmt = rules.find(r => r.rule_type === 'format')?.config as { pattern?: string } | undefined;
@@ -91,6 +98,8 @@ export default function FormDesignerPage() {
           range_min: range?.min ?? null, range_max: range?.max ?? null,
           format_pattern: fmt?.pattern || '',
           enum_values: (en?.values || (f.enum_values as unknown[]) || []).join(','),
+          remark: f.remark || '',
+          group: groupByIndex[idx] || '',
         };
       }));
     } catch (err: any) {
@@ -132,6 +141,17 @@ export default function FormDesignerPage() {
       }
     }
 
+    // build merged-header bands from consecutive same-label groups (P-C2 ④);
+    // empty-label runs are kept so column alignment is preserved on reload.
+    const headerGroups: { label: string; span: number }[] = [];
+    for (const f of fields) {
+      const label = f.group.trim();
+      const last = headerGroups[headerGroups.length - 1];
+      if (last && last.label === label) last.span += 1;
+      else headerGroups.push({ label, span: 1 });
+    }
+    const design = headerGroups.some(g => g.label) ? { headerGroups } : {};
+
     setSaving(true);
     try {
       const created = await createDesignVersion(formId, {
@@ -141,8 +161,10 @@ export default function FormDesignerPage() {
           default_value: f.default_value || null, default_reuse_last: f.default_reuse_last,
           enum_values: f.enum_values.split(',').map(s => s.trim()).filter(Boolean),
           display_order: idx, is_required: f.is_required,
+          remark: f.remark.trim() || null,
         })),
         validations,
+        design,
       });
       await activateDesignVersion(created.data.id);
       message.success(t('formDesign.saveActivateSuccess', { version_no: created.data.version_no }));
@@ -181,6 +203,10 @@ export default function FormDesignerPage() {
       <Input size="small" value={r.format_pattern} placeholder="^[A-Z]+$" onChange={e => updateField(r.key, { format_pattern: e.target.value })} /> ) },
     { title: t('formDesign.colEnum'), dataIndex: 'enum_values', width: 130, render: (_, r) => (
       <Input size="small" value={r.enum_values} placeholder="A,B,C" onChange={e => updateField(r.key, { enum_values: e.target.value })} /> ) },
+    { title: t('formDesign.colRemark'), dataIndex: 'remark', width: 180, render: (_, r) => (
+      <Input size="small" value={r.remark} placeholder={t('formDesign.colRemarkPh')} onChange={e => updateField(r.key, { remark: e.target.value })} /> ) },
+    { title: t('formDesign.colGroup'), dataIndex: 'group', width: 130, render: (_, r) => (
+      <Input size="small" value={r.group} placeholder={t('formDesign.colGroupPh')} onChange={e => updateField(r.key, { group: e.target.value })} /> ) },
     { title: '', width: 40, render: (_, r) => (
       <Popconfirm title={t('formDesign.deleteFieldConfirm')} onConfirm={() => setFields(prev => prev.filter(f => f.key !== r.key))}>
         <Button size="small" type="text" danger icon={<DeleteOutlined />} />
@@ -226,7 +252,7 @@ export default function FormDesignerPage() {
           />
           <Table<FieldRow>
             rowKey="key" size="small" loading={loading} columns={cols} dataSource={fields}
-            pagination={false} scroll={{ x: 1280 }}
+            pagination={false} scroll={{ x: 1590 }}
             locale={{ emptyText: t('formDesign.emptyFields') }}
           />
         </Card>

@@ -34,6 +34,7 @@ class FieldDefRequest(BaseModel):
     is_required: bool = False
     is_readonly: bool = False
     is_visible: bool = True
+    remark: Optional[str] = None  # P-B2: per-column 口径/说明 shown to fillers
 
 
 class ValidationRuleRequest(BaseModel):

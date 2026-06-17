@@ -14,6 +14,8 @@ export interface ProjectFormItem {
   submit_mode: string;
   multi_row_enabled?: number;
   design_mode?: string;
+  /** P-C2 ④: merged-header bands for the ledger grid (only on single-form fetch). */
+  header_groups?: { label: string; span: number }[];
   status: string;
   remark?: string | null;
   effective_actions?: string[];
