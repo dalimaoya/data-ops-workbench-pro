@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Badge, Button, Card, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Segmented, Select, Space, Switch, Table, Tag, Typography, message,
+  Alert, Badge, Button, Card, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Radio, Segmented, Select, Space, Switch, Table, Tag, Typography, message,
 } from 'antd';
 import { CheckOutlined, CopyOutlined, EditOutlined, EyeOutlined, FileDoneOutlined, FileSearchOutlined, FileTextOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined, SendOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,8 @@ import ProjectScopeSelector from '../../components/ProjectScopeSelector';
 import { useProjectContext } from '../../context/ProjectContext';
 import { buildProjectScopedEmptyText, formatProjectScopeLabel } from '../../utils/projectScopeFeedback';
 import { listMaintenanceTables, type MaintenanceTable } from '../../api/dataMaintenance';
+import { listDatasources, type Datasource } from '../../api/datasource';
+import FormColumnEditor, { newColumn, type ColumnDef } from './FormColumnEditor';
 import {
   copyFormSubmissionAsDraft,
   createFormSubmission,
@@ -226,6 +228,13 @@ export default function FormFillPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formModalOpen, setFormModalOpen] = useState(false);
+  // 新建表单·数据落点向导(P-A3): managed=关联纳管表 / collect=平台采集库 / create=指定库建表.
+  // collect/create create a physical table (DDL) so they are admin-only.
+  const isAdmin = user?.role === 'superadmin' || user?.role === 'admin';
+  const [storageMode, setStorageMode] = useState<'managed' | 'collect' | 'create'>('managed');
+  const [collectColumns, setCollectColumns] = useState<ColumnDef[]>([]);
+  const [createDatasources, setCreateDatasources] = useState<Datasource[]>([]);
+  const [createDsId, setCreateDsId] = useState<number | undefined>();
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [submissionModalOpen, setSubmissionModalOpen] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
@@ -666,6 +675,9 @@ export default function FormFillPage() {
   }, [activeTab, urlTaskId, tasks, taskDrawerOpen, taskDetail?.id]);
 
   const openCreateForm = () => {
+    setStorageMode('managed');
+    setCollectColumns([newColumn()]);
+    setCreateDsId(undefined);
     formForm.setFieldsValue({
       folder_id: folderId,
       status: 'enabled',
@@ -673,23 +685,53 @@ export default function FormFillPage() {
       form_type: 'single_table',
     });
     setFormModalOpen(true);
+    if (isAdmin) {
+      listDatasources({ page_size: 100, project_id: projectId }).then(r => {
+        setCreateDatasources(Array.isArray(r.data) ? r.data : []);
+      }).catch(() => setCreateDatasources([]));
+    }
   };
 
   const handleCreateForm = async () => {
     if (!projectId) return;
     try {
       const values = await formForm.validateFields();
-      setSaving(true);
-      await createProjectForm({
+      const base = {
         project_id: projectId,
         folder_id: values.folder_id,
-        table_config_id: values.table_config_id,
         form_name: values.form_name,
         form_type: values.form_type,
         status: values.status,
         submit_mode: values.submit_mode,
         remark: values.remark,
-      });
+      };
+      let payload;
+      if (storageMode === 'managed') {
+        payload = { ...base, storage_mode: 'managed' as const, table_config_id: values.table_config_id };
+      } else {
+        const fields = collectColumns
+          .filter(c => (c.label || '').trim() || (c.name || '').trim())
+          .map((c, i) => ({
+            name: (c.name || '').trim() || `f${i + 1}`,
+            type: c.type,
+            required: c.required,
+            label: (c.label || '').trim() || undefined,
+          }));
+        if (fields.length === 0) { message.warning(t('formColEditor.needColumns')); return; }
+        if (storageMode === 'create' && !createDsId) { message.warning(t('formFill.selectCreateDatasource')); return; }
+        payload = {
+          ...base,
+          storage_mode: storageMode,
+          collection: {
+            datasource_id: storageMode === 'create' ? createDsId : undefined,
+            table_name: values.collect_table_name || undefined,
+            table_alias: values.form_name,
+            fields,
+          },
+        };
+      }
+      setSaving(true);
+      await createProjectForm(payload);
       message.success(t('formFill.formCreated'));
       setFormModalOpen(false);
       formForm.resetFields();
@@ -1824,11 +1866,45 @@ export default function FormFillPage() {
         </Space>
       </Card>
 
-      <Modal title={t('formFill.newFormTitle')} open={formModalOpen} onCancel={() => setFormModalOpen(false)} onOk={handleCreateForm} confirmLoading={saving} destroyOnHidden>
+      <Modal title={t('formFill.newFormTitle')} open={formModalOpen} onCancel={() => setFormModalOpen(false)} onOk={handleCreateForm} confirmLoading={saving} destroyOnHidden width={storageMode === 'managed' ? 540 : 700}>
         <Form form={formForm} layout="vertical">
-          <Form.Item name="table_config_id" label={t('formFill.relatedManagedTable')} rules={[{ required: true, message: t('formFill.selectRelatedManagedTable') }]}>
-            <Select showSearch optionFilterProp="label" options={tableOptions} />
+          <Form.Item label={t('formFill.dataLanding')}>
+            <Radio.Group value={storageMode} onChange={e => setStorageMode(e.target.value)} optionType="button" buttonStyle="solid">
+              <Radio.Button value="managed">{t('formFill.landingManaged')}</Radio.Button>
+              <Radio.Button value="collect" disabled={!isAdmin}>{t('formFill.landingCollect')}</Radio.Button>
+              <Radio.Button value="create" disabled={!isAdmin}>{t('formFill.landingCreate')}</Radio.Button>
+            </Radio.Group>
+            <div style={{ color: '#888', fontSize: 12, marginTop: 6 }}>
+              {storageMode === 'managed' ? t('formFill.landingManagedHint')
+                : storageMode === 'collect' ? t('formFill.landingCollectHint')
+                  : t('formFill.landingCreateHint')}
+            </div>
           </Form.Item>
+
+          {storageMode === 'managed' && (
+            <Form.Item name="table_config_id" label={t('formFill.relatedManagedTable')} rules={[{ required: true, message: t('formFill.selectRelatedManagedTable') }]}>
+              <Select showSearch optionFilterProp="label" options={tableOptions} />
+            </Form.Item>
+          )}
+
+          {storageMode === 'create' && (
+            <Form.Item label={t('formFill.createDatasource')} required>
+              <Select value={createDsId} onChange={setCreateDsId} placeholder={t('formFill.selectCreateDatasource')} style={{ width: 280 }}
+                options={createDatasources.map(d => ({ label: d.datasource_name, value: d.id }))} />
+            </Form.Item>
+          )}
+
+          {(storageMode === 'collect' || storageMode === 'create') && (
+            <>
+              <Form.Item label={t('formColEditor.title')} required tooltip={t('formColEditor.titleHint')}>
+                <FormColumnEditor value={collectColumns} onChange={setCollectColumns} />
+              </Form.Item>
+              <Form.Item name="collect_table_name" label={t('formFill.collectTableName')}>
+                <Input placeholder={t('formFill.collectTableNamePh')} />
+              </Form.Item>
+            </>
+          )}
+
           <Form.Item name="folder_id" label={t('formFill.belongFolder')} rules={[{ required: true, message: t('formFill.selectBelongFolder') }]}>
             <Select options={folderOptions} />
           </Form.Item>

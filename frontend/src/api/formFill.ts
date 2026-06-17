@@ -114,10 +114,30 @@ export interface FormSubmissionListResponse extends ListResponse<FormSubmissionI
   period_summary?: FormSubmissionPeriodSummary;
 }
 
+export interface CollectionFieldPayload {
+  name: string;          // physical column name (ascii)
+  type: string;          // string | number | decimal | date | datetime | bool | text
+  required?: boolean;
+  max_length?: number;
+  label?: string;        // business display name (Chinese ok)
+  comment?: string;      // 口径/说明
+}
+
+export interface CollectionSpecPayload {
+  datasource_id?: number;   // for storage_mode='create'
+  table_name?: string;      // auto fb_collect_* if omitted
+  table_alias?: string;
+  table_comment?: string;
+  fields: CollectionFieldPayload[];
+}
+
 export interface ProjectFormCreatePayload {
   project_id?: number;
   folder_id?: number;
-  table_config_id: number;
+  // required only for storage_mode='managed'
+  table_config_id?: number;
+  storage_mode?: 'managed' | 'collect' | 'create';
+  collection?: CollectionSpecPayload;
   form_name: string;
   form_type?: string;
   status?: string;

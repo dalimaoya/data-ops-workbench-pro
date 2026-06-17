@@ -2481,7 +2481,18 @@
     "onboardTitle": "开始填报",
     "onboardNoForm": "当前目录还没有表单。点右上角『新建表单』创建第一个填报表单,再『发起填报任务』即可开始。",
     "onboardNoTask": "已有表单但还没有进行中的填报任务。点右上角『发起填报任务』后即可开始填报。",
-    "onboardFillerNoTask": "当前目录暂无进行中的填报任务,请联系管理员发起后再来填写。"
+    "onboardFillerNoTask": "当前目录暂无进行中的填报任务,请联系管理员发起后再来填写。",
+    "dataLanding": "数据落点",
+    "landingManaged": "关联纳管表",
+    "landingCollect": "平台采集",
+    "landingCreate": "指定库建表",
+    "landingManagedHint": "填的就是结果数据，直接回写到已纳管的业务表。",
+    "landingCollectHint": "只定义业务列，平台在采集库自动建表存储（适合粘贴明细台账）。仅管理员。",
+    "landingCreateHint": "在你选择的数据源里新建一张表来存储（仅管理员）。",
+    "createDatasource": "建表数据源",
+    "selectCreateDatasource": "请选择建表的数据源",
+    "collectTableName": "表名（可选）",
+    "collectTableNamePh": "留空自动生成 fb_collect_*"
   },
   "dataScene": {
     "statusCreating": "创建中",
@@ -2786,5 +2797,25 @@
       "subtitle": "请切换到你被授权的项目/目录,或联系管理员为你授予「填报/提交」等权限后再试。",
       "back": "返回首页"
     }
+  },
+  "formColEditor": {
+    "title": "业务列",
+    "titleHint": "用业务语言定义列（显示名/类型/必填），物理表名与类型由平台处理。",
+    "colLabel": "显示名",
+    "colLabelPh": "如 业务编码",
+    "colName": "列名",
+    "colNamePh": "留空自动生成",
+    "colType": "类型",
+    "colRequired": "必填",
+    "addCol": "加一列",
+    "empty": "暂无列，点「加一列」开始",
+    "needColumns": "请至少定义一个业务列",
+    "typeString": "文本",
+    "typeNumber": "整数",
+    "typeDecimal": "小数",
+    "typeDate": "日期",
+    "typeDatetime": "日期时间",
+    "typeBool": "布尔",
+    "typeText": "长文本"
   }
 }

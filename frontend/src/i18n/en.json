@@ -2481,7 +2481,18 @@
     "onboardTitle": "Get started with filling",
     "onboardNoForm": "No form in this folder yet. Click 'New form' (top right) to create the first form, then 'New task' to start.",
     "onboardNoTask": "Forms exist but there is no running task yet. Click 'New task' (top right) to start filling.",
-    "onboardFillerNoTask": "No running fill task in this folder. Ask an admin to start one, then come back to fill."
+    "onboardFillerNoTask": "No running fill task in this folder. Ask an admin to start one, then come back to fill.",
+    "dataLanding": "Data landing",
+    "landingManaged": "Relate managed table",
+    "landingCollect": "Platform collection",
+    "landingCreate": "Create in DB",
+    "landingManagedHint": "The data IS result data — written back to an already-onboarded business table.",
+    "landingCollectHint": "Define business columns only; the platform auto-creates a table in the collection store (good for pasted ledgers). Admin only.",
+    "landingCreateHint": "Create a new table in a datasource you choose (admin only).",
+    "createDatasource": "Datasource for the new table",
+    "selectCreateDatasource": "Choose a datasource to create the table in",
+    "collectTableName": "Table name (optional)",
+    "collectTableNamePh": "blank = auto fb_collect_*"
   },
   "dataScene": {
     "statusCreating": "Creating",
@@ -2786,5 +2797,25 @@
       "subtitle": "Switch to a project/folder you are granted on, or ask an admin to grant you actions such as Fill/Submit, then try again.",
       "back": "Back to home"
     }
+  },
+  "formColEditor": {
+    "title": "Business columns",
+    "titleHint": "Define columns in business terms (label/type/required); physical table name and types are handled by the platform.",
+    "colLabel": "Label",
+    "colLabelPh": "e.g. Biz code",
+    "colName": "Column",
+    "colNamePh": "blank = auto",
+    "colType": "Type",
+    "colRequired": "Required",
+    "addCol": "Add column",
+    "empty": "No columns yet — click \"Add column\"",
+    "needColumns": "Define at least one business column",
+    "typeString": "Text",
+    "typeNumber": "Integer",
+    "typeDecimal": "Decimal",
+    "typeDate": "Date",
+    "typeDatetime": "Datetime",
+    "typeBool": "Boolean",
+    "typeText": "Long text"
   }
 }
