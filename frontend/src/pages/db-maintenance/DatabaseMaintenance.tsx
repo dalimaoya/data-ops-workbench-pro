@@ -112,7 +112,10 @@ export default function DatabaseMaintenance() {
   const [tableLoadError, setTableLoadError] = useState<string | null>(null);
 
   // Managed tables tab
-  const [activeTab, setActiveTab] = useState<'batch' | 'managed'>('batch');
+  // This page is now the "批量导出/导入" entry: default to the managed-tables tab
+  // (export/import). The unified picker deep-links ?onboard=… for batch onboarding,
+  // which opens the batch tab instead.
+  const [activeTab, setActiveTab] = useState<'batch' | 'managed'>(searchParams.get('onboard') ? 'batch' : 'managed');
   const [managedTables, setManagedTables] = useState<TableConfig[]>([]);
   const [managedSelectedIds, setManagedSelectedIds] = useState<number[]>([]);
   const [exportFormat, setExportFormat] = useState<string>('zip');
