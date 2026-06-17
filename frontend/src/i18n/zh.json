@@ -87,7 +87,7 @@
     "sqlConsole": "SQL 查询",
     "pluginCenter": "插件管理",
     "dataAccessGroup": "数据接入",
-    "tableOnboardingGroup": "库表纳管",
+    "tableOnboardingGroup": "库表",
     "dataMaintenanceGroup": "数据维护",
     "versionMaintenanceGroup": "版本维护",
     "dataRollbackGroup": "数据回退",

@@ -87,7 +87,7 @@
     "sqlConsole": "SQL Query",
     "pluginCenter": "Plugin Management",
     "dataAccessGroup": "Data Access",
-    "tableOnboardingGroup": "Table Onboarding",
+    "tableOnboardingGroup": "Tables",
     "dataMaintenanceGroup": "Data Maintenance",
     "versionMaintenanceGroup": "Version Management",
     "dataRollbackGroup": "Data Rollback",

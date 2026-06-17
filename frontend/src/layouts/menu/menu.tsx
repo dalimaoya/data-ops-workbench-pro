@@ -172,7 +172,7 @@ function buildOpsMenuGroups(loadedPlugins: PluginStatus[]): MenuGroup[] {
   const systemSettingPluginItems = collectPluginItems(systemSettingPluginDefs, loadedSet, []);
 
   groups.push({ groupLabel: '数据接入', groupLabelKey: 'menu.dataAccessGroup', items: dataAccessItems.map(item => ({ ...item })) });
-  groups.push({ groupLabel: '库表纳管', groupLabelKey: 'menu.tableOnboardingGroup', items: [...tableOnboardingItems.map(item => ({ ...item })), ...tableOnboardingPluginItems] });
+  groups.push({ groupLabel: '库表', groupLabelKey: 'menu.tableOnboardingGroup', items: [...tableOnboardingItems.map(item => ({ ...item })), ...tableOnboardingPluginItems] });
   groups.push({ groupLabel: '数据维护', groupLabelKey: 'menu.dataMaintenanceGroup', items: [...dataMaintenanceItems.map(item => ({ ...item })), ...dataMaintenancePluginItems] });
   groups.push({ groupLabel: '版本维护', groupLabelKey: 'menu.versionMaintenanceGroup', items: versionMaintenanceItems.map(item => ({ ...item })) });
   groups.push({ groupLabel: '数据回退', groupLabelKey: 'menu.dataRollbackGroup', items: dataRollbackItems.map(item => ({ ...item })) });
