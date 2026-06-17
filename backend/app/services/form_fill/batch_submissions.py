@@ -283,8 +283,19 @@ def validate_batch(db: Session, *, user: UserAccount, batch_id: int) -> dict:
         ok = bool(validation.get("valid", True))
         if not ok:
             invalid += 1
+        # Normalize a `field` key onto each error so the grid can highlight the
+        # offending cell regardless of validation mode: schema-mode errors key by
+        # `field_name`, designer-mode by `field_key` (both equal the grid column).
+        # Cross-field/form-level rules have no field -> field stays None (the grid
+        # falls back to highlighting the whole row).
+        errors = []
+        for e in (validation.get("errors") or []):
+            if isinstance(e, dict):
+                errors.append({**e, "field": e.get("field_name") or e.get("field_key")})
+            else:
+                errors.append({"message": str(e), "field": None})
         row_reports.append({"row_no": r.row_no, "row_uid": r.row_uid, "valid": ok,
-                            "errors": validation.get("errors") or []})
+                            "errors": errors})
     summary = {"total": len(rows), "invalid": invalid, "valid": invalid == 0}
     batch.validation_summary_json = _json_dumps(summary)
     db.flush()

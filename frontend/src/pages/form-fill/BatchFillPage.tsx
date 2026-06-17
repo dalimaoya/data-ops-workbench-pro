@@ -105,8 +105,15 @@ export default function BatchFillPage() {
     try {
       const res = await validateFormBatch(batch.id);
       setReport(res.data);
-      const invalidUids = new Set(res.data.rows.filter(r => !r.valid).map(r => r.row_uid));
-      gridRef.current?.setInvalidRows(invalidUids);
+      // Map each invalid row to its offending field columns (cell-level highlight);
+      // rows whose errors carry no field fall back to a whole-row highlight in the grid.
+      const invalid = res.data.rows.filter(r => !r.valid).map(r => ({
+        rowUid: r.row_uid,
+        fields: (r.errors || [])
+          .map(e => e.field || e.field_name || e.field_key)
+          .filter((f): f is string => !!f),
+      }));
+      gridRef.current?.setInvalid(invalid);
       if (res.data.valid) message.success(t('batchFill.allValid'));
       else message.warning(t('batchFill.someInvalid', { count: res.data.invalid }));
     } catch (err: any) {

@@ -251,7 +251,11 @@ export interface BatchValidateReport {
   total: number;
   invalid: number;
   valid: boolean;
-  rows: Array<{ row_no: number; row_uid: string; valid: boolean; errors: Array<{ message?: string }> }>;
+  rows: Array<{
+    row_no: number; row_uid: string; valid: boolean;
+    // `field` is the grid column key (= field_name/field_key); null for cross-field rules.
+    errors: Array<{ field?: string | null; field_name?: string; field_key?: string; field_alias?: string; message?: string }>;
+  }>;
 }
 
 export interface BatchRowPayload {

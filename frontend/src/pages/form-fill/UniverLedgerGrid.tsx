@@ -32,11 +32,19 @@ export interface LedgerRow {
   [field: string]: unknown;
 }
 
+/** One invalid row from the validate report: the offending field_names (grid
+ *  column keys). An empty `fields` list means the row is invalid but no specific
+ *  cell was pinpointed (e.g. a cross-field rule) -> the whole row is highlighted. */
+export interface InvalidRow {
+  rowUid: string;
+  fields: string[];
+}
+
 export interface UniverLedgerGridHandle {
   /** Read the current non-empty data rows out of the sheet (pull at save time). */
   getRows: () => LedgerRow[];
-  /** Paint a red background on the rows whose row_uid the backend marked invalid. */
-  setInvalidRows: (rowUids: Set<string>) => void;
+  /** Paint a red background on the invalid cells (or whole row when unpinpointed). */
+  setInvalid: (invalid: InvalidRow[]) => void;
   /** Clear any invalid highlighting. */
   clearInvalid: () => void;
 }
@@ -148,14 +156,25 @@ const UniverLedgerGrid = forwardRef<UniverLedgerGridHandle, Props>(function Univ
       });
       return out;
     },
-    setInvalidRows: (rowUids: Set<string>) => {
+    setInvalid: (invalid: InvalidRow[]) => {
       const sheet = apiRef.current?.getActiveWorkbook()?.getActiveSheet();
       if (!sheet) return;
       const lastRow = sheet.getLastRow();
       if (lastRow < 1) return;
+      // Reset the data area, then repaint only the offending cells.
       sheet.getRange(1, 0, lastRow, colCount).setBackground(CLEAR_BG);
-      rowUidsRef.current.forEach((uid, i) => {
-        if (uid && rowUids.has(uid)) sheet.getRange(i + 1, 0, 1, colCount).setBackground(INVALID_BG);
+      const colByField = new Map(columns.map((c, j) => [c.field_name, j]));
+      const rowByUid = new Map(rowUidsRef.current.map((uid, i) => [uid, i]));
+      invalid.forEach(({ rowUid, fields }) => {
+        const i = rowByUid.get(rowUid);
+        if (i == null) return;
+        const cols = fields.map(f => colByField.get(f)).filter((j): j is number => j != null);
+        if (cols.length) {
+          cols.forEach(j => sheet.getRange(i + 1, j, 1, 1).setBackground(INVALID_BG));
+        } else {
+          // row invalid but no cell pinpointed -> highlight the whole row
+          sheet.getRange(i + 1, 0, 1, colCount).setBackground(INVALID_BG);
+        }
       });
     },
     clearInvalid: () => {

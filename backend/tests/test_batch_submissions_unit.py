@@ -81,6 +81,9 @@ def test_validate_flags_invalid_rows():
     report = validate_batch(db, user=admin, batch_id=batch.id)
     db.commit()
     assert report["total"] == 2 and report["invalid"] == 1 and report["valid"] is False
+    # cell-level highlight: the invalid row's errors pinpoint the offending field
+    invalid_row = next(r for r in report["rows"] if not r["valid"])
+    assert "name" in [e.get("field") for e in invalid_row["errors"]]
 
 
 def test_submit_review_opens_pending_batch_approval():
