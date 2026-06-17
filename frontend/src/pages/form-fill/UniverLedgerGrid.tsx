@@ -66,8 +66,13 @@ interface Props {
   headerGroups?: HeaderGroup[];
   lang?: 'zh' | 'en';
   height?: number;
+  /** Blank rows appended below the data for pasting/adding more. 0 = exact fit (read-only view). */
+  extraRows?: number;
   /** When true the workbook is locked (no edit/paste/delete) — e.g. a submitted batch. */
   readOnly?: boolean;
+  /** Strip the spreadsheet chrome (toolbar/formula bar/footer tabs) for a clean
+   *  read-only record view — just the grid cells. */
+  bare?: boolean;
   /** Fired (debounced by Univer's own batching) whenever a cell value changes. */
   onDirty?: () => void;
 }
@@ -83,7 +88,7 @@ let _uidSeq = 0;
 const newUid = () => `r${Date.now().toString(36)}_${_uidSeq++}`;
 
 const UniverLedgerGrid = forwardRef<UniverLedgerGridHandle, Props>(function UniverLedgerGrid(
-  { columns, initialRows = [], headerGroups, lang = 'zh', height = 460, readOnly = false, onDirty }, ref,
+  { columns, initialRows = [], headerGroups, lang = 'zh', height = 460, extraRows = PASTE_HEADROOM, readOnly = false, bare = false, onDirty }, ref,
 ) {
   const containerRef = useRef<HTMLDivElement>(null);
   const apiRef = useRef<ReturnType<typeof createUniver>['univerAPI'] | null>(null);
@@ -153,7 +158,7 @@ const UniverLedgerGrid = forwardRef<UniverLedgerGridHandle, Props>(function Univ
       cellData[i + headerRows] = rd;
     });
 
-    const rowCount = headerRows + initialRows.length + PASTE_HEADROOM;
+    const rowCount = headerRows + initialRows.length + extraRows;
     const data: Partial<IWorkbookData> = {
       id: 'ledger',
       name: 'Ledger',
@@ -178,7 +183,10 @@ const UniverLedgerGrid = forwardRef<UniverLedgerGridHandle, Props>(function Univ
         [LocaleType.EN_US]: mergeLocales(UniverPresetSheetsCoreEnUS),
         [LocaleType.ZH_CN]: mergeLocales(UniverPresetSheetsCoreZhCN),
       },
-      presets: [UniverSheetsCorePreset({ container: containerRef.current })],
+      presets: [UniverSheetsCorePreset({
+        container: containerRef.current,
+        ...(bare ? { header: false, footer: false, formulaBar: false, contextMenu: false } : {}),
+      })],
     });
     apiRef.current = univerAPI;
     univerAPI.createWorkbook(data);

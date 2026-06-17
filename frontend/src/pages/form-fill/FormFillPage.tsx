@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Badge, Button, Card, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Radio, Segmented, Select, Space, Switch, Table, Tag, Typography, message,
+  Alert, Badge, Button, Card, Col, DatePicker, Descriptions, Divider, Empty, Form, Input, Modal, Popconfirm, Radio, Row, Segmented, Select, Space, Switch, Table, Tag, Typography, message,
 } from 'antd';
-import { CheckOutlined, CopyOutlined, EditOutlined, EyeOutlined, FileDoneOutlined, FileSearchOutlined, FileTextOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined, SendOutlined } from '@ant-design/icons';
+import { CheckOutlined, CloseOutlined, CopyOutlined, EditOutlined, EyeOutlined, FileDoneOutlined, FileSearchOutlined, FileTextOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined, RollbackOutlined, SendOutlined } from '@ant-design/icons';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
@@ -800,6 +800,12 @@ export default function FormFillPage() {
       message.error(errorMessage(err, t('formFill.loadFormSchemaFailed')));
     }
   };
+
+  // The fill entry is an inline panel at the top (not a modal) — scroll it into
+  // view when it opens so a click from a scrolled-down list isn't a silent no-op.
+  useEffect(() => {
+    if (submissionModalOpen) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [submissionModalOpen]);
 
   const closeSubmissionModal = () => {
     setSubmissionModalOpen(false);
@@ -1854,6 +1860,54 @@ export default function FormFillPage() {
         />
       </PageToolbar>
 
+      {/* Single-row fill entry — inline panel (no modal), filler-facing form. */}
+      {submissionModalOpen && (
+        <Card
+          size="small"
+          style={{ marginBottom: 12 }}
+          title={submissionMode === 'edit' ? t('formFill.editSubmissionTitle') : t('formFill.newSubmissionTitle')}
+          extra={<Button type="text" icon={<CloseOutlined />} onClick={closeSubmissionModal} />}
+        >
+          <Form form={submissionForm} layout="vertical">
+            <Row gutter={12}>
+              <Col span={12}>
+                <Form.Item name="task_id" label={t('formFill.fillTask')} rules={[{ required: true, message: t('formFill.selectFillTask') }]}>
+                  <Select
+                    options={submissionMode === 'create' ? runningTaskOptions : taskOptions}
+                    disabled={submissionMode === 'edit'}
+                    onChange={(value) => loadSubmissionSchema(value)}
+                  />
+                </Form.Item>
+              </Col>
+              <Col span={12}>
+                <Form.Item name="folder_id" label={t('formFill.colFillScope')} rules={[{ required: true, message: t('formFill.selectFillScope') }]}>
+                  <Select options={submissionFolderOptions} disabled={submissionMode === 'edit'} />
+                </Form.Item>
+              </Col>
+            </Row>
+            <FormSchemaRenderer schema={submissionSchema} />
+            <Form.Item name="submit" label={t('formFill.submitStatus')} valuePropName="checked">
+              <Switch
+                checkedChildren={t('formFill.submit')}
+                unCheckedChildren={t('formFill.statusDraft')}
+                disabled={submissionMode === 'edit'
+                  ? !editingSubmission || !canSubmitSubmissionRecord(editingSubmission)
+                  : !canSubmitForTask(submissionTask)}
+              />
+            </Form.Item>
+          </Form>
+          <Space>
+            <Button onClick={closeSubmissionModal}>{t('formFill.cancel')}</Button>
+            {submissionMode === 'create' ? (
+              <Button loading={saving} onClick={() => handleSaveSubmission({ continueAdd: true })}>
+                {t('formFill.saveAndContinue')}
+              </Button>
+            ) : null}
+            <Button type="primary" loading={saving} onClick={() => handleSaveSubmission()}>{t('formFill.save')}</Button>
+          </Space>
+        </Card>
+      )}
+
       <Card styles={{ body: { padding: 16 } }}>
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Segmented
@@ -1950,49 +2004,6 @@ export default function FormFillPage() {
       </Modal>
 
       <Modal
-        title={submissionMode === 'edit' ? t('formFill.editSubmissionTitle') : t('formFill.newSubmissionTitle')}
-        open={submissionModalOpen}
-        onCancel={closeSubmissionModal}
-        onOk={() => handleSaveSubmission()}
-        confirmLoading={saving}
-        destroyOnHidden
-        footer={(_, { OkBtn, CancelBtn }) => (
-          <Space>
-            <CancelBtn />
-            {submissionMode === 'create' ? (
-              <Button loading={saving} onClick={() => handleSaveSubmission({ continueAdd: true })}>
-                {t('formFill.saveAndContinue')}
-              </Button>
-            ) : null}
-            <OkBtn />
-          </Space>
-        )}
-      >
-        <Form form={submissionForm} layout="vertical">
-          <Form.Item name="task_id" label={t('formFill.fillTask')} rules={[{ required: true, message: t('formFill.selectFillTask') }]}>
-            <Select
-              options={submissionMode === 'create' ? runningTaskOptions : taskOptions}
-              disabled={submissionMode === 'edit'}
-              onChange={(value) => loadSubmissionSchema(value)}
-            />
-          </Form.Item>
-          <Form.Item name="folder_id" label={t('formFill.colFillScope')} rules={[{ required: true, message: t('formFill.selectFillScope') }]}>
-            <Select options={submissionFolderOptions} disabled={submissionMode === 'edit'} />
-          </Form.Item>
-          <FormSchemaRenderer schema={submissionSchema} />
-          <Form.Item name="submit" label={t('formFill.submitStatus')} valuePropName="checked">
-            <Switch
-              checkedChildren={t('formFill.submit')}
-              unCheckedChildren={t('formFill.statusDraft')}
-              disabled={submissionMode === 'edit'
-                ? !editingSubmission || !canSubmitSubmissionRecord(editingSubmission)
-                : !canSubmitForTask(submissionTask)}
-            />
-          </Form.Item>
-        </Form>
-      </Modal>
-
-      <Modal
         title={reviewAction === 'approve' ? t('formFill.reviewApproveTitle') : t('formFill.reviewReturnTitle')}
         open={reviewModalOpen}
         onCancel={() => setReviewModalOpen(false)}
@@ -2014,6 +2025,7 @@ export default function FormFillPage() {
           schema={(reviewDetail?.form_schema || null) as FormSchema | null}
           diff={(reviewDetail?.diff || null) as any}
           validation={(reviewDetail?.validation_result || null) as any}
+          showTechnical
         />
         <Form form={reviewForm} layout="vertical">
           <Form.Item name="comment" label={t('formFill.reviewComment')}>
