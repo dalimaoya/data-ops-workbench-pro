@@ -208,6 +208,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_form_task_period_columns_migration(cur)
         _run_license_grant_migration(cur)
         _run_p5_multirow_migration(cur)
+        _run_fillcore_storage_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -292,6 +293,19 @@ def _run_p5_multirow_migration(cur: sqlite3.Cursor) -> None:
     if _migration_applied(cur, key):
         return
     _add_column_if_missing(cur, "field_change_log", "submission_row_id", "INTEGER")
+    _record_migration(cur, key)
+
+
+def _run_fillcore_storage_migration(cur: sqlite3.Cursor) -> None:
+    """填报核心重构 P-A1: add provenance columns so a form can land data in a platform-created
+    collection table (采集库) or an admin-chosen DB, not only an already-onboarded business table.
+    Defaults preserve baseline ('managed' / 'onboarded'), so existing forms/tables are unchanged.
+    Idempotent + ledger-tracked."""
+    key = "fillcore_storage_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "project_form", "storage_mode", "VARCHAR(32) NOT NULL DEFAULT 'managed'")
+    _add_column_if_missing(cur, "table_config", "origin", "VARCHAR(32) NOT NULL DEFAULT 'onboarded'")
     _record_migration(cur, key)
 
 

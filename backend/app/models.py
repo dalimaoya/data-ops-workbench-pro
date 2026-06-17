@@ -127,6 +127,13 @@ class ProjectForm(AuditMixin, Base):
     current_version_id = Column(Integer, nullable=True)
     design_mode = Column(String(16), nullable=False, default="schema")
     multi_row_enabled = Column(SmallInteger, nullable=False, default=0)
+    # 填报核心重构(P-A1): how the form's backing table came to be / data lands.
+    #   managed = related to an already-onboarded business table (回写业务表, baseline)
+    #   collect = platform created a collection table in the designated 采集库
+    #   create  = platform created a table in an admin-chosen datasource/db
+    # collect/create still bind table_config_id (table is created+onboarded before the
+    # form row is inserted), so existing managed flow is unchanged when storage_mode='managed'.
+    storage_mode = Column(String(32), nullable=False, default="managed")
 
 
 class FormFillTask(AuditMixin, Base):
@@ -227,6 +234,13 @@ class TableConfig(AuditMixin, Base):
     last_structure_check_at = Column(DateTime, nullable=True)
     last_sync_at = Column(DateTime, nullable=True)
     remark = Column(String(500), nullable=True)
+    # 填报核心重构(P-A1): provenance of the physical table.
+    #   onboarded  = an existing remote table registered as-is (baseline behaviour)
+    #   collection = platform CREATEd this table in the designated 采集库 for a form
+    #   created    = platform CREATEd this table in an admin-chosen datasource/db
+    # Platform-owned (collection/created) tables may have their structure edited by the
+    # platform; onboarded business tables stay structure-read-only.
+    origin = Column(String(32), nullable=False, default="onboarded")
 
 
 # ── 3. field_config ──
