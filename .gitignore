@@ -23,6 +23,11 @@ frontend/dist/
 # Build artifacts
 backend/web/
 *.spec
+*.log
+nuitka-build*.log
+
+# Claude Code harness config + workflow scratch (含本机 dev JWT_SECRET,不入产品仓)
+.claude/
 
 # IDE
 .idea/
