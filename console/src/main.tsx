@@ -13,6 +13,7 @@ import { FillTabsProvider } from './context/FillTabsContext';
 import App from './App';
 import './utils/toast'; // 全局 message.config(maxCount:1)防 toast 堆叠
 import './index.css';
+import './styles/skin.css'; // 皮肤层(质感);删此行即回 AntD 默认皮
 
 dayjs.locale('zh-cn');
 

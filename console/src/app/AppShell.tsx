@@ -34,10 +34,13 @@ export default function AppShell() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={216} theme="dark">
-        <div style={{ height: 56, display: 'flex', alignItems: 'center', gap: 10, padding: '0 18px', color: '#fff', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-          <div style={{ width: 26, height: 26, borderRadius: 6, background: '#3b5bdb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 15 }}>填</div>
-          <span style={{ fontSize: 15, fontWeight: 500, whiteSpace: 'nowrap' }}>数据填报控制台</span>
+      <Sider width={240} theme="dark">
+        <div style={{ height: 64, display: 'flex', alignItems: 'center', gap: 11, padding: '0 16px', color: '#fff', overflow: 'hidden', whiteSpace: 'nowrap', borderBottom: '1px solid rgba(255,255,255,.08)' }}>
+          <div style={{ width: 34, height: 34, borderRadius: 12, background: 'linear-gradient(145deg,#2f7cff,#0ea5b7)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 16, flexShrink: 0, boxShadow: '0 8px 20px rgba(31,100,232,.35), inset 0 1px 0 rgba(255,255,255,.4)' }}>填</div>
+          <div style={{ lineHeight: 1.25, minWidth: 0 }}>
+            <div style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap' }}>智能数据填报管理平台</div>
+            <div style={{ fontSize: 11, color: '#8fb0d5', marginTop: 2, whiteSpace: 'nowrap' }}>Smart Data Reporting</div>
+          </div>
         </div>
         <Menu
           theme="dark"
@@ -50,7 +53,7 @@ export default function AppShell() {
       </Sider>
 
       <Layout>
-        <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '0 20px', borderBottom: '1px solid #f0f0f0', flexWrap: 'nowrap', overflow: 'hidden' }}>
+        <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '0 20px', flexWrap: 'nowrap', overflow: 'hidden' }}>
           <Typography.Text strong style={{ fontSize: 16, whiteSpace: 'nowrap' }}>{title}</Typography.Text>
           <Space size={16} style={{ flexShrink: 0 }}>
             <Space size={6}>
@@ -74,7 +77,7 @@ export default function AppShell() {
             </Space>
             <Dropdown menu={{ items: [{ key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: logout }] }}>
               <Space size={8} style={{ cursor: 'pointer' }}>
-                <Avatar size="small" icon={<UserOutlined />} style={{ background: '#3b5bdb' }} />
+                <Avatar size="small" icon={<UserOutlined />} style={{ background: 'linear-gradient(135deg,#2f7cff,#0ea5b7)' }} />
                 <span style={{ fontSize: 13 }}>{user?.display_name ?? user?.username ?? 'admin'}</span>
                 <DownOutlined style={{ fontSize: 10, color: 'rgba(0,0,0,0.45)' }} />
               </Space>
