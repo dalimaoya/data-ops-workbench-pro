@@ -76,3 +76,14 @@ body {
 
 /* ---- Tag 胶囊化 ---- */
 .ant-tag { border-radius: 999px; }
+
+/* ---- 表格皮肤(P1):渐变表头 + 斑马 + 悬停(全局;若误伤可改 .skin-table 作用域) ---- */
+.ant-table-thead > tr > th.ant-table-cell {
+  background: linear-gradient(180deg, #fbfdff, #f4f8fe) !important;
+  color: #52657d !important;
+  font-weight: 700;
+}
+.ant-table-tbody > tr:nth-child(2n) > td { background: #fbfdff; }
+.ant-table-tbody > tr.ant-table-row:hover > td { background: #f3f8ff !important; }
+/* 填报台账锁定行始终灰底,压过斑马(放在斑马之后,等权靠源序生效) */
+.ant-table-tbody > tr.ledger-locked > td { background: #fafafa !important; }
