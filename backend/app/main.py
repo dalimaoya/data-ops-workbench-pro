@@ -174,8 +174,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="数据运维工作台",
-    description="Data Ops Workbench API",
+    title="智能数据填报管理平台",
+    description="Smart Data Reporting Platform API",
     version="0.1.0",
     lifespan=lifespan,
 )
