@@ -87,3 +87,15 @@ body {
 .ant-table-tbody > tr.ant-table-row:hover > td { background: #f3f8ff !important; }
 /* 填报台账锁定行始终灰底,压过斑马(放在斑马之后,等权靠源序生效) */
 .ant-table-tbody > tr.ledger-locked > td { background: #fafafa !important; }
+
+/* ---- 填报 sheet 质感(P2):Excel 风外框 + 可编辑单元格浅蓝 + 聚焦蓝光圈 ---- */
+.fill-sheet .ant-table { border-radius: 14px; }
+.fill-sheet .ant-input-outlined:not(:disabled) { background: #f8fbff; }
+.fill-sheet .ant-input-outlined:not(:disabled):hover { background: #fff; }
+.fill-sheet .ant-input-outlined:focus,
+.fill-sheet .ant-input-outlined:focus-within {
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(47, 124, 255, 0.1);
+}
+/* 锁定行内的 borderless 输入更"锁定"感 */
+.fill-sheet .ant-table-tbody > tr.ledger-locked .ant-input-disabled { color: #7b8798; }

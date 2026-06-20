@@ -1,19 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Drawer, Descriptions, Progress, Table, Tag, Space, Button, Typography, Statistic, Row, Col, Skeleton, App } from 'antd';
+import { Drawer, Descriptions, Progress, Space, Button, Typography, Statistic, Row, Col, Skeleton, App } from 'antd';
 import { NotificationOutlined } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
 import { fetchTaskProgress } from '../../api';
-import type { TaskProgress, DeptProgress, DeptFillStatus } from '../../api/types';
+import type { TaskProgress } from '../../api/types';
 import SubmissionDetailDrawer from '../filling/SubmissionDetailDrawer';
-
-const STATUS: Record<DeptFillStatus, { label: string; color: string }> = {
-  pending: { label: '未填报', color: 'default' },
-  draft: { label: '填写中', color: 'blue' },
-  submitted: { label: '待审核', color: 'gold' },
-  approved: { label: '已审核', color: 'cyan' },
-  written_back: { label: '已完成', color: 'green' },
-  overdue: { label: '逾期未交', color: 'red' },
-};
+import { DeptMatrix } from '../../components/DeptMatrix';
 
 interface Props {
   open: boolean;
@@ -33,22 +24,6 @@ export default function TaskProgressDrawer({ open, taskIds, taskName, onClose }:
       fetchTaskProgress(taskIds).then(setData);
     }
   }, [open, taskIds]);
-
-  const columns: ColumnsType<DeptProgress> = [
-    { title: '部门', dataIndex: 'folder_name', render: (v) => <span style={{ fontWeight: 500 }}>{v}</span> },
-    { title: '状态', dataIndex: 'status', render: (v: DeptFillStatus) => <Tag color={STATUS[v].color}>{STATUS[v].label}</Tag> },
-    { title: '填报人', dataIndex: 'submitter', render: (v) => v ?? <Typography.Text type="secondary">—</Typography.Text> },
-    { title: '提交时间', dataIndex: 'submitted_at', render: (v) => v ? <Typography.Text type="secondary">{v}</Typography.Text> : <Typography.Text type="secondary">—</Typography.Text> },
-    {
-      title: '操作', key: 'op', width: 150,
-      render: (_, r) => {
-        const done = r.status === 'written_back' || r.status === 'approved';
-        return done
-          ? <Button size="small" type="link" onClick={() => r.submission_id != null ? setDetailId(r.submission_id) : message.info('无提交记录')}>查看提交</Button>
-          : <Button size="small" type="link" icon={<NotificationOutlined />} onClick={() => message.success(`已向「${r.folder_name}」催办`)}>催办</Button>;
-      },
-    },
-  ];
 
   return (
     <Drawer title={`任务进度 · ${taskName}`} open={open} onClose={onClose} size="large">
@@ -85,7 +60,11 @@ export default function TaskProgressDrawer({ open, taskIds, taskName, onClose }:
               <Typography.Text strong>分部门完成情况</Typography.Text>
               <Button size="small" icon={<NotificationOutlined />} onClick={() => message.success('已向所有未完成部门催办')}>一键催办未完成</Button>
             </Space>
-            <Table rowKey="folder_id" dataSource={data.departments} columns={columns} pagination={false} size="small" />
+            <DeptMatrix
+              depts={data.departments}
+              onView={(d) => d.submission_id != null ? setDetailId(d.submission_id) : message.info('无提交记录')}
+              onRemind={(d) => message.success(`已向「${d.folder_name}」催办`)}
+            />
           </div>
         </Space>
       )}

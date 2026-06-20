@@ -211,7 +211,9 @@ export default function FormFillPanel({ form }: { form: FormItem }) {
         </Space>
       </Space>
 
-      <Table rowKey="_id" dataSource={rows} columns={columns} pagination={false} size="small" scroll={{ x: 'max-content' }} rowClassName={(r) => (r._locked ? 'ledger-locked' : '')} />
+      <div className="fill-sheet">
+        <Table rowKey="_id" dataSource={rows} columns={columns} pagination={false} size="small" bordered scroll={{ x: 'max-content' }} rowClassName={(r) => (r._locked ? 'ledger-locked' : '')} />
+      </div>
     </Space>
   );
 }
