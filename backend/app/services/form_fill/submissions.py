@@ -143,6 +143,7 @@ def create_project_form(
     remark: Optional[str] = None,
     storage_mode: str = "managed",
     collection: Optional[dict[str, Any]] = None,
+    multi_row_enabled: bool = False,
 ) -> ProjectForm:
     resolved_project_id = resolve_project_id(db, project_id)
     storage_mode = (storage_mode or "managed").strip().lower()
@@ -205,6 +206,7 @@ def create_project_form(
         status=status,
         remark=remark,
         storage_mode=storage_mode,
+        multi_row_enabled=1 if multi_row_enabled else 0,
         created_by=_username(user),
         updated_by=_username(user),
     )

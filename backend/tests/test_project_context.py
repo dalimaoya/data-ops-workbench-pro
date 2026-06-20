@@ -19,6 +19,7 @@ from app.services.project_context import (
     DEFAULT_FOLDER_PATH,
     DEFAULT_PROJECT_CODE,
     DEFAULT_PROJECT_ID,
+    bind_project_resource,
     ensure_default_project,
     run_project_compat_migration,
 )
@@ -43,6 +44,46 @@ def test_ensure_default_project_creates_root_folder():
                 ProjectFolder.path == DEFAULT_FOLDER_PATH,
             ).one()
             assert folder.folder_name == "默认目录"
+        finally:
+            db.close()
+
+
+def test_bind_project_resource_folder_set_preserve_and_clear():
+    """folder_id 给真值=归类;给 None=保留现有归类(只刷别名);clear_folder=显式移出(未归类)。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        db = _session_factory(Path(tmp))()
+        try:
+            project = ensure_default_project(db)
+            db.commit()
+            sub = ProjectFolder(project_id=project.id, parent_id=None, folder_name="住建局",
+                                folder_type="data", path="/sub-uuid/", sort_no=0)
+            db.add(sub)
+            db.flush()
+
+            # 1) 归入子目录
+            bind_project_resource(db, project_id=project.id, resource_type="table_config",
+                                  resource_id=999, display_name="t1", folder_id=sub.id)
+            db.flush()
+            binding = db.query(ProjectResourceBinding).filter(
+                ProjectResourceBinding.resource_type == "table_config",
+                ProjectResourceBinding.resource_id == 999,
+            ).one()
+            assert binding.folder_id == sub.id
+
+            # 2) folder_id=None 不改归类(只更新 display_name)——避免改别名时误清归类
+            bind_project_resource(db, project_id=project.id, resource_type="table_config",
+                                  resource_id=999, display_name="t2", folder_id=None)
+            db.flush()
+            db.refresh(binding)
+            assert binding.folder_id == sub.id
+            assert binding.display_name == "t2"
+
+            # 3) clear_folder=True 显式移出目录 → 未归类(folder_id=None,不再落到根目录)
+            bind_project_resource(db, project_id=project.id, resource_type="table_config",
+                                  resource_id=999, clear_folder=True)
+            db.flush()
+            db.refresh(binding)
+            assert binding.folder_id is None
         finally:
             db.close()
 

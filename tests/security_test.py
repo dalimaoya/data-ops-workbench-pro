@@ -120,7 +120,7 @@ for username, pw_hash in rows:
         has_legacy = True
         legacy_users.append(username)
 
-report("2.1", "bcrypt 哈希函数可用", True)  # passlib[bcrypt] in requirements
+report("2.1", "bcrypt 哈希函数可用", True)  # bcrypt(app.utils.auth 直接调用)
 
 from app.utils.auth import hash_password, verify_password, needs_password_migration
 

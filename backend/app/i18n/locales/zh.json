@@ -239,6 +239,11 @@
   "form_fill.writeback_backup_required": "请先生成回写前备份",
   "form_fill.writeback_preview_not_executable": "当前预演结果不支持执行回写",
   "form_fill.writeback_execute_failed": "执行填报回写失败：{error}",
+  "form_fill.undo_need_written_back": "仅已回写的提交可撤销回写",
+  "form_fill.undo_no_batch": "缺少回写批次，无法撤销",
+  "form_fill.undo_log_not_found": "找不到原回写记录",
+  "form_fill.undo_no_changes": "无变更记录可撤销",
+  "form_fill.undo_failed": "撤销填报回写失败：{error}",
   "form_fill.writeback_no_insert_fields": "没有可写入字段",
   "form_fill.writeback_no_update_fields": "没有可更新字段",
   "form_fill.writeback_missing_pk": "缺少更新定位主键",
@@ -436,5 +441,6 @@
   "form_fill.invalid_storage_mode": "表单数据落点类型不合法：{mode}",
   "form_fill.collection_create_admin_only": "平台采集/指定库建表会创建物理表，仅管理员可操作",
   "form_fill.table_config_required": "关联纳管表方式必须选择一张已纳管的表",
-  "form_fill.no_collection_store": "尚未配置采集库，请管理员先在数据源中把某个库标记为采集库"
+  "form_fill.no_collection_store": "尚未配置采集库，请管理员先在数据源中把某个库标记为采集库",
+  "project.not_found": "项目不存在"
 }

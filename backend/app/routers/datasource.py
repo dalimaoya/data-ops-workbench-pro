@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.capability import require_capability, Capability
 from app.models import DatasourceConfig, TableConfig, FieldConfig, _now_bjt
 from app.schemas.datasource import (
     DatasourceCreate, DatasourceUpdate, DatasourceOut,
@@ -413,7 +414,8 @@ def api_test_connection(body: TestConnectionRequest):
     return TestConnectionResponse(success=ok, message=msg)
 
 
-@router.post("/{ds_id}/test", response_model=TestConnectionResponse)
+@router.post("/{ds_id}/test", response_model=TestConnectionResponse,
+             dependencies=[require_capability(Capability.DATASOURCE_TEST)])
 def test_existing_datasource(ds_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
     _check_ds_permission(db, user, ds_id)
     row = db.query(DatasourceConfig).filter(

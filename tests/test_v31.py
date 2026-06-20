@@ -420,14 +420,13 @@ if task_id:
 # 2.10 Non-admin access (test with operator)
 print("\n  --- 权限控制 ---")
 try:
-    # Reset operator password  
-    from passlib.context import CryptContext
-    pwd_ctx = CryptContext(schemes=['bcrypt'], deprecated='auto')
+    # Reset operator password (用项目自带的 bcrypt 哈希,不再依赖 passlib)
+    from app.utils.auth import hash_password
     db2 = SessionLocal()
     from app.models import UserAccount
     op_user = db2.query(UserAccount).filter(UserAccount.username=='operator').first()
     if op_user:
-        op_user.password_hash = pwd_ctx.hash('Operator123!')
+        op_user.password_hash = hash_password('Operator123!')
         db2.commit()
     db2.close()
 

@@ -149,9 +149,15 @@ def bind_project_resource(
     resource_id: int,
     display_name: Optional[str] = None,
     folder_id: Optional[int] = None,
+    clear_folder: bool = False,
     operator: str = "system",
 ) -> None:
-    """Create or update a project resource binding without changing ownership."""
+    """Create or update a project resource binding without changing ownership.
+
+    folder_id=None means "leave the existing folder untouched" (so callers that only
+    refresh display_name don't accidentally unclassify). To explicitly move a resource
+    out of any folder (未归类), pass clear_folder=True.
+    """
     existing = db.query(ProjectResourceBinding).filter(
         ProjectResourceBinding.project_id == project_id,
         ProjectResourceBinding.resource_type == resource_type,
@@ -161,14 +167,16 @@ def bind_project_resource(
     if existing:
         if display_name is not None:
             existing.display_name = display_name
-        if folder_id is not None:
+        if clear_folder:
+            existing.folder_id = None
+        elif folder_id is not None:
             existing.folder_id = folder_id
         existing.updated_by = operator
         existing.updated_at = _now_bjt()
         return
     db.add(ProjectResourceBinding(
         project_id=project_id,
-        folder_id=folder_id,
+        folder_id=None if clear_folder else folder_id,
         resource_type=resource_type,
         resource_id=resource_id,
         display_name=display_name,

@@ -16,11 +16,13 @@ from app.services.data_export import (
     ExportTaskFileNotFoundError,
     ExportTaskNotFoundError,
     ExportTaskNotReadyError,
+    create_batch_export_task,
     create_export_task,
     execute_batch_export,
     execute_template_export,
     get_export_task_download,
     list_export_task_items,
+    run_async_batch_export_task,
     run_async_export_task,
 )
 from app.services.data_read import get_export_info
@@ -113,6 +115,46 @@ def create_async_export_action(
             "operator_user": get_username(user),
             "unlocked": unlocked,
             "export_dir": export_dir,
+        },
+        daemon=True,
+    )
+    worker.start()
+    return {
+        "task_id": task.task_id,
+        "status": "processing",
+        "message": t("data_maintenance.export_task_created"),
+    }
+
+
+def create_async_batch_export_action(
+    db: Session,
+    *,
+    table_config_ids: list[int],
+    export_dir: str,
+    user,
+) -> dict:
+    if not table_config_ids:
+        raise MaintenanceExportActionError(t("data_maintenance.no_tables_selected"), status_code=400)
+    if len(table_config_ids) > 20:
+        raise MaintenanceExportActionError(t("data_maintenance.too_many_tables"), status_code=400)
+    first = None
+    for table_config_id in table_config_ids:
+        tc = _get_table_config(db, table_config_id, user)  # 逐表权限校验
+        if first is None:
+            first = tc
+    task = create_batch_export_task(
+        db,
+        table_config=first,
+        table_config_ids=table_config_ids,
+        operator_user=get_username(user),
+    )
+    worker = threading.Thread(
+        target=run_async_batch_export_task,
+        kwargs={
+            "task_id": task.task_id,
+            "table_config_ids": table_config_ids,
+            "export_dir": export_dir,
+            "operator_user": get_username(user),
         },
         daemon=True,
     )

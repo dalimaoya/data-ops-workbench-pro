@@ -496,6 +496,8 @@ class SystemOperationLog(Base):
     request_params_json = Column(Text, nullable=True)
     operator_user = Column(String(64), nullable=False)
     operator_ip = Column(String(64), nullable=True)
+    # 授权依据留痕:中间件审计记录该路由要求的 require_capability cap key(吸收自 smart-data-platform)
+    authz_cap_key = Column(String(255), nullable=True)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
 
 

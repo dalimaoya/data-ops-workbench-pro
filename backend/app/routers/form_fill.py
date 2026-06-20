@@ -22,6 +22,7 @@ from app.services.form_fill import (
     decide_batch_approval,
     execute_form_batch_writeback,
     execute_submission_writeback,
+    undo_submission_writeback,
     form_to_item,
     get_form_batch,
     list_form_batches,
@@ -85,6 +86,7 @@ class ProjectFormCreateRequest(BaseModel):
     submit_mode: str = "review_writeback"
     status: str = "draft"
     remark: Optional[str] = None
+    multi_row_enabled: bool = False
 
 
 class FormTaskCreateRequest(BaseModel):
@@ -203,6 +205,7 @@ def api_create_project_form(
             remark=body.remark,
             storage_mode=body.storage_mode,
             collection=body.collection.model_dump() if body.collection else None,
+            multi_row_enabled=body.multi_row_enabled,
         )
         log_operation(
             db,
@@ -680,6 +683,27 @@ def api_execute_submission_writeback(
             db,
             submission_id=submission_id,
             operation_type="执行填报回写",
+            exc=exc,
+            user=user,
+        )
+        _raise_form_error(exc)
+
+
+@router.post("/submissions/{submission_id}/undo-writeback")
+def api_undo_submission_writeback(
+    submission_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = undo_submission_writeback(db, user=user, submission_id=submission_id)
+        db.commit()
+        return submission_to_item(row, db=db, user=user)
+    except FormFillError as exc:
+        _log_failed_submission_action(
+            db,
+            submission_id=submission_id,
+            operation_type="撤销填报回写",
             exc=exc,
             user=user,
         )

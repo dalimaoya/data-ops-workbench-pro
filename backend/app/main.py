@@ -18,6 +18,9 @@ from app.routers import license as license_router
 from app.routers import dashboard as dashboard_router
 from app.routers import users as users_router
 from app.routers import projects as projects_router
+from app.routers import capabilities as capabilities_router
+from app.capability.startup import sync_registry_to_db
+from app.audit import AuditMiddleware
 from app.routers import plugins as plugins_router
 from app.utils.auth import init_default_admin
 from app.utils.security_middleware import SecurityHeadersMiddleware, check_rate_limit
@@ -36,6 +39,30 @@ async def lifespan(app: FastAPI):
 
     # Create all tables on startup
     Base.metadata.create_all(bind=engine)
+    # Capability:把硬编码 registry 同步进 capability_status(新表已由 create_all 建好)
+    try:
+        with SessionLocal() as _cap_db:
+            sync_registry_to_db(_cap_db)
+    except Exception as _ce:
+        logging.getLogger("startup").warning("capability registry sync: %s", _ce)
+    # Audit:给已有库的 system_operation_log 补 authz_cap_key 列(新库由 create_all 已含)
+    try:
+        import sqlite3 as _sqlite3
+        _db_path = os.path.join(
+            os.environ.get('DATA_OPS_DATA_DIR', os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'data')),
+            'platform.db',
+        )
+        if os.path.exists(_db_path):
+            _conn = _sqlite3.connect(_db_path)
+            _cur = _conn.cursor()
+            _cur.execute("PRAGMA table_info(system_operation_log)")
+            _cols = {row[1] for row in _cur.fetchall()}
+            if _cols and 'authz_cap_key' not in _cols:
+                _cur.execute("ALTER TABLE system_operation_log ADD COLUMN authz_cap_key VARCHAR(255)")
+                _conn.commit()
+            _conn.close()
+    except Exception as _ae:
+        logging.getLogger("startup").warning("audit authz_cap_key migration: %s", _ae)
     startup_state.set_stage("initializing_db", 15)
 
     # Run v3.6 migration (idempotent) — add last_login_at, rename readonly→viewer
@@ -172,6 +199,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 系统级审计中间件:核心写接口自动落 operation_log(吸收自 smart-data-platform)。
+# 必须加在 GZip 之前(=内层于 GZip),这样它 peek 到的是未压缩 JSON,不破坏 gzip 响应。
+app.add_middleware(AuditMiddleware)
+
 # GZip compression for faster page loads (2.1MB JS → ~600KB)
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
@@ -253,6 +284,7 @@ app.include_router(data_review.router)
 app.include_router(form_approvals.router)
 app.include_router(users_router.router)
 app.include_router(projects_router.router)
+app.include_router(capabilities_router.router)
 app.include_router(plugins_router.router)
 app.include_router(network_status_router.router)
 app.include_router(activation_router.router)

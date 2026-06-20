@@ -78,6 +78,7 @@ class TableConfigUpdate(BaseModel):
 class TableConfigOut(BaseModel):
     id: int
     project_id: Optional[int] = None
+    folder_id: Optional[int] = None  # 来自 ProjectResourceBinding(库表纳管目录归类)
     table_config_code: str
     datasource_id: int
     db_name: Optional[str] = None

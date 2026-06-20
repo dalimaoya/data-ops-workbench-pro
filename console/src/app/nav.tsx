@@ -1,0 +1,69 @@
+import {
+  AppstoreOutlined, DatabaseOutlined, FormOutlined, ScheduleOutlined,
+  FileTextOutlined, SettingOutlined,
+} from '@ant-design/icons';
+import type { ReactNode } from 'react';
+
+export interface NavLeaf {
+  key: string; // 路由 path
+  label: string;
+}
+export interface NavGroup {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  disabled?: boolean;
+  children?: NavLeaf[];
+}
+
+// 左侧导航:本期聚焦前 4 个模块;日志/系统设置占位但禁用。
+export const NAV: NavGroup[] = [
+  {
+    key: 'project-space', label: '项目空间', icon: <AppstoreOutlined />,
+    children: [
+      { key: '/project-space/overview', label: '项目总览' },
+      { key: '/project-space/projects', label: '项目列表' },
+    ],
+  },
+  {
+    key: 'data', label: '数据管理', icon: <DatabaseOutlined />,
+    children: [
+      { key: '/data/datasources', label: '数据源管理' },
+      { key: '/data/tables', label: '库表管理' },
+    ],
+  },
+  {
+    key: 'filling', label: '填报管理', icon: <FormOutlined />,
+    children: [
+      { key: '/filling/forms', label: '表单' },
+      { key: '/filling/workbench', label: '填报工作台' },
+      { key: '/filling/records', label: '填报记录' },
+    ],
+  },
+  {
+    key: 'tasks', label: '任务管理', icon: <ScheduleOutlined />,
+    children: [
+      { key: '/tasks', label: '任务列表' },
+    ],
+  },
+  { key: 'logs', label: '日志管理', icon: <FileTextOutlined />, disabled: true },
+  {
+    key: 'settings', label: '系统设置', icon: <SettingOutlined />,
+    children: [
+      { key: '/system/capabilities', label: '能力开关' },
+    ],
+  },
+];
+
+// 路由 path -> 页面标题/面包屑(用于 Header 标题)
+export const TITLES: Record<string, string> = {
+  '/project-space/overview': '项目总览',
+  '/project-space/projects': '项目列表',
+  '/data/datasources': '数据源管理',
+  '/data/tables': '库表管理',
+  '/filling/forms': '表单管理',
+  '/filling/workbench': '填报工作台',
+  '/filling/records': '填报记录',
+  '/tasks': '任务管理',
+  '/system/capabilities': '能力开关',
+};

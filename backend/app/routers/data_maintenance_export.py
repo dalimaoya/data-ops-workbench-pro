@@ -13,6 +13,7 @@ from app.database import get_db
 from app.models import UserAccount
 from app.services.maintenance_export_actions import (
     MaintenanceExportActionError,
+    create_async_batch_export_action,
     create_async_export_action,
     execute_batch_export_action,
     execute_template_export_action,
@@ -132,6 +133,24 @@ def download_export_task(
         media_type=download.media_type,
         filename=download.file_name,
     )
+
+
+@router.post("/async-batch-export")
+def async_batch_export(
+    body: BatchExportRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    """批量导出(异步任务,打包 zip);用 /export-tasks 轮询、/export-tasks/{id}/download 下载。"""
+    try:
+        return create_async_batch_export_action(
+            db,
+            table_config_ids=body.table_config_ids,
+            export_dir=EXPORT_DIR,
+            user=user,
+        )
+    except MaintenanceExportActionError as exc:
+        raise HTTPException(exc.status_code, str(exc))
 
 
 @router.post("/batch-export")

@@ -179,8 +179,6 @@ python -m nuitka \
   --include-package=anyio._backends \
   --include-package=sniffio \
   --include-package=pymysql \
-  --include-package=passlib \
-  --include-package=passlib.handlers \
   --include-package=jose \
   --include-package=bcrypt \
   --include-package=cryptography \

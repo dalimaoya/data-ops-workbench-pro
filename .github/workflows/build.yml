@@ -86,11 +86,7 @@ jobs:
             --hidden-import jose \
             --hidden-import httpx \
             --hidden-import openpyxl \
-            --hidden-import passlib.handlers.bcrypt \
-            --hidden-import passlib.handlers.des_crypt \
-            --hidden-import passlib.handlers.pbkdf2 \
-            --hidden-import passlib.handlers.sha2_crypt \
-            --collect-submodules passlib \
+            --hidden-import bcrypt \
             --collect-submodules fastapi \
             --collect-submodules pydantic \
             app_entry.py
@@ -194,11 +190,7 @@ jobs:
             --hidden-import jose `
             --hidden-import httpx `
             --hidden-import openpyxl `
-            --hidden-import passlib.handlers.bcrypt `
-            --hidden-import passlib.handlers.des_crypt `
-            --hidden-import passlib.handlers.pbkdf2 `
-            --hidden-import passlib.handlers.sha2_crypt `
-            --collect-submodules passlib `
+            --hidden-import bcrypt `
             --collect-submodules fastapi `
             --collect-submodules pydantic `
             app_entry.py

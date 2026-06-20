@@ -16,6 +16,8 @@ from app.models import (
     DatasourceConfig,
     ExportTask,
     FieldConfig,
+    ProjectFolder,
+    ProjectResourceBinding,
     TableConfig,
     TemplateExportLog,
     UserAccount,
@@ -257,9 +259,11 @@ def get_export_task_download(db: Session, *, task_id: str) -> ExportTaskDownload
         raise ExportTaskNotReadyError(task.status)
     if not task.file_path or not os.path.isfile(task.file_path):
         raise ExportTaskFileNotFoundError(task_id)
+    file_name = task.file_name or "export.xlsx"
     return ExportTaskDownload(
         file_path=task.file_path,
-        file_name=task.file_name or "export.xlsx",
+        file_name=file_name,
+        media_type="application/zip" if file_name.lower().endswith(".zip") else ExportTaskDownload.media_type,
     )
 
 
@@ -339,6 +343,114 @@ def run_async_export_task(
         db.close()
 
 
+def create_batch_export_task(
+    db: Session,
+    *,
+    table_config: TableConfig,
+    table_config_ids: list[int],
+    operator_user: str,
+) -> ExportTask:
+    """Create an async task row for a multi-table (zip) export. The task is
+    anchored to the first selected table; the full id list is stashed in filters."""
+    task = ExportTask(
+        project_id=table_config.project_id,
+        task_id=generate_batch_no("BETK"),
+        table_config_id=table_config.id,
+        datasource_id=table_config.datasource_id,
+        export_type="batch",
+        export_filters_json=json.dumps({"batch": True, "table_config_ids": table_config_ids}, ensure_ascii=False),
+        status="processing",
+        operator_user=operator_user,
+    )
+    db.add(task)
+    db.flush()
+    log_operation(
+        db, "数据维护", "创建批量导出任务", "success",
+        target_id=table_config.id, target_code=task.task_id, target_name=table_config.table_name,
+        message="创建批量导出任务 %s，共 %d 张表" % (task.task_id, len(table_config_ids)),
+        operator=operator_user, project_id=table_config.project_id,
+    )
+    db.commit()
+    return task
+
+
+def run_async_batch_export_task(
+    *,
+    task_id: str,
+    table_config_ids: list[int],
+    export_dir: str,
+    operator_user: str,
+) -> None:
+    db = SessionLocal()
+    try:
+        task = db.query(ExportTask).filter(ExportTask.task_id == task_id).first()
+        if not task:
+            return
+        result = execute_batch_export(
+            db,
+            table_config_ids=table_config_ids,
+            export_dir=export_dir,
+            operator_user=operator_user,
+            user_role=None,
+        )
+        if not result.exported_files:
+            _mark_export_task_failed(
+                db, task,
+                t("data_maintenance.all_export_failed", error=json.dumps(result.errors, ensure_ascii=False))[:1000],
+            )
+            return
+        task.status = "completed"
+        task.row_count = len(result.exported_files)
+        task.file_name = result.zip_name
+        task.file_path = result.zip_path
+        task.finished_at = _now_bjt()
+        _notify_export_task_result(
+            db,
+            operator_user=operator_user,
+            title="批量导出完成",
+            message="批量导出已完成，共 %d 张表打包" % len(result.exported_files),
+            ntype="success",
+        )
+        db.commit()
+    except Exception as exc:
+        task = db.query(ExportTask).filter(ExportTask.task_id == task_id).first()
+        if task:
+            _mark_export_task_failed(db, task, str(exc)[:1000])
+    finally:
+        db.close()
+
+
+def _zip_safe_segment(name: str) -> str:
+    """清掉路径/文件名里的非法字符,用于 zip 内的目录/文件名段。"""
+    for ch in ("/", "\\", ":", "*", "?", '"', "<", ">", "|"):
+        name = (name or "").replace(ch, "_")
+    return name.strip() or "_"
+
+
+def _table_folder_name(db: Session, table_config: TableConfig) -> str:
+    """库表归属目录名(走 ProjectResourceBinding);未归类返回「未归类」。"""
+    binding = db.query(ProjectResourceBinding).filter(
+        ProjectResourceBinding.resource_type == "table_config",
+        ProjectResourceBinding.resource_id == table_config.id,
+        ProjectResourceBinding.is_deleted == 0,
+    ).first()
+    if binding and binding.folder_id:
+        folder = db.query(ProjectFolder).filter(ProjectFolder.id == binding.folder_id).first()
+        if folder:
+            return folder.folder_name
+    return "未归类"
+
+
+def _friendly_export_name(table_config: TableConfig) -> str:
+    """zip 内单表文件名:中文名_物理表名.xlsx(中文名缺/同名时只用物理名)。"""
+    alias = table_config.table_alias or ""
+    if alias and alias != table_config.table_name:
+        base = f"{alias}_{table_config.table_name}"
+    else:
+        base = table_config.table_name
+    return f"{_zip_safe_segment(base)}.xlsx"
+
+
 def execute_batch_export(
     db: Session,
     *,
@@ -351,6 +463,9 @@ def execute_batch_export(
     zip_name = "batch_export_%s.zip" % zip_batch
     zip_path = os.path.join(export_dir, zip_name)
     result = BatchExportResult(zip_name=zip_name, zip_path=zip_path)
+
+    # 跟踪每张表的 (导出文件, 目录名, 友好文件名),用于 zip 内按目录分文件夹 + 中文名
+    export_meta: list[tuple[str, str, str]] = []
 
     for table_config_id in table_config_ids:
         try:
@@ -394,13 +509,25 @@ def execute_batch_export(
                 commit=False,
             )
             result.exported_files.append(exported.file_path)
+            export_meta.append((
+                exported.file_path,
+                _table_folder_name(db, table_config),
+                _friendly_export_name(table_config),
+            ))
         except Exception as exc:
             result.errors.append({"table_config_id": table_config_id, "error": str(exc)})
 
     if result.exported_files:
+        # 多个不同目录 → zip 内按目录分文件夹;否则平铺。文件名用中文友好名。
+        use_subdirs = len({m[1] for m in export_meta}) > 1
+        seen: set[str] = set()
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zip_file:
-            for file_path in result.exported_files:
-                zip_file.write(file_path, os.path.basename(file_path))
+            for file_path, folder_name, inner in export_meta:
+                arc = f"{_zip_safe_segment(folder_name)}/{inner}" if use_subdirs else inner
+                while arc in seen:  # 防重名
+                    arc = f"{arc[:-5]}_1.xlsx"
+                seen.add(arc)
+                zip_file.write(file_path, arc)
     _record_batch_export_operation(
         db,
         result=result,

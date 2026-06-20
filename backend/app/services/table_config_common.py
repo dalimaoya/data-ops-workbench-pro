@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.i18n import t
-from app.models import DatasourceConfig, FieldConfig, TableConfig, UserAccount, _now_bjt
+from app.models import DatasourceConfig, FieldConfig, ProjectResourceBinding, TableConfig, UserAccount, _now_bjt
 from app.schemas.table_config import TableConfigOut
 from app.utils.permissions import get_permitted_datasource_ids
 
@@ -51,4 +51,10 @@ def enrich_table_config_out(db: Session, row: TableConfig) -> TableConfigOut:
     out.field_count = db.query(FieldConfig).filter(
         FieldConfig.table_config_id == row.id, FieldConfig.is_deleted == 0
     ).count()
+    binding = db.query(ProjectResourceBinding).filter(
+        ProjectResourceBinding.resource_type == "table_config",
+        ProjectResourceBinding.resource_id == row.id,
+        ProjectResourceBinding.is_deleted == 0,
+    ).first()
+    out.folder_id = binding.folder_id if binding else None
     return out

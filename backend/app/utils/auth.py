@@ -7,10 +7,10 @@ import secrets
 from datetime import datetime, timedelta
 from typing import Optional
 
+import bcrypt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from jose import JWTError, jwt
-from passlib.context import CryptContext
 from sqlalchemy.orm import Session
 
 from app.database import get_db, DATA_DIR
@@ -71,16 +71,19 @@ security = HTTPBearer(auto_error=False)
 # Password Hashing with bcrypt
 # ─────────────────────────────────────────────
 
-# bcrypt context for new passwords
-_pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-
 # Legacy salt for SHA256 migration
 _LEGACY_SALT = "data-ops-workbench-salt"
 
 
+def _bcrypt_secret(password: str) -> bytes:
+    """bcrypt 单次最多处理 72 字节;超长按字节截断(与历史 passlib 行为一致,
+    保证旧 hash 仍可校验)。"""
+    return password.encode("utf-8")[:72]
+
+
 def hash_password(password: str) -> str:
-    """Hash a password using bcrypt."""
-    return _pwd_context.hash(password)
+    """Hash a password using bcrypt (rounds=12)."""
+    return bcrypt.hashpw(_bcrypt_secret(password), bcrypt.gensalt(rounds=12)).decode("utf-8")
 
 
 def _legacy_hash(password: str) -> str:
@@ -90,14 +93,17 @@ def _legacy_hash(password: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     """Verify a password against a hash.
-    
+
     Supports both bcrypt and legacy SHA256 hashes.
     For legacy hashes, returns True but the caller should trigger migration.
     """
     # Try bcrypt first (bcrypt hashes start with $2b$ or $2a$)
     if hashed.startswith(("$2b$", "$2a$", "$2y$")):
-        return _pwd_context.verify(plain, hashed)
-    
+        try:
+            return bcrypt.checkpw(_bcrypt_secret(plain), hashed.encode("utf-8"))
+        except (ValueError, TypeError):
+            return False
+
     # Legacy SHA256 check
     return _legacy_hash(plain) == hashed
 

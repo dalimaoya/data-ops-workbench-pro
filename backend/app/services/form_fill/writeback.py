@@ -9,11 +9,13 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     DatasourceConfig,
+    FieldChangeLog,
     FieldConfig,
     FormSubmission,
     ProjectForm,
     TableConfig,
     UserAccount,
+    WritebackLog,
     _now_bjt,
 )
 from app.services.db_ops import exec_sql, placeholder, qualified_table, quote_col
@@ -342,6 +344,166 @@ def execute_submission_writeback(
     row.updated_by = _username(user)
     row.updated_at = finished_at
     _sync_assignee_on_submission(db, task, row, new_status="written_back")
+    return row
+
+
+def _same_value(current: Any, recorded: Any) -> bool:
+    """比较业务表当前值 与 回写时记录的 new_value(FieldChangeLog 存的是字符串/None)。"""
+    cur = None if current is None else str(current)
+    rec = None if recorded is None else str(recorded)
+    if (cur is None or cur == "") and (rec is None or rec == ""):
+        return True
+    return cur == rec
+
+
+def undo_submission_writeback(
+    db: Session,
+    *,
+    user: UserAccount,
+    submission_id: int,
+) -> FormSubmission:
+    """撤销单次填报回写:按 FieldChangeLog 把改过的行还原到回写前
+    (update→还原 old_value;insert→删除该行)。本次回写后又被改动的行会跳过,
+    避免覆盖他人改动。撤销本身记一条反向 WritebackLog 以便追溯。"""
+    row = get_form_submission(db, user=user, submission_id=submission_id)
+    _ensure_folder_action(db, user, row.project_id, row.folder_id, "writeback")
+    if row.status != "written_back":
+        raise FormFillError(t("form_fill.undo_need_written_back"))
+    batch_no = row.writeback_batch_no
+    if not batch_no:
+        raise FormFillError(t("form_fill.undo_no_batch"))
+    wb = (
+        db.query(WritebackLog)
+        .filter(WritebackLog.writeback_batch_no == batch_no)
+        .order_by(WritebackLog.id.desc())
+        .first()
+    )
+    if wb is None:
+        raise FormFillError(t("form_fill.undo_log_not_found"))
+    changes = db.query(FieldChangeLog).filter(FieldChangeLog.writeback_log_id == wb.id).all()
+    if not changes:
+        raise FormFillError(t("form_fill.undo_no_changes"))
+
+    form = db.query(ProjectForm).filter(ProjectForm.id == row.form_id, ProjectForm.is_deleted == 0).first()
+    if form is None:
+        raise FormFillError(t("form_fill.form_not_found"), 404)
+    table_config = db.query(TableConfig).filter(
+        TableConfig.id == form.table_config_id, TableConfig.is_deleted == 0,
+    ).first()
+    if table_config is None:
+        raise FormFillError(t("form_fill.table_not_found"), 404)
+    datasource = db.query(DatasourceConfig).filter(
+        DatasourceConfig.id == table_config.datasource_id,
+        DatasourceConfig.is_deleted == 0,
+        DatasourceConfig.status == "enabled",
+    ).first()
+    if datasource is None:
+        raise FormFillError(t("form_fill.datasource_not_found_or_disabled"), 404)
+    fields = db.query(FieldConfig).filter(
+        FieldConfig.table_config_id == table_config.id, FieldConfig.is_deleted == 0,
+    ).order_by(FieldConfig.field_order_no.asc()).all()
+
+    pk_fields = _primary_key_fields(table_config, fields)
+    db_type = datasource.db_type
+    groups: dict[str, list[FieldChangeLog]] = {}
+    for c in changes:
+        groups.setdefault(c.row_pk_value or "", []).append(c)
+
+    started_at = _now_bjt()
+    reverted_logs: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
+    reverted_rows = 0
+    deleted_rows = 0
+    conn = None
+    try:
+        conn = _open_connection(datasource, table_config, decrypt_password(datasource.password_encrypted))
+        cur = conn.cursor()
+        table_qt = qualified_table(db_type, table_config.table_name, table_config.schema_name)
+        ph = placeholder(db_type)
+        for pk_value, items in groups.items():
+            parts = pk_value.split("|") if pk_value else []
+            if not pk_fields or not pk_value or pk_value == "auto" or len(parts) != len(pk_fields):
+                skipped.append({"row_pk_value": pk_value, "reason": "主键缺失或自增未记录,无法精确撤销"})
+                continue
+            where_sql = " AND ".join(f"{quote_col(db_type, f)} = {ph}" for f in pk_fields)
+            if items[0].change_type == "insert":
+                exec_sql(cur, db_type, f"DELETE FROM {table_qt} WHERE {where_sql}", parts)
+                deleted_rows += 1
+                reverted_logs.extend({
+                    "row_pk_value": pk_value, "field_name": c.field_name,
+                    "old_value": c.new_value, "new_value": None, "change_type": "delete",
+                } for c in items)
+            else:
+                sel_cols = ", ".join(quote_col(db_type, c.field_name) for c in items)
+                exec_sql(cur, db_type, f"SELECT {sel_cols} FROM {table_qt} WHERE {where_sql}", parts)
+                cur_row = cur.fetchone()
+                if cur_row is None:
+                    skipped.append({"row_pk_value": pk_value, "reason": "目标行已不存在"})
+                    continue
+                conflict = next(
+                    (c.field_name for idx, c in enumerate(items) if not _same_value(cur_row[idx], c.new_value)),
+                    None,
+                )
+                if conflict is not None:
+                    skipped.append({"row_pk_value": pk_value, "reason": f"该行在本次回写后又被改动(字段 {conflict}),已跳过"})
+                    continue
+                set_sql = ", ".join(f"{quote_col(db_type, c.field_name)} = {ph}" for c in items)
+                exec_sql(cur, db_type, f"UPDATE {table_qt} SET {set_sql} WHERE {where_sql}", [c.old_value for c in items] + parts)
+                reverted_rows += 1
+                reverted_logs.extend({
+                    "row_pk_value": pk_value, "field_name": c.field_name,
+                    "old_value": c.new_value, "new_value": c.old_value, "change_type": "update",
+                } for c in items)
+        conn.commit()
+    except FormFillError:
+        if conn:
+            conn.rollback()
+        raise
+    except Exception as exc:
+        if conn:
+            conn.rollback()
+        raise FormFillError(t("form_fill.undo_failed", error=exc)) from exc
+    finally:
+        if conn:
+            conn.close()
+
+    finished_at = _now_bjt()
+    undo_batch = generate_batch_no("FFUNDO")
+    record_writeback_activity(
+        db,
+        table_config,
+        writeback_batch_no=undo_batch,
+        backup_version_no="",
+        total_row_count=len(groups),
+        success_row_count=reverted_rows + deleted_rows,
+        failed_row_count=0,
+        updated_row_count=reverted_rows,
+        deleted_row_count=deleted_rows,
+        skipped_row_count=len(skipped),
+        status="success" if not skipped else "partial",
+        message=f"撤销填报回写:还原 {reverted_rows} 行 / 删除 {deleted_rows} 行 / 跳过 {len(skipped)}(原批次 {batch_no},提交 {row.submission_code})",
+        change_logs=reverted_logs,
+        operator_user=_username(user),
+        started_at=started_at,
+        finished_at=finished_at,
+        operation_module="填报管理",
+        operation_type="撤销填报回写",
+        operation_message=f"撤销回写 原批次={batch_no} 提交={row.submission_code} 还原{reverted_rows}/删除{deleted_rows}/跳过{len(skipped)}",
+    )
+
+    diff = _json_loads(row.diff_json, {})
+    diff["undo"] = {
+        "undo_batch_no": undo_batch,
+        "original_batch_no": batch_no,
+        "reverted_rows": reverted_rows,
+        "deleted_rows": deleted_rows,
+        "skipped": skipped,
+        "at": finished_at.isoformat(),
+    }
+    row.status = "approved"
+    row.diff_json = _json_dumps(diff)
+    row.updated_by = _username(user)
+    row.updated_at = finished_at
     return row
 
 

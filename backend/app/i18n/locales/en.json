@@ -239,6 +239,11 @@
   "form_fill.writeback_backup_required": "Please prepare a pre-writeback backup first",
   "form_fill.writeback_preview_not_executable": "The current preview result does not support executing writeback",
   "form_fill.writeback_execute_failed": "Failed to execute form writeback: {error}",
+  "form_fill.undo_need_written_back": "Only written-back submissions can undo their writeback",
+  "form_fill.undo_no_batch": "Missing writeback batch; cannot undo",
+  "form_fill.undo_log_not_found": "Original writeback record not found",
+  "form_fill.undo_no_changes": "No change records to undo",
+  "form_fill.undo_failed": "Failed to undo form writeback: {error}",
   "form_fill.writeback_no_insert_fields": "No fields to write",
   "form_fill.writeback_no_update_fields": "No fields to update",
   "form_fill.writeback_missing_pk": "Missing primary key for update",
@@ -436,5 +441,6 @@
   "form_fill.invalid_storage_mode": "Invalid form storage mode: {mode}",
   "form_fill.collection_create_admin_only": "Platform-collection / create-in-DB creates a physical table; admin only",
   "form_fill.table_config_required": "The relate-to-managed-table mode requires choosing an onboarded table",
-  "form_fill.no_collection_store": "No 采集库 configured — an admin must first mark a datasource as the collection store"
+  "form_fill.no_collection_store": "No 采集库 configured — an admin must first mark a datasource as the collection store",
+  "project.not_found": "Project not found"
 }

@@ -1,0 +1,52 @@
+name: CI
+
+# 回归门禁(吸收自 smart-data-platform 的 "不绿不打包" 思路):
+#   每次 push / PR 跑后端 pytest 全量 + console 前端 tsc/build,挡住红的提交。
+#   与 release.yml(打 v* tag 才触发 Nuitka 出包)正交,互不影响。
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  backend-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend deps
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: pytest fail-fast gate
+        working-directory: backend
+        env:
+          JWT_SECRET: ci-test-secret
+          DATA_OPS_DATA_DIR: ${{ runner.temp }}/dataops-data
+        run: |
+          mkdir -p "$DATA_OPS_DATA_DIR"
+          pytest tests/ -q --maxfail=1
+
+  console-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install & build console (tsc -b + vite build)
+        working-directory: console
+        run: |
+          npm install
+          npm run build

@@ -31,7 +31,8 @@ from app.models import (
     ProjectForm,
     TableConfig,
 )
-from app.services.db_ops import qualified_table
+from app.services.db_ops import exec_sql, qualified_table, quote_col
+from app.services.data_read import _is_integer_type
 from app.services.online_write_ops import _open_connection
 from app.services.table_backup import (
     cleanup_unrecorded_table_backup,
@@ -40,8 +41,8 @@ from app.services.table_backup import (
 )
 from app.services.writeback_recording import record_writeback_activity
 
-from ._common import FormFillError, _json_loads, _now_bjt
-from .writeback import _build_writeback_preview, _execute_form_insert, _execute_form_update
+from ._common import FormFillError, _is_empty, _json_loads, _now_bjt
+from .writeback import _build_writeback_preview, _execute_form_insert, _execute_form_update, _primary_key_fields
 
 
 # ── S1: per-row pure logic (preview build -> executor dispatch -> audit anchor) ──
@@ -66,12 +67,51 @@ def _resolve_insert_pk(cur, preview: dict, data: dict, row: FormSubmissionRow) -
     return str(last) if last else f"row_uid:{row.row_uid}"
 
 
+def _single_integer_pk(table_config: TableConfig, fields: list[FieldConfig]) -> str | None:
+    """Return the field_name of a single-column integer primary key, else None
+    (composite or non-integer PKs are not auto-assigned — the filler must supply them)."""
+    pks = _primary_key_fields(table_config, fields)
+    if len(pks) != 1:
+        return None
+    pk_field = next((f for f in fields if f.field_name == pks[0]), None)
+    if not pk_field or not _is_integer_type(pk_field.db_data_type):
+        return None
+    return pks[0]
+
+
+def _build_pk_allocator(cur, *, db_type: str, table_qt: str, table_config: TableConfig,
+                        fields: list[FieldConfig], rows: list[FormSubmissionRow]) -> dict | None:
+    """For a single integer PK, seed an in-memory counter at MAX(pk) so new (insert) rows
+    that leave the PK blank get MAX+1, MAX+2 … assigned sequentially during writeback.
+    Returns None when there is no integer PK or no insert row needs one (e.g. all updates,
+    or the filler supplied PK values), so existing DB-auto-increment behavior is untouched."""
+    pk_field = _single_integer_pk(table_config, fields)
+    if not pk_field:
+        return None
+    needs = any(
+        row.row_pk_value in (None, "") and _is_empty(_json_loads(row.data_json, {}).get(pk_field))
+        for row in rows
+    )
+    if not needs:
+        return None
+    exec_sql(cur, db_type, f"SELECT MAX({quote_col(db_type, pk_field)}) FROM {table_qt}", [])
+    found = cur.fetchone()
+    seed = int(found[0]) if found and found[0] is not None else 0
+    return {"field": pk_field, "next": seed}
+
+
 def _run_one_row(cur, *, db_type: str, table_qt: str, fields: list[FieldConfig],
-                 table_config: TableConfig, schema: dict, row: FormSubmissionRow) -> dict:
+                 table_config: TableConfig, schema: dict, row: FormSubmissionRow,
+                 pk_alloc: dict | None = None) -> dict:
     """Execute one row: build preview -> dispatch insert/update -> inject submission_row_id
     audit anchor + backfill row_pk_value. Does NOT swallow exceptions — the caller decides
     per partial_policy. Returns {change_logs, kind, new_pk}."""
     data = _json_loads(row.data_json, {})
+    # 数字递增主键自动分配:新增行(row_pk_value 空=insert)且单列整数主键留空时,
+    # 平台顺序分配 MAX+1,使其无论该列是否真·AUTO_INCREMENT 都能插入。
+    if pk_alloc and row.row_pk_value in (None, "") and _is_empty(data.get(pk_alloc["field"])):
+        pk_alloc["next"] += 1
+        data[pk_alloc["field"]] = str(pk_alloc["next"])
     validation = _json_loads(row.validation_result_json, {"valid": True})
     preview = _build_writeback_preview(
         table_config=table_config, fields=fields, schema=schema, data=data, validation=validation,
@@ -147,12 +187,16 @@ def execute_batch_writeback(
         # internal connection churn can then roll back, leaving SQLAlchemy believing the
         # value is already persisted (so it is never re-written). outcomes carries the
         # per-row result forward; the rows are touched once, just before db.commit().
+        # seed numeric-PK auto-assignment once, on the same cursor/txn as the inserts
+        pk_alloc = _build_pk_allocator(cur, db_type=db_type, table_qt=table_qt,
+                                       table_config=table_config, fields=fields, rows=rows)
+
         outcomes: list[tuple] = []  # (row, ok, kind, new_pk, error)
         for row in rows:
             if policy == "allow_partial":
                 try:
                     res = _run_one_row(cur, db_type=db_type, table_qt=table_qt, fields=fields,
-                                       table_config=table_config, schema=schema, row=row)
+                                       table_config=table_config, schema=schema, row=row, pk_alloc=pk_alloc)
                     conn.commit()  # each successful row is its own committed business txn
                 except Exception as exc:
                     conn.rollback()  # roll back ONLY this row's uncommitted write
@@ -162,7 +206,7 @@ def execute_batch_writeback(
                     continue
             else:  # all_or_nothing — no commit inside the loop; first failure aborts the batch
                 res = _run_one_row(cur, db_type=db_type, table_qt=table_qt, fields=fields,
-                                   table_config=table_config, schema=schema, row=row)
+                                   table_config=table_config, schema=schema, row=row, pk_alloc=pk_alloc)
 
             change_logs.extend(res["change_logs"])
             if res["kind"] == "insert":

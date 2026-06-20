@@ -174,7 +174,12 @@ def update_managed_table(tc_id: int, body: object, db: Session, user: UserAccoun
     for k, v in updates.items():
         setattr(row, k, v)
     row.project_id = resolve_project_id(db, row.project_id)
-    resolved_folder_id = resolve_folder_id(db, row.project_id, folder_id) if folder_provided else None
+    # 归类语义:给真值→归入该目录(不存在落根);显式给 null→移出目录=未归类;
+    # 没给 folder_id(只改别名等)→ 不动现有归类。
+    clear_folder = folder_provided and not folder_id
+    resolved_folder_id = (
+        resolve_folder_id(db, row.project_id, folder_id) if (folder_provided and folder_id) else None
+    )
     row.updated_by = user.username
     row.updated_at = _now_bjt()
     row.config_version = row.config_version + 1
@@ -182,6 +187,7 @@ def update_managed_table(tc_id: int, body: object, db: Session, user: UserAccoun
         db,
         project_id=row.project_id,
         folder_id=resolved_folder_id,
+        clear_folder=clear_folder,
         resource_type="table_config",
         resource_id=row.id,
         display_name=row.table_alias or row.table_name,
