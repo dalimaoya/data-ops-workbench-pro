@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智能数据填报管理平台</title>
+  <style>
+    :root{
+      --bg:#eef4fb;
+      --panel:#ffffff;
+      --panel-soft:#f8fbff;
+      --panel-blue:#f3f8ff;
+      --line:#d9e5f3;
+      --line2:#edf2f8;
+      --text:#102033;
+      --text2:#30435d;
+      --muted:#66758a;
+      --muted2:#96a4b7;
+      --blue:#1f64e8;
+      --blue2:#0d4ec5;
+      --blue3:#e8f1ff;
+      --cyan:#0ea5b7;
+      --green:#16a34a;
+      --orange:#f59e0b;
+      --red:#ef4444;
+      --purple:#7c3aed;
+      --nav:#06172b;
+      --nav2:#0b2545;
+      --shadow:0 22px 58px rgba(17, 43, 83, .16), 0 2px 0 rgba(255,255,255,.65) inset;
+      --shadow2:0 12px 28px rgba(18, 47, 92, .08), 0 1px 0 rgba(255,255,255,.85) inset;
+      --shadow3:0 7px 18px rgba(20, 50, 90, .07);
+      --radius:18px;
+      --radius2:13px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;color:var(--text);overflow:hidden;}
+    body:before{content:"";position:fixed;inset:0;pointer-events:none;background-image:radial-gradient(rgba(24,74,140,.09) 1px, transparent 1px);background-size:22px 22px;mask-image:linear-gradient(180deg,rgba(0,0,0,.65),transparent 72%)}
+    .stage{height:100vh;padding:0;position:relative;overflow:hidden;background:
+      radial-gradient(circle at 13% 6%, rgba(31,100,232,.16), transparent 27%),
+      radial-gradient(circle at 88% 2%, rgba(14,165,183,.14), transparent 25%),
+      radial-gradient(circle at 72% 92%, rgba(124,58,237,.08), transparent 30%),
+      linear-gradient(180deg,#f8fbff 0%,#edf4fc 42%,#e8f0fa 100%);
+    }
+    .stage:after{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid rgba(255,255,255,.45);box-shadow:inset 0 0 70px rgba(255,255,255,.34)}
+    .shell{position:relative;z-index:1;width:100vw;height:100vh;min-height:0;margin:0;border:1px solid rgba(205,220,240,.78);border-radius:22px;overflow:hidden;display:grid;grid-template-columns:256px 1fr;background:#fff;box-shadow:0 22px 62px rgba(28,54,92,.14);}
+    .shell:before{content:"";position:absolute;inset:0;pointer-events:none;border:1px solid rgba(255,255,255,.58);border-radius:inherit;z-index:5}
+    .sidebar{position:relative;background:
+      radial-gradient(circle at 18% 0%, rgba(47,124,255,.26), transparent 28%),
+      radial-gradient(circle at 88% 12%, rgba(14,165,183,.16), transparent 24%),
+      linear-gradient(180deg,var(--nav2) 0%,var(--nav) 58%,#04101f 100%);color:#dbeafe;display:flex;flex-direction:column;min-width:0;}
+    .sidebar:after{content:"";position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),linear-gradient(90deg,rgba(255,255,255,.025) 1px, transparent 1px);background-size:26px 26px;mask-image:linear-gradient(180deg,#000,rgba(0,0,0,.45));pointer-events:none}
+    .brand{height:70px;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid rgba(255,255,255,.09);position:relative;z-index:1}
+    .logo{position:relative;width:40px;height:40px;border-radius:14px;background:linear-gradient(145deg,#2f7cff 0%,#0ea5b7 100%);display:flex;align-items:center;justify-content:center;font-weight:850;color:#fff;box-shadow:0 12px 28px rgba(31,100,232,.38), inset 0 1px 0 rgba(255,255,255,.45);overflow:hidden}
+    .logo:after{content:"";position:absolute;left:-50%;top:-60%;width:80%;height:220%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.42),transparent);transform:rotate(25deg)}
+    .brand-title{font-weight:800;font-size:16px;letter-spacing:.2px;white-space:nowrap}.brand-sub{font-size:12px;color:#95b9e4;margin-top:4px}
+    .project-card{position:relative;z-index:1;margin:12px 12px 10px;border:1px solid rgba(255,255,255,.13);background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.045));border-radius:15px;padding:12px 13px;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+    .project-card .label{font-size:12px;color:#8fb0d5}.project-card .name{margin-top:7px;font-size:14px;color:#fff;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+    .seal-row{margin-top:11px;display:flex;gap:7px;flex-wrap:wrap}
+    .pill{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:999px;font-size:12px;border:1px solid transparent;white-space:nowrap;font-weight:550}.pill.blue{background:#eaf2ff;color:#1f64e8;border-color:#cfe0ff}.pill.green{background:#eaf8ef;color:#138a3d;border-color:#c7ebd4}.pill.orange{background:#fff5df;color:#c77700;border-color:#f8dfaa}.pill.red{background:#fff1f0;color:#d92d20;border-color:#ffd3cf}.pill.gray{background:#eef3f8;color:#52657d;border-color:#dbe4ef}.pill.cyan{background:#e7f8fb;color:#087889;border-color:#bfeaf0}.pill.dark{background:rgba(255,255,255,.09);color:#bdd2ea;border-color:rgba(255,255,255,.14)}.pill.purple{background:#f2ecff;color:#6d28d9;border-color:#ddd0ff}
+    .nav-section{position:relative;z-index:1;padding:6px 10px 12px;overflow:auto;scrollbar-width:thin;scrollbar-color:rgba(148,177,212,.28) transparent}.nav-section::-webkit-scrollbar{width:6px}.nav-section::-webkit-scrollbar-thumb{background:rgba(148,177,212,.28);border-radius:999px}.nav-group{margin:5px 0 8px}.nav-parent{height:34px;border-radius:12px;display:flex;align-items:center;gap:9px;padding:0 10px;color:#d7e8fb;font-weight:750;font-size:13px;letter-spacing:.1px;background:linear-gradient(90deg,rgba(255,255,255,.07),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.08);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}.nav-parent .chev{margin-left:auto;color:#7fa6d0;font-size:12px}.nav-children{position:relative;margin:5px 0 0 18px;padding:0 0 0 14px}.nav-children:before{content:"";position:absolute;left:4px;top:2px;bottom:4px;width:1px;background:linear-gradient(180deg,rgba(124,166,214,.55),rgba(124,166,214,.08))}.nav-leaf{position:relative;height:32px;border-radius:10px;display:flex;align-items:center;gap:9px;padding:0 10px;color:#a8bfd9;margin:2px 0;cursor:pointer;border:1px solid transparent;transition:.16s;font-size:13px}.nav-leaf:hover{background:rgba(255,255,255,.07);color:#fff;transform:translateX(1px)}.nav-leaf.active{background:linear-gradient(90deg,rgba(47,124,255,.98),rgba(17,90,207,.86));color:#fff;box-shadow:0 12px 26px rgba(31,100,232,.28), inset 0 1px 0 rgba(255,255,255,.24);font-weight:760}.nav-leaf.active:before{content:"";position:absolute;left:-14px;top:7px;bottom:7px;width:4px;border-radius:999px;background:#67e8f9;box-shadow:0 0 16px rgba(103,232,249,.88)}.nav-group.active .nav-parent{background:linear-gradient(90deg,rgba(31,100,232,.18),rgba(14,165,183,.08));border-color:rgba(103,232,249,.2);color:#fff}.nav-icon{width:18px;text-align:center;opacity:.95}.leaf-dot{width:5px;height:5px;border-radius:50%;background:#5e86b4;box-shadow:0 0 0 3px rgba(94,134,180,.08)}.nav-leaf.active .leaf-dot{background:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.18)}.sidebar-bottom{position:relative;z-index:1;margin-top:auto;padding:12px;border-top:1px solid rgba(255,255,255,.08)}.audit-mini{border-radius:15px;padding:13px;background:linear-gradient(180deg,rgba(14,165,183,.13),rgba(31,100,232,.08));border:1px solid rgba(14,165,183,.24);font-size:12px;color:#c4edf2;line-height:1.75;box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+    .main{display:grid;grid-template-rows:70px 1fr;min-width:0;background:linear-gradient(180deg,#f5f8fc,#eef4fb)}
+    .topbar{position:relative;background:rgba(255,255,255,.9);backdrop-filter:blur(16px);border-bottom:1px solid rgba(212,224,240,.86);display:flex;align-items:center;justify-content:space-between;padding:0 18px;gap:14px;box-shadow:0 1px 0 rgba(255,255,255,.8) inset}.topbar:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:1px;background:linear-gradient(90deg,transparent,rgba(31,100,232,.26),transparent)}
+    .crumb{display:flex;flex-direction:column;gap:5px;min-width:0}.crumb-top{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}.crumb-title{font-size:20px;font-weight:820;letter-spacing:.1px}.top-actions{display:flex;align-items:center;gap:12px;white-space:nowrap}.search{height:37px;width:292px;border:1px solid var(--line);background:#f8fbff;border-radius:999px;display:flex;align-items:center;padding:0 13px;color:var(--muted);font-size:13px;box-shadow:inset 0 1px 4px rgba(32,66,108,.04)}.btn{height:35px;padding:0 14px;border-radius:11px;border:1px solid var(--line);background:linear-gradient(180deg,#fff,#f8fbff);display:inline-flex;align-items:center;gap:7px;color:#23364d;font-size:13px;cursor:pointer;box-shadow:0 1px 0 rgba(255,255,255,.8) inset;transition:.15s}.btn:hover{border-color:#bad1ee;box-shadow:0 8px 18px rgba(31,100,232,.08)}.btn.primary{background:linear-gradient(135deg,var(--blue),var(--blue2));color:#fff;border-color:#1f64e8;box-shadow:0 9px 20px rgba(31,100,232,.24), inset 0 1px 0 rgba(255,255,255,.22)}.avatar{width:35px;height:35px;border-radius:50%;background:linear-gradient(135deg,#dbeafe,#f0fbff);border:1px solid #cfe0ff;display:flex;align-items:center;justify-content:center;color:#1f64e8;font-weight:800;box-shadow:0 6px 16px rgba(31,100,232,.12)}
+    .content{padding:14px 16px 18px;overflow:auto}.page{display:none}.page.active{display:block}.grid{display:grid;gap:12px}.overview-grid{grid-template-columns:1.22fr .78fr}.kpi-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:12px}.card{position:relative;background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(255,255,255,.91));border:1px solid rgba(229,237,247,.96);border-radius:var(--radius);box-shadow:var(--shadow2);overflow:hidden}.card:before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:linear-gradient(90deg,rgba(255,255,255,.1),rgba(255,255,255,.9),rgba(255,255,255,.1));pointer-events:none}.card-pad{padding:16px}.card-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;gap:12px}.card-title h3{margin:0;font-size:16px;font-weight:790}.sub{font-size:12px;color:var(--muted);line-height:1.55}.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:var(--green);box-shadow:0 0 0 3px rgba(22,163,74,.12)}.dot.blue{background:var(--blue);box-shadow:0 0 0 3px rgba(31,100,232,.12)}.dot.orange{background:var(--orange);box-shadow:0 0 0 3px rgba(245,158,11,.14)}.dot.red{background:var(--red);box-shadow:0 0 0 3px rgba(239,68,68,.13)}.dot.cyan{background:var(--cyan);box-shadow:0 0 0 3px rgba(14,165,183,.13)}
+    .hero{margin-bottom:12px;display:grid;grid-template-columns:1fr 360px;gap:16px}.hero-main{min-height:130px;border-radius:20px;padding:20px 22px;background:
+      radial-gradient(circle at 78% 20%,rgba(103,232,249,.22),transparent 30%),
+      linear-gradient(135deg,#0d3d8f 0%,#145bd5 46%,#0b83a5 100%);color:#fff;box-shadow:0 16px 38px rgba(22,74,153,.22);position:relative;overflow:hidden}.hero-main:before{content:"";position:absolute;inset:0;background-image:linear-gradient(90deg,rgba(255,255,255,.08) 1px,transparent 1px),linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px);background-size:34px 34px;mask-image:linear-gradient(100deg,rgba(0,0,0,.2),rgba(0,0,0,.7))}.hero-main h2{position:relative;margin:0;font-size:23px;letter-spacing:.2px}.hero-main p{position:relative;margin:10px 0 16px;color:#d8ebff;font-size:13px;line-height:1.7;max-width:780px}.hero-badges{position:relative;display:flex;gap:8px;flex-wrap:wrap}.hero-side{padding:16px;border-radius:20px;background:linear-gradient(180deg,#fff,#f8fbff);border:1px solid rgba(217,229,243,.9);box-shadow:var(--shadow2)}.chain{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px}.chain-step{height:56px;border-radius:13px;background:#f4f8fe;border:1px solid #e3edf9;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px}.chain-step b{font-size:13px}.chain-step span{font-size:11px;color:var(--muted)}
+    .kpi{padding:16px;min-height:132px;position:relative;overflow:hidden;transition:.16s}.kpi:hover{transform:translateY(-1px);box-shadow:0 16px 32px rgba(18,47,92,.11)}.kpi:after{content:"";position:absolute;right:-28px;top:-32px;width:96px;height:96px;border-radius:50%;background:rgba(31,100,232,.08)}.kpi .name{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;position:relative}.icon-badge{width:34px;height:34px;border-radius:12px;background:linear-gradient(135deg,#eef5ff,#fff);border:1px solid #d8e6f8;display:flex;align-items:center;justify-content:center;color:var(--blue);box-shadow:0 6px 14px rgba(31,100,232,.09)}.kpi .value{font-size:31px;font-weight:850;margin-top:12px;letter-spacing:-.8px;position:relative}.kpi .foot{margin-top:10px;font-size:12px;color:var(--muted);display:flex;gap:8px;align-items:center;position:relative}.spark{position:absolute;right:16px;bottom:16px;display:flex;gap:3px;align-items:flex-end}.spark i{display:block;width:5px;border-radius:4px;background:linear-gradient(180deg,#99c2ff,#2f7cff);opacity:.72}.spark i:nth-child(1){height:14px}.spark i:nth-child(2){height:20px}.spark i:nth-child(3){height:12px}.spark i:nth-child(4){height:25px}.spark i:nth-child(5){height:18px}
+    .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}.flow-step{border:1px solid var(--line);border-radius:15px;background:linear-gradient(180deg,#fff,#f8fbff);padding:13px;position:relative;min-height:108px;box-shadow:0 7px 15px rgba(31,70,122,.04)}.flow-step:before{content:"";position:absolute;top:27px;right:-13px;width:13px;border-top:1px dashed #abc0d8}.flow-step:last-child:before{display:none}.flow-num{width:25px;height:25px;border-radius:9px;background:#eaf2ff;color:var(--blue);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:850;box-shadow:inset 0 1px 0 rgba(255,255,255,.8)}.flow-name{font-weight:760;margin-top:10px}.flow-note{font-size:12px;color:var(--muted);margin-top:5px;line-height:1.45}.chart{height:254px;display:flex;align-items:flex-end;gap:16px;padding:18px 12px 8px;border-radius:15px;background:linear-gradient(180deg,#f8fbff,#fff);border:1px solid var(--line2);position:relative}.chart:before{content:"";position:absolute;left:12px;right:12px;top:30%;border-top:1px dashed #d9e4f2;box-shadow:0 62px 0 #edf3fa}.bar{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;position:relative;z-index:1}.bar-fill{width:35px;border-radius:10px 10px 4px 4px;background:linear-gradient(180deg,#2f7cff 0%,#0ea5b7 100%);box-shadow:0 10px 18px rgba(47,124,255,.2), inset 0 1px 0 rgba(255,255,255,.35)}.bar span{font-size:12px;color:var(--muted)}.todo-list{display:flex;flex-direction:column;gap:10px}.todo{border:1px solid var(--line2);border-radius:14px;padding:12px 13px;background:linear-gradient(180deg,#fff,#fbfdff);display:flex;align-items:center;gap:12px;box-shadow:0 6px 12px rgba(17,43,83,.035)}.todo-main{flex:1;min-width:0}.todo-title{font-weight:700;font-size:14px}.todo-meta{font-size:12px;color:var(--muted);margin-top:5px}.todo-num{font-weight:850;font-size:18px;color:var(--blue)}
+    .two-col{display:grid;grid-template-columns:276px 1fr;gap:12px}.tree{padding:12px}.tree-row{height:38px;border-radius:11px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;font-size:13px;color:#31445c;margin:3px 0}.tree-row:hover{background:#f3f8ff}.tree-row.active{background:#eaf2ff;color:#1f64e8;font-weight:750;box-shadow:inset 3px 0 0 #2f7cff}.tree-row.child{padding-left:27px;color:#52657d}.toolbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:12px}.toolbar-left,.toolbar-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.input{height:35px;border:1px solid var(--line);border-radius:11px;background:#fff;padding:0 12px;color:var(--muted);font-size:13px;min-width:220px;display:flex;align-items:center;box-shadow:inset 0 1px 4px rgba(32,66,108,.04)}.table{width:100%;border-collapse:separate;border-spacing:0;border:1px solid var(--line2);border-radius:15px;overflow:hidden;background:#fff;box-shadow:0 1px 0 rgba(255,255,255,.9) inset}.table th{height:42px;background:linear-gradient(180deg,#fbfdff,#f4f8fe);color:#52657d;font-size:12px;text-align:left;padding:0 12px;border-bottom:1px solid var(--line2);font-weight:780}.table td{height:55px;padding:0 12px;border-bottom:1px solid var(--line2);font-size:13px}.table tr:nth-child(even) td{background:#fcfdff}.table tr:hover td{background:#f6faff}.table tr:last-child td{border-bottom:none}.strong{font-weight:750}.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;color:#52657d;font-size:12px}.health{display:flex;align-items:center;gap:7px}.metric-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px}.mini-metric{border:1px solid var(--line2);border-radius:14px;padding:11px;background:linear-gradient(180deg,#fff,#fbfdff);box-shadow:0 5px 13px rgba(18,47,92,.04)}.mini-metric .m1{font-size:12px;color:var(--muted)}.mini-metric .m2{font-size:21px;font-weight:850;margin-top:5px;letter-spacing:-.4px}
+    .sheet-wrap{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 10px 24px rgba(18,47,92,.06)}.sheet-top{height:50px;background:linear-gradient(180deg,#fbfdff,#f5f9ff);border-bottom:1px solid var(--line2);display:flex;align-items:center;justify-content:space-between;padding:0 14px}.sheet-grid{display:grid;grid-template-columns:52px repeat(6,1fr) 108px;min-width:940px}.sheet-head,.sheet-cell{border-right:1px solid var(--line2);border-bottom:1px solid var(--line2);min-height:43px;display:flex;align-items:center;padding:0 10px;font-size:13px}.sheet-head{background:#fbfdff;color:#52657d;font-weight:780;font-size:12px;position:relative}.sheet-head:after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:#dfeaf7}.sheet-cell input{border:1px solid transparent;background:transparent;width:100%;height:30px;border-radius:8px;padding:0 8px;font-size:13px;color:#23364d}.sheet-cell input.editing{border-color:#a8c7ff;background:#f8fbff;box-shadow:0 0 0 3px rgba(47,124,255,.08)}.sheet-cell.locked{background:#fafafa;color:#7b8798}.sheet-cell.warn input{border-color:#ffc7c2;background:#fff7f6;box-shadow:0 0 0 3px rgba(239,68,68,.08)}.side-panel{padding:16px}.diff-row{display:flex;align-items:center;justify-content:space-between;border:1px solid var(--line2);border-radius:13px;padding:11px 12px;margin-top:10px;background:linear-gradient(180deg,#fff,#fbfdff)}.progress-line{height:8px;border-radius:999px;background:#e6eef8;overflow:hidden}.progress-line b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#2f7cff,#0ea5b7);box-shadow:0 0 14px rgba(14,165,183,.25)}.safe-list{display:flex;flex-direction:column;gap:9px;margin-top:14px}.safe-item{display:flex;align-items:center;gap:9px;color:#30435d;font-size:13px}.dept-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.dept-card{position:relative;border:1px solid var(--line2);border-radius:15px;background:linear-gradient(180deg,#fff,#fbfdff);padding:13px;box-shadow:0 6px 14px rgba(18,47,92,.045);overflow:hidden}.dept-card:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:#2f7cff}.dept-card.warn:before{background:var(--orange)}.dept-card.done:before{background:var(--green)}.dept-card.danger:before{background:var(--red)}.dept-card h4{margin:0 0 8px;font-size:14px}.stat-row{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:8px}.watermark{display:none}.screen-tabs{display:flex;gap:6px;background:#eef4fb;border-radius:13px;padding:4px;border:1px solid #dfe9f5}.screen-tab{height:31px;padding:0 12px;border-radius:10px;border:none;background:transparent;color:#52657d;cursor:pointer}.screen-tab.active{background:#fff;color:#1f64e8;box-shadow:0 5px 14px rgba(31,100,232,.09);font-weight:750}.divider{height:1px;background:linear-gradient(90deg,transparent,#dfe8f4,transparent);margin:14px 0}
+    @media(max-width:1100px){.shell{grid-template-columns:236px 1fr}.kpi-grid{grid-template-columns:repeat(2,1fr)}.overview-grid,.two-col,.hero{grid-template-columns:1fr}.top-actions .search{display:none}.flow{grid-template-columns:1fr 1fr}.dept-grid{grid-template-columns:1fr 1fr}.metric-strip{grid-template-columns:repeat(2,1fr)}}
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="logo">填</div>
+          <div><div class="brand-title">智能数据填报管理平台</div><div class="brand-sub">Smart Data Reporting</div></div>
+        </div>
+        <div class="project-card">
+          <div class="label">当前项目空间</div>
+          <div class="name"><span>十三师新星市 IOC</span><span>⌄</span></div>
+          <div class="seal-row"><span class="pill dark">多项目隔离</span><span class="pill dark">审计启用</span></div>
+        </div>
+        <div class="nav-section">
+          <div class="nav-group active" data-group="project-space">
+            <div class="nav-parent"><span class="nav-icon">▦</span><span>项目空间</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf active" data-page="overview" data-module="项目空间" data-title="项目总览"><span class="leaf-dot"></span><span>项目总览</span></div>
+              <div class="nav-leaf" data-page="overview" data-module="项目空间" data-title="项目列表"><span class="leaf-dot"></span><span>项目列表</span></div>
+            </div>
+          </div>
+          <div class="nav-group" data-group="data">
+            <div class="nav-parent"><span class="nav-icon">◎</span><span>数据管理</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf" data-page="data" data-module="数据管理" data-title="数据源管理"><span class="leaf-dot"></span><span>数据源管理</span></div>
+              <div class="nav-leaf" data-page="data" data-module="数据管理" data-title="库表管理"><span class="leaf-dot"></span><span>库表管理</span></div>
+              <div class="nav-leaf" data-page="data" data-module="数据管理" data-title="字段配置"><span class="leaf-dot"></span><span>字段配置</span></div>
+              <div class="nav-leaf" data-page="data" data-module="数据管理" data-title="备份与回退"><span class="leaf-dot"></span><span>备份与回退</span></div>
+            </div>
+          </div>
+          <div class="nav-group" data-group="fill">
+            <div class="nav-parent"><span class="nav-icon">▤</span><span>填报管理</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf" data-page="fill" data-module="填报管理" data-title="表单管理"><span class="leaf-dot"></span><span>表单管理</span></div>
+              <div class="nav-leaf" data-page="fill" data-module="填报管理" data-title="填报工作台"><span class="leaf-dot"></span><span>填报工作台</span></div>
+              <div class="nav-leaf" data-page="fill" data-module="填报管理" data-title="填报记录"><span class="leaf-dot"></span><span>填报记录</span></div>
+            </div>
+          </div>
+          <div class="nav-group" data-group="task">
+            <div class="nav-parent"><span class="nav-icon">◉</span><span>任务管理</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf" data-page="task" data-module="任务管理" data-title="任务列表"><span class="leaf-dot"></span><span>任务列表</span></div>
+              <div class="nav-leaf" data-page="task" data-module="任务管理" data-title="任务进度"><span class="leaf-dot"></span><span>任务进度</span></div>
+            </div>
+          </div>
+          <div class="nav-group" data-group="logs">
+            <div class="nav-parent"><span class="nav-icon">☰</span><span>日志管理</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf" data-page="overview" data-module="日志管理" data-title="审计日志"><span class="leaf-dot"></span><span>审计日志</span></div>
+            </div>
+          </div>
+          <div class="nav-group" data-group="settings">
+            <div class="nav-parent"><span class="nav-icon">⚙</span><span>系统设置</span><span class="chev">⌄</span></div>
+            <div class="nav-children">
+              <div class="nav-leaf" data-page="overview" data-module="系统设置" data-title="能力开关"><span class="leaf-dot"></span><span>能力开关</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="sidebar-bottom">
+          <div class="audit-mini">
+            <b>受控写入保护中</b><br />
+            写前备份 · 差异预览 · 操作审计 · 能力开关均已启用
+          </div>
+        </div>
+      </aside>
+      <main class="main">
+        <header class="topbar">
+          <div class="crumb">
+            <div class="crumb-top"><span id="crumbModule">项目空间</span><span>/</span><span id="crumbName">项目总览</span></div>
+            <div class="crumb-title" id="pageTitle">项目总览</div>
+          </div>
+          <div class="top-actions">
+            <div class="search">⌕ 搜索表单 / 任务 / 库表 / 字段</div>
+            <button class="btn">导入模板</button>
+            <button class="btn primary">新建任务</button>
+            <div class="avatar">齐</div>
+          </div>
+        </header>
+        <section class="content">
+          <div class="page active" id="overview">
+            <div class="hero">
+              <div class="hero-main">
+                <h2>把 Excel 式填报纳入受控数据回写链路</h2>
+                <p>统一管理数据源、库表、表单、任务和审核回写，实时呈现填报进度、结构风险、回写安全与审计留痕状态。</p>
+                <div class="hero-badges"><span class="pill dark">当前项目：十三师新星市 IOC</span><span class="pill dark">今日待处理 18 项</span><span class="pill dark">综合健康 91 分</span></div>
+              </div>
+              <div class="hero-side">
+                <div class="card-title" style="margin-bottom:6px"><div><h3>安全回写链路</h3><div class="sub">校验、差异、备份、审计统一启用</div></div><span class="pill green">已启用</span></div>
+                <div class="chain"><div class="chain-step"><b>校验</b><span>规则</span></div><div class="chain-step"><b>差异</b><span>预览</span></div><div class="chain-step"><b>备份</b><span>快照</span></div><div class="chain-step"><b>审计</b><span>留痕</span></div></div>
+              </div>
+            </div>
+            <div class="kpi-grid">
+              <div class="card kpi"><div class="name"><span>数据源在线</span><span class="icon-badge">DB</span></div><div class="value">6/7</div><div class="foot"><span class="dot green"></span>1 个待重连</div><div class="spark"><i></i><i></i><i></i><i></i><i></i></div></div>
+              <div class="card kpi"><div class="name"><span>纳管库表</span><span class="icon-badge">表</span></div><div class="value">128</div><div class="foot"><span class="dot orange"></span>2 个结构异常</div><div class="spark"><i></i><i></i><i></i><i></i><i></i></div></div>
+              <div class="card kpi"><div class="name"><span>发布表单</span><span class="icon-badge">单</span></div><div class="value">42</div><div class="foot"><span class="dot blue"></span>9 张台账模式</div><div class="spark"><i></i><i></i><i></i><i></i><i></i></div></div>
+              <div class="card kpi"><div class="name"><span>运行任务</span><span class="icon-badge">任</span></div><div class="value">18</div><div class="foot"><span class="dot cyan"></span>完成率 82%</div><div class="spark"><i></i><i></i><i></i><i></i><i></i></div></div>
+              <div class="card kpi"><div class="name"><span>待审核回写</span><span class="icon-badge">审</span></div><div class="value">11</div><div class="foot"><span class="dot red"></span>1 批次异常</div><div class="spark"><i></i><i></i><i></i><i></i><i></i></div></div>
+            </div>
+            <div class="grid overview-grid">
+              <div class="card card-pad">
+                <div class="card-title"><div><h3>数据填报闭环</h3><div class="sub">项目数据从接入到回写的运行链路</div></div><span class="pill blue">运行链路</span></div>
+                <div class="flow">
+                  <div class="flow-step"><div class="flow-num">1</div><div class="flow-name">接入数据源</div><div class="flow-note">多库连接、在线检测、权限隔离</div></div>
+                  <div class="flow-step"><div class="flow-num">2</div><div class="flow-name">纳管库表</div><div class="flow-note">字段别名、口径备注、结构校验</div></div>
+                  <div class="flow-step"><div class="flow-num">3</div><div class="flow-name">设计表单</div><div class="flow-note">回写业务表 / 平台采集 / 新建表</div></div>
+                  <div class="flow-step"><div class="flow-num">4</div><div class="flow-name">任务下发</div><div class="flow-note">部门、周期、催办和完成率</div></div>
+                  <div class="flow-step"><div class="flow-num">5</div><div class="flow-name">审核回写</div><div class="flow-note">差异预览、备份、回退、审计</div></div>
+                </div>
+              </div>
+              <div class="card card-pad">
+                <div class="card-title"><div><h3>今日待处理</h3><div class="sub">按风险、逾期和待审事项汇总</div></div><span class="pill orange">18 项</span></div>
+                <div class="todo-list">
+                  <div class="todo"><span class="dot red"></span><div class="todo-main"><div class="todo-title">园区能耗表结构异常</div><div class="todo-meta">远端新增字段 energy_type，需同步字段配置</div></div><div class="todo-num">1</div></div>
+                  <div class="todo"><span class="dot orange"></span><div class="todo-main"><div class="todo-title">逾期部门待催办</div><div class="todo-meta">团场经济指标月报 · 6 个部门</div></div><div class="todo-num">6</div></div>
+                  <div class="todo"><span class="dot blue"></span><div class="todo-main"><div class="todo-title">待审核填报批次</div><div class="todo-meta">含新增 84 行、修改 16 行</div></div><div class="todo-num">11</div></div>
+                </div>
+              </div>
+            </div>
+            <div class="grid overview-grid" style="margin-top:16px;grid-template-columns:.9fr 1.1fr">
+              <div class="card card-pad">
+                <div class="card-title"><div><h3>近 7 日回写趋势</h3><div class="sub">按最近 7 日审核回写批次统计</div></div><span class="pill gray">按批次</span></div>
+                <div class="chart"><div class="bar"><div class="bar-fill" style="height:82px"></div><span>周一</span></div><div class="bar"><div class="bar-fill" style="height:126px"></div><span>周二</span></div><div class="bar"><div class="bar-fill" style="height:68px"></div><span>周三</span></div><div class="bar"><div class="bar-fill" style="height:162px"></div><span>周四</span></div><div class="bar"><div class="bar-fill" style="height:112px"></div><span>周五</span></div><div class="bar"><div class="bar-fill" style="height:38px"></div><span>周六</span></div><div class="bar"><div class="bar-fill" style="height:76px"></div><span>周日</span></div></div>
+              </div>
+              <div class="card card-pad">
+                <div class="card-title"><div><h3>数据资产健康度</h3><div class="sub">按专题目录汇总数据资产状态</div></div><span class="pill green">综合 91 分</span></div>
+                <table class="table"><thead><tr><th>专题目录</th><th>纳管表</th><th>发布表单</th><th>最近回写</th><th>健康状态</th></tr></thead><tbody>
+                  <tr><td><span class="strong">城市总览</span><div class="mono">topic/city-overview</div></td><td>26</td><td>8</td><td>今天 15:31</td><td><span class="pill green">正常</span></td></tr>
+                  <tr><td><span class="strong">数字经济</span><div class="mono">topic/digital-economy</div></td><td>19</td><td>6</td><td>昨天 18:22</td><td><span class="pill orange">缺口径</span></td></tr>
+                  <tr><td><span class="strong">智慧政务</span><div class="mono">topic/gov-service</div></td><td>34</td><td>12</td><td>今天 11:20</td><td><span class="pill green">正常</span></td></tr>
+                  <tr><td><span class="strong">智慧园区</span><div class="mono">topic/park</div></td><td>15</td><td>5</td><td>06-19 09:40</td><td><span class="pill red">结构异常</span></td></tr>
+                </tbody></table>
+              </div>
+            </div>
+          </div>
+          <div class="page" id="data">
+            <div class="two-col">
+              <div class="card tree">
+                <div class="card-title" style="margin:4px 4px 10px"><div><h3>项目目录</h3><div class="sub">跨数据源归类</div></div><button class="btn">新增</button></div>
+                <div class="tree-row active"><span>全部库表</span><span class="pill blue">128</span></div><div class="tree-row"><span>未归类</span><span class="pill gray">9</span></div><div class="tree-row"><span>城市总览</span><span>26</span></div><div class="tree-row child"><span>人口与行政区划</span><span>8</span></div><div class="tree-row child"><span>基础设施</span><span>7</span></div><div class="tree-row"><span>数字经济</span><span>19</span></div><div class="tree-row child"><span>产业与企业</span><span>12</span></div><div class="tree-row"><span>智慧政务</span><span>34</span></div><div class="tree-row"><span>智慧园区</span><span>15</span></div>
+              </div>
+              <div class="card card-pad">
+                <div class="toolbar"><div class="toolbar-left"><div class="input">搜索库表中文名 / 物理名</div><span class="pill green">6 个数据源在线</span><span class="pill red">2 个结构异常</span></div><div class="toolbar-right"><button class="btn">移动目录</button><button class="btn">同步字段</button><button class="btn primary">纳管远端表</button></div></div>
+                <div class="metric-strip"><div class="mini-metric"><div class="m1">字段完整率</div><div class="m2">96%</div></div><div class="mini-metric"><div class="m1">已配置口径字段</div><div class="m2">812</div></div><div class="mini-metric"><div class="m1">可在线编辑表</div><div class="m2">47</div></div><div class="mini-metric"><div class="m1">最近备份版本</div><div class="m2">324</div></div></div>
+                <table class="table"><thead><tr><th style="width:30%">库表</th><th>数据源/库</th><th>字段</th><th>主键</th><th>来源</th><th>结构健康</th><th>操作</th></tr></thead><tbody>
+                  <tr><td><span class="strong">人口基础信息表</span><div class="mono">dm_population_base</div></td><td>达梦 · ioc_city</td><td>38</td><td><span class="mono">id</span></td><td><span class="pill blue">纳管</span></td><td><span class="health"><span class="dot green"></span>正常</span></td><td><button class="btn">字段</button></td></tr>
+                  <tr><td><span class="strong">规上企业月度指标</span><div class="mono">biz_enterprise_monthly</div></td><td>MySQL · economy</td><td>54</td><td><span class="mono">corp_id, month</span></td><td><span class="pill cyan">回写表</span></td><td><span class="health"><span class="dot orange"></span>字段新增</span></td><td><button class="btn">差异</button></td></tr>
+                  <tr><td><span class="strong">政务服务办件统计</span><div class="mono">gov_service_case_stat</div></td><td>PostgreSQL · gov</td><td>29</td><td><span class="mono">stat_date</span></td><td><span class="pill blue">纳管</span></td><td><span class="health"><span class="dot green"></span>正常</span></td><td><button class="btn">数据</button></td></tr>
+                  <tr><td><span class="strong">园区企业能耗台账</span><div class="mono">park_energy_ledger</div></td><td>Kingbase · park</td><td>42</td><td><span class="mono">ledger_id</span></td><td><span class="pill orange">新建表</span></td><td><span class="health"><span class="dot red"></span>缺失字段</span></td><td><button class="btn">修复</button></td></tr>
+                </tbody></table>
+              </div>
+            </div>
+          </div>
+          <div class="page" id="fill">
+            <div class="grid" style="grid-template-columns:1fr 326px">
+              <div class="card card-pad">
+                <div class="card-title"><div><h3>团场经济指标月报</h3><div class="sub">现有数据默认锁定；从 Excel 粘贴会自动扩行；提交前展示新增/修改差异</div></div><div><span class="pill blue">台账模式</span> <span class="pill orange">待提交 16 行</span></div></div>
+                <div class="sheet-wrap">
+                  <div class="sheet-top"><div><button class="btn">新增 5 行</button> <button class="btn">批量粘贴</button> <button class="btn">校验必填</button></div><button class="btn primary">提交审核</button></div>
+                  <div class="sheet-grid">
+                    <div class="sheet-head">#</div><div class="sheet-head">部门名称</div><div class="sheet-head">统计月份</div><div class="sheet-head">企业数量 *</div><div class="sheet-head">产值 *</div><div class="sheet-head">同比</div><div class="sheet-head">备注</div><div class="sheet-head">状态</div>
+                    <div class="sheet-cell locked">1</div><div class="sheet-cell locked">红星一场</div><div class="sheet-cell locked">2026-06</div><div class="sheet-cell locked">126</div><div class="sheet-cell locked">8,420.5</div><div class="sheet-cell locked">6.2%</div><div class="sheet-cell locked">已回写</div><div class="sheet-cell locked"><span class="pill green">锁定</span></div>
+                    <div class="sheet-cell">新</div><div class="sheet-cell"><input class="editing" value="红星二场" /></div><div class="sheet-cell"><input class="editing" value="2026-06" /></div><div class="sheet-cell"><input class="editing" value="98" /></div><div class="sheet-cell"><input class="editing" value="5,612.0" /></div><div class="sheet-cell"><input class="editing" value="4.1%" /></div><div class="sheet-cell"><input class="editing" value="补录月报" /></div><div class="sheet-cell"><span class="pill blue">新增</span></div>
+                    <div class="sheet-cell">新</div><div class="sheet-cell"><input class="editing" value="黄田农场" /></div><div class="sheet-cell"><input class="editing" value="2026-06" /></div><div class="sheet-cell warn"><input class="editing" value="" /></div><div class="sheet-cell"><input class="editing" value="3,180.6" /></div><div class="sheet-cell"><input class="editing" value="-1.2%" /></div><div class="sheet-cell"><input class="editing" value="" /></div><div class="sheet-cell"><span class="pill red">必填</span></div>
+                    <div class="sheet-cell">新</div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><input value="" /></div><div class="sheet-cell"><span class="pill gray">录入行</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="card side-panel">
+                <div class="card-title"><div><h3>提交前差异</h3><div class="sub">提交前汇总新增、修改和校验结果</div></div></div>
+                <div class="diff-row"><div><b>新增行</b><div class="sub">主键自动分配</div></div><span class="pill blue">14</span></div>
+                <div class="diff-row"><div><b>修改行</b><div class="sub">解锁历史行后变更</div></div><span class="pill orange">2</span></div>
+                <div class="diff-row"><div><b>必填错误</b><div class="sub">提交前需修复</div></div><span class="pill red">1</span></div>
+                <div class="divider"></div>
+                <div class="sub" style="margin-bottom:8px">本次回写保护</div><div class="progress-line"><b style="width:100%"></b></div>
+                <div class="safe-list"><div class="safe-item"><span class="dot green"></span>差异预览已生成</div><div class="safe-item"><span class="dot green"></span>写前整表备份已开启</div><div class="safe-item"><span class="dot green"></span>操作审计会记录参数脱敏</div><div class="safe-item"><span class="dot blue"></span>审核通过后才允许回写</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="page" id="task">
+            <div class="card card-pad">
+              <div class="toolbar"><div><h3 style="margin:0">任务管理</h3><div class="sub">表单 × 部门 × 周期；补齐部门完成度与催办优先级</div></div><div class="toolbar-right"><div class="input">按部门 / 表单 / 状态搜索</div><button class="btn">批量催办</button><button class="btn primary">新建任务</button></div></div>
+              <table class="table"><thead><tr><th>任务</th><th>关联表单</th><th>周期/截止</th><th>完成度</th><th>风险</th><th>操作</th></tr></thead><tbody>
+                <tr><td><span class="strong">团场经济指标月报</span><div class="mono">TASK-202606-001</div></td><td>经济指标、企业台账 等 3 张</td><td>月度 · 06-25 18:00</td><td><div class="progress-line"><b style="width:82%"></b></div><div class="sub">58/71 部门</div></td><td><span class="pill orange">6 个逾期风险</span></td><td><button class="btn">进度</button> <button class="btn primary">催办</button></td></tr>
+                <tr><td><span class="strong">政务服务办件日报</span><div class="mono">TASK-202606-017</div></td><td>办件统计</td><td>每日 · 今天 18:00</td><td><div class="progress-line"><b style="width:96%"></b></div><div class="sub">24/25 部门</div></td><td><span class="pill green">正常</span></td><td><button class="btn">进度</button></td></tr>
+              </tbody></table>
+            </div>
+            <div class="card card-pad" style="margin-top:16px">
+              <div class="card-title"><div><h3>部门完成矩阵</h3><div class="sub">按部门展示填报进度与催办状态</div></div><span class="pill orange">当前任务：团场经济指标月报</span></div>
+              <div class="dept-grid"><div class="dept-card done"><h4>红星一场</h4><div class="progress-line"><b style="width:100%"></b></div><div class="stat-row"><span>已提交</span><span>16:02</span></div></div><div class="dept-card warn"><h4>红星二场</h4><div class="progress-line"><b style="width:75%"></b></div><div class="stat-row"><span>草稿中</span><span>3/4 表</span></div></div><div class="dept-card danger"><h4>黄田农场</h4><div class="progress-line"><b style="width:0%"></b></div><div class="stat-row"><span>未开始</span><span>待催办</span></div></div><div class="dept-card done"><h4>火箭农场</h4><div class="progress-line"><b style="width:100%"></b></div><div class="stat-row"><span>已回写</span><span>备份 V324</span></div></div><div class="dept-card"><h4>新星经济区</h4><div class="progress-line"><b style="width:50%"></b></div><div class="stat-row"><span>已提交待审</span><span>8 行</span></div></div><div class="dept-card danger"><h4>淖毛湖农场</h4><div class="progress-line"><b style="width:20%"></b></div><div class="stat-row"><span>逾期风险</span><span>2 天</span></div></div><div class="dept-card done"><h4>政务服务中心</h4><div class="progress-line"><b style="width:100%"></b></div><div class="stat-row"><span>已完成</span><span>11:31</span></div></div><div class="dept-card warn"><h4>产业园区</h4><div class="progress-line"><b style="width:64%"></b></div><div class="stat-row"><span>审核退回</span><span>1 处口径</span></div></div></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <div class="watermark"></div>
+  <script>
+    const titles = {overview:'项目总览',data:'库表管理',fill:'填报工作台',task:'任务列表'};
+    const pages = document.querySelectorAll('.page');
+    const navs = document.querySelectorAll('.nav-leaf[data-page], .screen-tab[data-page]');
+    const groups = document.querySelectorAll('.nav-group');
+    function show(id, source){
+      pages.forEach(p=>p.classList.toggle('active', p.id===id));
+      if(source){
+        navs.forEach(n=>n.classList.toggle('active', n===source));
+        groups.forEach(g=>g.classList.toggle('active', g===source.closest('.nav-group')));
+      }
+      const title = source?.dataset.title || titles[id] || '项目总览';
+      const moduleName = source?.dataset.module || '项目空间';
+      document.getElementById('pageTitle').textContent = title;
+      document.getElementById('crumbName').textContent = title;
+      document.getElementById('crumbModule').textContent = moduleName;
+    }
+    navs.forEach(n=>n.addEventListener('click',()=>show(n.dataset.page, n)));
+  </script>
+</body>
+</html>
