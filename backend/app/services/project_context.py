@@ -218,6 +218,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_p5_multirow_migration(cur)
         _run_fillcore_storage_migration(cur)
         _run_fillcore_collection_store_migration(cur)
+        _run_org_department_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -282,6 +283,16 @@ def _run_form_task_period_columns_migration(cur: sqlite3.Cursor) -> None:
     _add_column_if_missing(cur, "form_fill_task", "assignee_mode", "VARCHAR(16) NOT NULL DEFAULT 'folder'")
     _add_column_if_missing(cur, "form_fill_task", "reminder_policy_json", "TEXT")
     _add_column_if_missing(cur, "form_fill_task", "auto_period", "SMALLINT NOT NULL DEFAULT 0")
+    _record_migration(cur, key)
+
+
+def _run_org_department_migration(cur: sqlite3.Cursor) -> None:
+    """v6 审批管理 P1: 给 user_account 加 department_id(主部门,无 FK)。
+    新表 department 由 create_all 建,不在此处。Ledger-tracked + idempotent。"""
+    key = "v6_org_department_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "user_account", "department_id", "INTEGER")
     _record_migration(cur, key)
 
 

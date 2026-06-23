@@ -1,6 +1,6 @@
 import {
   AppstoreOutlined, DatabaseOutlined, FormOutlined, ScheduleOutlined,
-  FileTextOutlined, SettingOutlined,
+  FileTextOutlined, SettingOutlined, AuditOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 
@@ -46,6 +46,15 @@ export const NAV: NavGroup[] = [
       { key: '/tasks', label: '任务列表' },
     ],
   },
+  {
+    key: 'approval', label: '审批管理', icon: <AuditOutlined />,
+    children: [
+      { key: '/approval/todo', label: '我的待办' },
+      { key: '/approval/overview', label: '审批总览' },
+      { key: '/approval/departments', label: '部门管理' },
+      { key: '/approval/flows', label: '审批流程' },
+    ],
+  },
   { key: 'logs', label: '日志管理', icon: <FileTextOutlined />, disabled: true },
   {
     key: 'settings', label: '系统设置', icon: <SettingOutlined />,
@@ -65,5 +74,9 @@ export const TITLES: Record<string, string> = {
   '/filling/workbench': '填报工作台',
   '/filling/records': '填报记录',
   '/tasks': '任务管理',
+  '/approval/todo': '我的待办',
+  '/approval/overview': '审批总览',
+  '/approval/departments': '部门管理',
+  '/approval/flows': '审批流程',
   '/system/capabilities': '能力开关',
 };

@@ -194,6 +194,102 @@ export interface FolderNode {
   folder_type: string;
 }
 
+// 组织部门(v6 审批管理 P1)。组织级 master data,不绑 project。
+export interface Department {
+  id: number;
+  parent_id: number | null;
+  dept_name: string;
+  dept_code?: string | null;
+  path: string;
+  leader_user_id?: number | null;
+  leader_name?: string | null;
+  sort_no: number;
+  status: string; // enabled / disabled
+  remark?: string | null;
+}
+
+export interface DepartmentInput {
+  dept_name?: string;
+  parent_id?: number | null;
+  dept_code?: string | null;
+  leader_user_id?: number | null; // 显式 null = 清空负责人
+  sort_no?: number;
+  status?: string;
+  remark?: string | null;
+}
+
+export interface UserLite {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  role: string;
+}
+
+// 审批流定义(v6 审批管理 P2.1:流程编辑)
+export interface FlowNode {
+  id?: number;
+  _key?: string; // 仅前端:节点稳定 React key(增删/排序用,提交时剥离)
+  node_name: string;
+  seq?: number;
+  approver_source: string; // role / dept_leader / specified_user / initiator
+  approver_value: string[];
+  multi_mode: string; // any(或签) / all(会签)
+  reject_strategy: string; // to_initiator / to_prev
+}
+
+export interface ApprovalFlow {
+  id: number;
+  flow_name: string;
+  biz_type: string; // fill_writeback / fill_revise / ops_writeback / generic
+  scope_type: string; // global / form / dept
+  scope_id?: number | null;
+  status: string; // enabled / disabled
+  is_default: number; // 0/1
+  remark?: string | null;
+  node_count: number;
+  nodes?: FlowNode[];
+}
+
+export interface ApprovalFlowInput {
+  flow_name: string;
+  biz_type: string;
+  scope_type?: string;
+  scope_id?: number | null;
+  status?: string;
+  is_default?: number;
+  remark?: string | null;
+  nodes: FlowNode[];
+}
+
+// 审批中心读模型(v6 审批管理 P2.3:我的待办 + 审批总览)
+export interface ApprovalOverview {
+  running: number; approved: number; returned: number; rejected: number; total: number;
+}
+
+export interface ApprovalInstanceItem {
+  id: number;
+  biz_type: string;
+  biz_type_label: string;
+  biz_target_type: string; // submission / batch
+  biz_target_id: number;
+  status: string; // running / approved / returned / rejected
+  current_seq: number;
+  total_nodes: number;
+  flow_id: number | null;
+  flow_name: string | null;
+  initiator_user: string | null;
+  form_name: string | null;
+  submitter_user: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface ApprovalTaskItem extends ApprovalInstanceItem {
+  task_id: number;
+  node_name: string | null;
+  node_seq: number;
+}
+
 // 任务进度:按部门(folder)铺开的"谁填了什么"维度
 export type DeptFillStatus = 'pending' | 'draft' | 'submitted' | 'approved' | 'written_back' | 'overdue';
 

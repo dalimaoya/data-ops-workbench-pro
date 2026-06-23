@@ -474,8 +474,104 @@ class UserAccount(Base):
     status = Column(String(32), nullable=False, default="enabled")
     last_login_at = Column(DateTime, nullable=True)  # v3.6: track last login time
     wechat_unionid = Column(String(128), nullable=True)  # v5.0: bind first WeChat scan to admin
+    department_id = Column(Integer, nullable=True, index=True)  # v6: 主部门(组织级 Department,无 FK 约束)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
     updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
+
+
+# ── 8b. department (组织部门树,v6 审批管理 P1) ──
+class Department(AuditMixin, Base):
+    """组织部门树。组织级 master data(不绑 project_id,跨项目共享),为审批人来源 /
+    任务下发 / OA 同步打底。层级靠 parent_id,path 用不透明唯一串(便于子树查询 + 唯一约束)。"""
+    __tablename__ = "department"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    parent_id = Column(Integer, nullable=True, index=True)
+    dept_name = Column(String(128), nullable=False)
+    dept_code = Column(String(64), nullable=True, index=True)  # 业务编码,OA 映射 / 显示用
+    path = Column(String(500), nullable=False)
+    leader_user_id = Column(Integer, nullable=True, index=True)  # 部门负责人 → 上级审批
+    sort_no = Column(Integer, nullable=False, default=0)
+    status = Column(String(32), nullable=False, default="enabled", index=True)  # enabled / disabled
+    external_source = Column(String(32), nullable=True)  # OA 同步预留: dingtalk / wecom / feishu
+    external_id = Column(String(128), nullable=True, index=True)  # OA 侧部门 id 预留
+    remark = Column(String(500), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("path", name="uq_department_path"),
+    )
+
+
+# ── 8c. approval_flow / approval_flow_node (v6 审批管理 P2:审批流定义) ──
+class ApprovalFlow(AuditMixin, Base):
+    """审批流定义(模板)。biz_type 决定它审什么(fill_writeback/fill_revise/...),
+    scope 决定适用范围(global 默认 / 某表单 / 某部门);运行时按 biz_type+scope 解析,
+    无匹配则用该 biz_type 的 is_default 流。节点存 ApprovalFlowNode(线性 seq 排序)。
+    运行时引擎(ApprovalInstance/Task)与现有审批的收编为 P2.2。"""
+    __tablename__ = "approval_flow"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    flow_name = Column(String(128), nullable=False)
+    biz_type = Column(String(32), nullable=False, index=True)  # fill_writeback / fill_revise / ops_writeback / generic
+    scope_type = Column(String(16), nullable=False, default="global")  # global / form / dept
+    scope_id = Column(Integer, nullable=True, index=True)  # form_id / dept_id(scope_type≠global 时)
+    status = Column(String(32), nullable=False, default="enabled", index=True)  # enabled / disabled
+    is_default = Column(SmallInteger, nullable=False, default=0)  # 该 biz_type 的兜底流
+    remark = Column(String(500), nullable=True)
+
+
+class ApprovalFlowNode(AuditMixin, Base):
+    """审批流节点(P2 线性多级;条件分支/并行/画布坐标留到 P3 设计器)。"""
+    __tablename__ = "approval_flow_node"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    flow_id = Column(Integer, nullable=False, index=True)
+    node_name = Column(String(128), nullable=False)
+    seq = Column(Integer, nullable=False, default=0)  # 线性顺序(0,1,2…)
+    approver_source = Column(String(32), nullable=False)  # role / dept_leader / specified_user / initiator
+    approver_value_json = Column(Text, nullable=True)  # role 名 / 用户 id / 部门 id 列表(JSON)
+    multi_mode = Column(String(16), nullable=False, default="any")  # any(或签) / all(会签)
+    reject_strategy = Column(String(16), nullable=False, default="to_initiator")  # to_initiator / to_prev
+
+
+# ── 8d. approval_instance / approval_task (v6 审批管理 P2.2:运行时引擎) ──
+class ApprovalInstance(AuditMixin, Base):
+    """一次审批流程的运行实例,绑定业务对象(submission/batch),按 ApprovalFlow 推进节点。
+    收编现有填报审批:**终态仍镜像 FormSubmission/Batch.status**,回写门禁(读 status=='approved')不受影响。
+    nodes_json = 发起时冻结的节点快照(流程后续改动不影响在跑实例)。"""
+    __tablename__ = "approval_instance"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    flow_id = Column(Integer, nullable=True, index=True)  # 解析到的 ApprovalFlow;内置默认单节点流时为 None
+    biz_type = Column(String(32), nullable=False, index=True)  # fill_writeback / fill_revise / ops_writeback / generic
+    biz_target_type = Column(String(32), nullable=False, index=True)  # submission / batch
+    biz_target_id = Column(Integer, nullable=False, index=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    status = Column(String(32), nullable=False, default="running", index=True)  # running / approved / rejected / returned / cancelled
+    current_seq = Column(Integer, nullable=False, default=0)  # 当前节点序(0 起)
+    total_nodes = Column(Integer, nullable=False, default=1)
+    initiator_user = Column(String(64), nullable=True)
+    nodes_json = Column(Text, nullable=True)  # 冻结的节点快照(JSON list)
+    finished_at = Column(DateTime, nullable=True)
+
+
+class ApprovalTask(AuditMixin, Base):
+    """实例在某节点上的待办,承载"我的待办"读模型。P2.2 每节点仅一条 task(multi_mode='all'
+    会签的"按人展开多条"尚未实现,暂降级为或签:首个动作即决定该节点)。"""
+    __tablename__ = "approval_task"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    instance_id = Column(Integer, nullable=False, index=True)
+    project_id = Column(Integer, nullable=False, default=1, index=True)
+    seq = Column(Integer, nullable=False, default=0)  # 所属节点序
+    node_name = Column(String(128), nullable=True)
+    approver_source = Column(String(32), nullable=True)  # role / dept_leader / specified_user / initiator / folder_approve
+    approver_value_json = Column(Text, nullable=True)
+    status = Column(String(32), nullable=False, default="pending", index=True)  # pending / approved / returned / rejected / skipped
+    actor_user = Column(String(64), nullable=True)
+    action = Column(String(32), nullable=True)  # approve / return / reject
+    comment = Column(String(1000), nullable=True)
+    acted_at = Column(DateTime, nullable=True)
 
 
 # ── 9. system_operation_log ──

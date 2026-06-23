@@ -24,6 +24,7 @@ from app.services.project_permissions import (
     has_folder_permission,
     is_admin_scope,
 )
+from app.services import approval_engine
 from app.utils.notifications import create_notification
 from app.i18n import t
 
@@ -285,6 +286,11 @@ def _open_fill_approval(db: Session, submission: FormSubmission, *, requested_by
     )
     db.add(rec)
     db.flush()
+    # 提交时即起审批引擎实例(若无),让"我的待办"从提交起就能看到待审节点(而非首次 decide 才有)
+    approval_engine.get_or_start_instance(
+        db, biz_type=approval_type, target_type="submission", target_id=submission.id,
+        project_id=submission.project_id, initiator=submission.submitter_user,
+        scope_form_id=submission.form_id, scope_dept_id=submission.folder_id)
     return rec
 
 
@@ -327,9 +333,26 @@ def decide_fill_approval(
         raise FormFillError(t("form_fill.approval_only_submitted"))
     if action not in VALID_FILL_APPROVAL_ACTION:
         raise FormFillError(t("form_fill.approval_action_invalid"))
-    rec_status, sub_status, assignee_status, audit_stage = _FILL_APPROVAL_DECISION[action]
-    rec = _pending_fill_approval(db, row) or _open_fill_approval(db, row, requested_by=row.submitter_user)
     operator = _username(user)
+    rec = _pending_fill_approval(db, row) or _open_fill_approval(db, row, requested_by=row.submitter_user)
+    # 收编进审批引擎:引擎决定本次动作是否为终态(末节点/退回/驳回)。默认单节点流 =
+    # 首个 approve 即终态 → 行为与改造前字节级一致。多节点时中间 approve 不写镜像。
+    instance = approval_engine.get_or_start_instance(
+        db, biz_type=rec.approval_type, target_type="submission", target_id=row.id,
+        project_id=row.project_id, initiator=row.submitter_user,
+        scope_form_id=row.form_id, scope_dept_id=row.folder_id,
+    )
+    # per-node 审批人身份校验(追加式;默认 folder_approve 节点放行,由上面的 folder 'approve' 门兜底)
+    if not approval_engine.actor_authorized(db, instance=instance, user=user):
+        raise FormFillError(t("form_fill.approval_node_forbidden"), 403)
+    result = approval_engine.advance(db, instance=instance, action=action, actor=operator, comment=comment)
+    if not result.terminal:
+        # 中间节点通过:业务对象保持 submitted、审批记录保持 pending,仅记录节点推进。
+        rec.updated_by = operator
+        rec.updated_at = _now_bjt()
+        db.flush()
+        return row
+    rec_status, sub_status, assignee_status, audit_stage = _FILL_APPROVAL_DECISION[result.decision]
     rec.status = rec_status
     rec.approver_user = operator
     rec.approve_time = _now_bjt()
@@ -352,7 +375,10 @@ def decide_fill_approval(
 
 
 def _auto_approve_for_direct(db: Session, *, user: UserAccount, task: FormFillTask, row: FormSubmission) -> None:
-    """direct submit_mode: auto-approve (audited) then run the standard preview/backup/execute chain."""
+    """direct submit_mode: auto-approve (audited) then run the standard preview/backup/execute chain.
+
+    P2.2 注:direct = 无审批 bypass,**刻意不经审批引擎**(不建 ApprovalInstance),因为压根没有
+    审批环节。若将来要让审计轨迹统一,可改为"单自动节点实例"(start_instance + advance(approve))。"""
     _ensure_folder_action(db, user, row.project_id, row.folder_id, "writeback")  # fail-fast before any write
     operator = _username(user)
     rec = FormApprovalRecord(

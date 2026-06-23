@@ -21,4 +21,7 @@ export {
   importTemplateUpload, fetchImportDiff, importWriteback,
   batchImportValidate, batchImportConfirm,
   fetchFormRows, submitFormFill, createForm,
+  fetchDepartments, createDepartment, updateDepartment, moveDepartment, deleteDepartment, fetchUsers,
+  fetchApprovalFlows, fetchApprovalFlow, createApprovalFlow, updateApprovalFlow, deleteApprovalFlow,
+  fetchApprovalOverview, fetchApprovalInstances, fetchMyApprovalTasks,
 } from './real';

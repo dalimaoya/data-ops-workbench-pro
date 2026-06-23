@@ -3,7 +3,8 @@
 import type {
   Project, DashboardStats, Datasource, ManagedTable, FieldConfig,
   FormItem, SubmissionItem, TaskItem, FolderNode, TaskProgress,
-  SubmissionDetail, DesignField, RemoteTable,
+  SubmissionDetail, DesignField, RemoteTable, Department, UserLite,
+  ApprovalFlow, ApprovalFlowInput, ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem,
 } from './types';
 
 const delay = <T>(data: T, ms = 320): Promise<T> =>
@@ -239,3 +240,56 @@ export const fetchForms = (_projectId: number) => delay(FORMS);
 export const fetchSubmissions = (_projectId: number) => delay(SUBMISSIONS);
 export const fetchTasks = (_projectId: number) => delay(TASKS);
 export const fetchFolders = (_projectId: number) => delay(FOLDERS);
+
+// ── 组织部门(v6 审批管理 P1) ──
+const DEPT_USERS: UserLite[] = [
+  { id: 1, username: 'admin', display_name: '系统管理员', role: 'superadmin' },
+  { id: 2, username: 'zhangming', display_name: '张明', role: 'operator' },
+  { id: 3, username: 'lihua', display_name: '李华', role: 'operator' },
+];
+const DEPARTMENTS: Department[] = [
+  { id: 1, parent_id: null, dept_name: '市政府办公室', dept_code: 'GOV', path: '/a1/', leader_user_id: 1, leader_name: '系统管理员', sort_no: 0, status: 'enabled' },
+  { id: 2, parent_id: 1, dept_name: '财政局', dept_code: 'CZ', path: '/a1/b1/', leader_user_id: 2, leader_name: '张明', sort_no: 0, status: 'enabled' },
+  { id: 3, parent_id: 2, dept_name: '预算科', path: '/a1/b1/c1/', leader_user_id: null, leader_name: null, sort_no: 0, status: 'enabled' },
+  { id: 4, parent_id: 1, dept_name: '住房城乡建设局', dept_code: 'JS', path: '/a1/b2/', leader_user_id: 3, leader_name: '李华', sort_no: 0, status: 'enabled' },
+];
+export const fetchDepartments = () => delay(DEPARTMENTS);
+export const fetchUsers = () => delay(DEPT_USERS);
+export const createDepartment = (body: any) =>
+  delay({ id: Math.floor(Math.random() * 1e6), parent_id: body.parent_id ?? null, dept_name: body.dept_name, dept_code: body.dept_code ?? null, path: '/mock/', leader_user_id: body.leader_user_id ?? null, leader_name: null, sort_no: 0, status: 'enabled', remark: body.remark ?? null } as Department);
+export const updateDepartment = (id: number, patch: any) =>
+  delay({ ...(DEPARTMENTS.find((d) => d.id === id) ?? DEPARTMENTS[0]), ...patch } as Department);
+export const moveDepartment = (id: number, parentId: number | null) =>
+  delay({ ...(DEPARTMENTS.find((d) => d.id === id) ?? DEPARTMENTS[0]), parent_id: parentId } as Department);
+export const deleteDepartment = (_id: number) => delay({ deleted_department_count: 1 });
+
+// ── 审批流定义(v6 审批管理 P2.1) ──
+const APPROVAL_FLOWS: ApprovalFlow[] = [
+  {
+    id: 1, flow_name: '填报回写两级审批', biz_type: 'fill_writeback', scope_type: 'global',
+    scope_id: null, status: 'enabled', is_default: 1, remark: '默认回写审批流', node_count: 2,
+    nodes: [
+      { id: 11, node_name: '部门负责人审批', seq: 0, approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' },
+      { id: 12, node_name: '局领导审批', seq: 1, approver_source: 'role', approver_value: ['admin'], multi_mode: 'any', reject_strategy: 'to_prev' },
+    ],
+  },
+];
+export const fetchApprovalFlows = (_bizType?: string) => delay(APPROVAL_FLOWS.map((f) => ({ ...f, nodes: undefined })));
+export const fetchApprovalFlow = (id: number) => delay(APPROVAL_FLOWS.find((f) => f.id === id) ?? APPROVAL_FLOWS[0]);
+export const createApprovalFlow = (body: ApprovalFlowInput) =>
+  delay({ id: Math.floor(Math.random() * 1e6), scope_type: 'global', scope_id: null, status: 'enabled', is_default: body.is_default ?? 0, remark: body.remark ?? null, ...body, node_count: body.nodes.length } as ApprovalFlow);
+export const updateApprovalFlow = (id: number, patch: Partial<ApprovalFlowInput>) =>
+  delay({ ...(APPROVAL_FLOWS.find((f) => f.id === id) ?? APPROVAL_FLOWS[0]), ...patch, node_count: patch.nodes?.length ?? APPROVAL_FLOWS[0].node_count } as ApprovalFlow);
+export const deleteApprovalFlow = (_id: number) => delay(undefined as void);
+
+// ── 审批中心读(v6 审批管理 P2.3) ──
+const APPROVAL_INSTANCES: ApprovalInstanceItem[] = [
+  { id: 1, biz_type: 'fill_writeback', biz_type_label: '填报回写', biz_target_type: 'submission', biz_target_id: 12, status: 'running', current_seq: 0, total_nodes: 2, flow_id: 1, flow_name: '填报回写两级审批', initiator_user: 'filler', form_name: '指标月报', submitter_user: 'filler', started_at: '2026-06-23 09:10', finished_at: null },
+  { id: 2, biz_type: 'fill_writeback', biz_type_label: '填报回写', biz_target_type: 'submission', biz_target_id: 9, status: 'approved', current_seq: 1, total_nodes: 1, flow_id: null, flow_name: '默认单节点', initiator_user: 'zhangming', form_name: '人口快报', submitter_user: 'zhangming', started_at: '2026-06-22 14:00', finished_at: '2026-06-22 15:20' },
+];
+const MY_TASKS: ApprovalTaskItem[] = [
+  { ...APPROVAL_INSTANCES[0], task_id: 11, node_name: '部门负责人审批', node_seq: 0 },
+];
+export const fetchApprovalOverview = () => delay({ running: 1, approved: 1, returned: 0, rejected: 0, total: 2 } as ApprovalOverview);
+export const fetchApprovalInstances = (status?: string) => delay(status ? APPROVAL_INSTANCES.filter((i) => i.status === status) : APPROVAL_INSTANCES);
+export const fetchMyApprovalTasks = () => delay(MY_TASKS);

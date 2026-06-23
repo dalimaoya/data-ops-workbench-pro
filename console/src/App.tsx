@@ -14,6 +14,10 @@ import FillWorkbench from './pages/filling/FillWorkbench';
 import RecordList from './pages/filling/RecordList';
 import TaskList from './pages/tasks/TaskList';
 import CapabilityManagement from './pages/system/CapabilityManagement';
+import DepartmentManagement from './pages/approval/DepartmentManagement';
+import ApprovalFlowList from './pages/approval/ApprovalFlowList';
+import ApprovalTodo from './pages/approval/ApprovalTodo';
+import ApprovalOverview from './pages/approval/ApprovalOverview';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -37,6 +41,10 @@ export default function App() {
         <Route path="/filling/records" element={<RecordList />} />
         <Route path="/tasks" element={<TaskList />} />
         <Route path="/system/capabilities" element={<CapabilityManagement />} />
+        <Route path="/approval/departments" element={<DepartmentManagement />} />
+        <Route path="/approval/flows" element={<ApprovalFlowList />} />
+        <Route path="/approval/todo" element={<ApprovalTodo />} />
+        <Route path="/approval/overview" element={<ApprovalOverview />} />
         <Route path="*" element={<Navigate to="/project-space/overview" replace />} />
       </Route>
     </Routes>

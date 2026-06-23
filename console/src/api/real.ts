@@ -1,5 +1,7 @@
 // 真实后端实现(逐函数替换 mock)。形状映射:后端响应 → console 类型。
 import { client } from './client';
+import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
+import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type {
   Project, DashboardStats, Datasource, DatasourceInput, FormItem,
   ManagedTable, FieldConfig, FolderNode, BackupVersion, RollbackPreview,
@@ -770,6 +772,103 @@ export async function updateFolder(projectId: number, folderId: number, folderNa
 
 export async function deleteFolder(projectId: number, folderId: number): Promise<void> {
   await client.delete(`/projects/${projectId}/folders/${folderId}`);
+}
+
+// ── 组织部门(v6 审批管理 P1)。组织级,不绑 project。 ──
+function _deptOut(d: any): Department {
+  return {
+    id: d.id,
+    parent_id: d.parent_id ?? null,
+    dept_name: d.dept_name,
+    dept_code: d.dept_code ?? null,
+    path: d.path,
+    leader_user_id: d.leader_user_id ?? null,
+    leader_name: d.leader_name ?? null,
+    sort_no: d.sort_no ?? 0,
+    status: d.status ?? 'enabled',
+    remark: d.remark ?? null,
+  };
+}
+export async function fetchDepartments(): Promise<Department[]> {
+  const res = await client.get('/departments');
+  return (res.data?.items ?? []).map(_deptOut);
+}
+export async function createDepartment(
+  body: { dept_name: string; parent_id?: number | null; dept_code?: string | null; leader_user_id?: number | null; remark?: string | null },
+): Promise<Department> {
+  const res = await client.post('/departments', body);
+  return _deptOut(res.data ?? {});
+}
+export async function updateDepartment(deptId: number, patch: DepartmentInput): Promise<Department> {
+  const res = await client.put(`/departments/${deptId}`, patch);
+  return _deptOut(res.data ?? {});
+}
+export async function moveDepartment(deptId: number, parentId: number | null): Promise<Department> {
+  const res = await client.post(`/departments/${deptId}/move`, { parent_id: parentId });
+  return _deptOut(res.data ?? {});
+}
+export async function deleteDepartment(deptId: number): Promise<{ deleted_department_count: number }> {
+  const res = await client.delete(`/departments/${deptId}`);
+  return res.data ?? { deleted_department_count: 0 };
+}
+export async function fetchUsers(): Promise<UserLite[]> {
+  const res = await client.get('/users');
+  return (res.data ?? []).map((u: any) => ({ id: u.id, username: u.username, display_name: u.display_name ?? null, role: u.role }));
+}
+
+// ── 审批流定义(v6 审批管理 P2.1) ──
+function _flowOut(f: any): ApprovalFlow {
+  return {
+    id: f.id,
+    flow_name: f.flow_name,
+    biz_type: f.biz_type,
+    scope_type: f.scope_type ?? 'global',
+    scope_id: f.scope_id ?? null,
+    status: f.status ?? 'enabled',
+    is_default: f.is_default ?? 0,
+    remark: f.remark ?? null,
+    node_count: f.node_count ?? 0,
+    nodes: f.nodes
+      ? f.nodes.map((n: any) => ({
+          id: n.id, node_name: n.node_name, seq: n.seq,
+          approver_source: n.approver_source, approver_value: n.approver_value ?? [],
+          multi_mode: n.multi_mode ?? 'any', reject_strategy: n.reject_strategy ?? 'to_initiator',
+        }))
+      : undefined,
+  };
+}
+export async function fetchApprovalFlows(bizType?: string): Promise<ApprovalFlow[]> {
+  const res = await client.get('/approval-flows', { params: bizType ? { biz_type: bizType } : {} });
+  return (res.data?.items ?? []).map(_flowOut);
+}
+export async function fetchApprovalFlow(id: number): Promise<ApprovalFlow> {
+  const res = await client.get(`/approval-flows/${id}`);
+  return _flowOut(res.data ?? {});
+}
+export async function createApprovalFlow(body: ApprovalFlowInput): Promise<ApprovalFlow> {
+  const res = await client.post('/approval-flows', body);
+  return _flowOut(res.data ?? {});
+}
+export async function updateApprovalFlow(id: number, patch: Partial<ApprovalFlowInput>): Promise<ApprovalFlow> {
+  const res = await client.put(`/approval-flows/${id}`, patch);
+  return _flowOut(res.data ?? {});
+}
+export async function deleteApprovalFlow(id: number): Promise<void> {
+  await client.delete(`/approval-flows/${id}`);
+}
+
+// ── 审批中心读(v6 审批管理 P2.3)。审批动作仍复用 reviewSubmission/reviewBatch。 ──
+export async function fetchApprovalOverview(): Promise<ApprovalOverview> {
+  const res = await client.get('/approval/overview');
+  return res.data ?? { running: 0, approved: 0, returned: 0, rejected: 0, total: 0 };
+}
+export async function fetchApprovalInstances(status?: string): Promise<ApprovalInstanceItem[]> {
+  const res = await client.get('/approval/instances', { params: status ? { status } : {} });
+  return res.data?.items ?? [];
+}
+export async function fetchMyApprovalTasks(): Promise<ApprovalTaskItem[]> {
+  const res = await client.get('/approval/my-tasks');
+  return res.data?.items ?? [];
 }
 
 // 版本回退(整表备份)

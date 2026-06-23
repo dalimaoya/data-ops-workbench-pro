@@ -31,6 +31,7 @@ from app.models import (
     UserAccount,
 )
 from app.utils.crypto import decrypt_password
+from app.services import approval_engine
 
 from ._common import (
     FormFillError,
@@ -157,6 +158,11 @@ def _open_batch_approval(db: Session, batch: FormSubmissionBatch, *, requested_b
     )
     db.add(rec)
     db.flush()
+    # 提交时即起审批引擎实例(若无),让"我的待办"从提交起就能看到待审节点
+    approval_engine.get_or_start_instance(
+        db, biz_type=approval_type, target_type="batch", target_id=batch.id,
+        project_id=batch.project_id, initiator=batch.submitter_user,
+        scope_form_id=batch.form_id, scope_dept_id=batch.folder_id)
     return rec
 
 
@@ -344,9 +350,24 @@ def decide_batch_approval(db: Session, *, user: UserAccount, batch_id: int, acti
         raise FormFillError(t("form_fill.approval_only_submitted"))
     if action not in VALID_FILL_APPROVAL_ACTION:
         raise FormFillError(t("form_fill.approval_action_invalid"))
-    rec_status, _sub_status, _assignee_status, _audit_stage = _FILL_APPROVAL_DECISION[action]
-    rec = _pending_batch_approval(db, batch) or _open_batch_approval(db, batch, requested_by=batch.submitter_user)
     operator = _username(user)
+    rec = _pending_batch_approval(db, batch) or _open_batch_approval(db, batch, requested_by=batch.submitter_user)
+    # 收编进同一审批引擎(target_type='batch')。默认单节点流 = 行为不变;多节点中间 approve 不写镜像。
+    instance = approval_engine.get_or_start_instance(
+        db, biz_type=rec.approval_type, target_type="batch", target_id=batch.id,
+        project_id=batch.project_id, initiator=batch.submitter_user,
+        scope_form_id=batch.form_id, scope_dept_id=batch.folder_id,
+    )
+    # per-node 审批人身份校验(追加式;默认 folder_approve 节点放行,由上面的 folder 'approve' 门兜底)
+    if not approval_engine.actor_authorized(db, instance=instance, user=user):
+        raise FormFillError(t("form_fill.approval_node_forbidden"), 403)
+    result = approval_engine.advance(db, instance=instance, action=action, actor=operator, comment=comment)
+    if not result.terminal:
+        rec.updated_by = operator
+        rec.updated_at = _now_bjt()
+        db.flush()
+        return batch
+    rec_status, _sub_status, _assignee_status, _audit_stage = _FILL_APPROVAL_DECISION[result.decision]
     rec.status = rec_status
     rec.approver_user = operator
     rec.approve_time = _now_bjt()

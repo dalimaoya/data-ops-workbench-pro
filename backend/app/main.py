@@ -29,6 +29,9 @@ from app.plugin_loader import load_plugins, get_loaded_plugins, get_all_plugin_s
 from app.startup_state import startup_state
 from app.routers import network_status as network_status_router
 from app.routers import activation as activation_router
+from app.routers import departments as departments_router
+from app.routers import approval_flows as approval_flows_router
+from app.routers import approval_center as approval_center_router
 from app.services.project_context import ensure_default_project, run_project_compat_migration
 
 
@@ -288,6 +291,9 @@ app.include_router(capabilities_router.router)
 app.include_router(plugins_router.router)
 app.include_router(network_status_router.router)
 app.include_router(activation_router.router)
+app.include_router(departments_router.router)
+app.include_router(approval_flows_router.router)
+app.include_router(approval_center_router.router)
 
 # Plugin routers are registered via plugin_loader during lifespan startup
 
