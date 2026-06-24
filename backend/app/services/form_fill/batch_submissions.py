@@ -345,7 +345,6 @@ def submit_form_batch(db: Session, *, user: UserAccount, batch_id: int) -> FormS
 def decide_batch_approval(db: Session, *, user: UserAccount, batch_id: int, action: str,
                           comment: Optional[str] = None, row_decisions=None) -> FormSubmissionBatch:
     batch = _get_batch(db, batch_id)
-    _ensure_folder_action(db, user, batch.project_id, batch.folder_id, "approve")
     if batch.status != "submitted":
         raise FormFillError(t("form_fill.approval_only_submitted"))
     if action not in VALID_FILL_APPROVAL_ACTION:
@@ -358,10 +357,13 @@ def decide_batch_approval(db: Session, *, user: UserAccount, batch_id: int, acti
         project_id=batch.project_id, initiator=batch.submitter_user,
         scope_form_id=batch.form_id, scope_dept_id=batch.folder_id,
     )
-    # per-node 审批人身份校验(追加式;默认 folder_approve 节点放行,由上面的 folder 'approve' 门兜底)
-    if not approval_engine.actor_authorized(db, instance=instance, user=user):
+    # 鉴权:先定位 actor 所在分支节点;配置具名节点用身份、默认/folder 节点用 folder 门。
+    _task, _node = approval_engine.locate_actor_node(db, instance=instance, user=user)
+    if not approval_engine.actor_authorized(db, instance=instance, user=user, node=_node):
         raise FormFillError(t("form_fill.approval_node_forbidden"), 403)
-    result = approval_engine.advance(db, instance=instance, action=action, actor=operator, comment=comment)
+    if approval_engine.is_default_gate_node(instance, node=_node):
+        _ensure_folder_action(db, user, batch.project_id, batch.folder_id, "approve")
+    result = approval_engine.advance(db, instance=instance, action=action, user=user, comment=comment)
     if not result.terminal:
         rec.updated_by = operator
         rec.updated_at = _now_bjt()

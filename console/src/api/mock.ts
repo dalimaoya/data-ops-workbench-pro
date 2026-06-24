@@ -269,12 +269,26 @@ const APPROVAL_FLOWS: ApprovalFlow[] = [
     id: 1, flow_name: '填报回写两级审批', biz_type: 'fill_writeback', scope_type: 'global',
     scope_id: null, status: 'enabled', is_default: 1, remark: '默认回写审批流', node_count: 2,
     nodes: [
-      { id: 11, node_name: '部门负责人审批', seq: 0, approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' },
-      { id: 12, node_name: '局领导审批', seq: 1, approver_source: 'role', approver_value: ['admin'], multi_mode: 'any', reject_strategy: 'to_prev' },
+      { id: 11, node_key: 'n0', node_type: 'approval', node_name: '部门负责人审批', seq: 0, approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' },
+      { id: 12, node_key: 'n1', node_type: 'approval', node_name: '局领导审批', seq: 1, approver_source: 'role', approver_value: ['admin'], multi_mode: 'any', reject_strategy: 'to_prev' },
+    ],
+    edges: [{ source_node_key: 'n0', target_node_key: 'n1', condition: null, sort_no: 0 }],
+  },
+  {
+    id: 2, flow_name: '大额填报条件审批（含会签）', biz_type: 'fill_writeback', scope_type: 'global',
+    scope_id: null, status: 'enabled', is_default: 0, remark: '金额>1万走双签,否则直批', node_count: 4,
+    nodes: [
+      { id: 21, node_key: 'c0', node_type: 'condition', node_name: '金额判定', seq: 0, approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' },
+      { id: 22, node_key: 'a1', node_type: 'approval', node_name: '财务+分管会签', seq: 1, approver_source: 'role', approver_value: ['admin', 'operator'], multi_mode: 'all', reject_strategy: 'to_initiator' },
+      { id: 23, node_key: 'a2', node_type: 'approval', node_name: '部门负责人直批', seq: 2, approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' },
+    ],
+    edges: [
+      { source_node_key: 'c0', target_node_key: 'a1', condition: { op: 'and', rules: [{ var: 'amount', cmp: 'gt', value: '10000' }] }, sort_no: 0 },
+      { source_node_key: 'c0', target_node_key: 'a2', condition: null, sort_no: 1 },
     ],
   },
 ];
-export const fetchApprovalFlows = (_bizType?: string) => delay(APPROVAL_FLOWS.map((f) => ({ ...f, nodes: undefined })));
+export const fetchApprovalFlows = (_bizType?: string) => delay(APPROVAL_FLOWS.map((f) => ({ ...f, nodes: undefined, edges: undefined })));
 export const fetchApprovalFlow = (id: number) => delay(APPROVAL_FLOWS.find((f) => f.id === id) ?? APPROVAL_FLOWS[0]);
 export const createApprovalFlow = (body: ApprovalFlowInput) =>
   delay({ id: Math.floor(Math.random() * 1e6), scope_type: 'global', scope_id: null, status: 'enabled', is_default: body.is_default ?? 0, remark: body.remark ?? null, ...body, node_count: body.nodes.length } as ApprovalFlow);

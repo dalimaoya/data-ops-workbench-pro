@@ -532,6 +532,22 @@ class ApprovalFlowNode(AuditMixin, Base):
     approver_value_json = Column(Text, nullable=True)  # role 名 / 用户 id / 部门 id 列表(JSON)
     multi_mode = Column(String(16), nullable=False, default="any")  # any(或签) / all(会签)
     reject_strategy = Column(String(16), nullable=False, default="to_initiator")  # to_initiator / to_prev
+    node_key = Column(String(64), nullable=True, index=True)  # v6 P3.2:稳定图 id(线性流回填 'n{seq}')
+    node_type = Column(String(16), nullable=False, default="approval")  # approval/condition/parallel_fork/parallel_join/end
+
+
+# ── 8c-2. approval_flow_edge (v6 审批管理 P3.2:非线性图连线) ──
+class ApprovalFlowEdge(AuditMixin, Base):
+    """审批流连线(图边)。source→target;condition_json 非空=条件边(闭包枚举),空=无条件/默认边。
+    线性流无 edge 行(引擎按 seq 合成隐式顺序边)。"""
+    __tablename__ = "approval_flow_edge"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    flow_id = Column(Integer, nullable=False, index=True)
+    source_node_key = Column(String(64), nullable=False)
+    target_node_key = Column(String(64), nullable=False)
+    condition_json = Column(Text, nullable=True)  # {op:and|or, rules:[{var,cmp,value}]};None=默认/无条件边
+    sort_no = Column(Integer, nullable=False, default=0)  # 出边求值顺序
 
 
 # ── 8d. approval_instance / approval_task (v6 审批管理 P2.2:运行时引擎) ──
@@ -551,22 +567,27 @@ class ApprovalInstance(AuditMixin, Base):
     current_seq = Column(Integer, nullable=False, default=0)  # 当前节点序(0 起)
     total_nodes = Column(Integer, nullable=False, default=1)
     initiator_user = Column(String(64), nullable=True)
-    nodes_json = Column(Text, nullable=True)  # 冻结的节点快照(JSON list)
+    nodes_json = Column(Text, nullable=True)  # 冻结的节点快照(JSON list;含 node_key/node_type)
+    edges_json = Column(Text, nullable=True)  # v6 P3.2:冻结的连线快照(JSON list);空=纯线性
+    runtime_json = Column(Text, nullable=True)  # v6 P3.2:图运行标记 {active:[key],joins:{jk:[arrived]},done:[key]};NULL=遗留 current_seq 模式
+    context_json = Column(Text, nullable=True)  # v6 P3.2:发起时冻结的条件变量(提交 data_json 快照)
     finished_at = Column(DateTime, nullable=True)
 
 
 class ApprovalTask(AuditMixin, Base):
-    """实例在某节点上的待办,承载"我的待办"读模型。P2.2 每节点仅一条 task(multi_mode='all'
-    会签的"按人展开多条"尚未实现,暂降级为或签:首个动作即决定该节点)。"""
+    """实例在某节点上的待办,承载"我的待办"读模型。会签节点按人展开多条(assignee_user_id);
+    或签/folder 单条通用待办。node_key 标识所属图节点(线性流回填 'n{seq}')。"""
     __tablename__ = "approval_task"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     instance_id = Column(Integer, nullable=False, index=True)
     project_id = Column(Integer, nullable=False, default=1, index=True)
-    seq = Column(Integer, nullable=False, default=0)  # 所属节点序
+    seq = Column(Integer, nullable=False, default=0)  # 所属节点序(线性兼容)
+    node_key = Column(String(64), nullable=True, index=True)  # v6 P3.2:所属图节点 key
     node_name = Column(String(128), nullable=True)
     approver_source = Column(String(32), nullable=True)  # role / dept_leader / specified_user / initiator / folder_approve
     approver_value_json = Column(Text, nullable=True)
+    assignee_user_id = Column(Integer, nullable=True, index=True)  # 会签:每条 task 指派给具体审批人;或签/folder 为 None
     status = Column(String(32), nullable=False, default="pending", index=True)  # pending / approved / returned / rejected / skipped
     actor_user = Column(String(64), nullable=True)
     action = Column(String(32), nullable=True)  # approve / return / reject

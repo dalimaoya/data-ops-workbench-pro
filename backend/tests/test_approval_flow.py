@@ -146,3 +146,122 @@ def test_approval_flow_write_requires_admin(ctx):
         assert c.get("/api/approval-flows").status_code == 200  # reads stay open
     finally:
         app.dependency_overrides[get_current_user] = lambda: _admin()
+
+
+# ── P3.2 非线性图 CRUD ──
+
+def test_approval_flow_graph_roundtrip(ctx):
+    c, _ = ctx
+    body = {
+        "flow_name": "条件分流", "biz_type": "fill_writeback", "is_default": 1,
+        "nodes": [
+            {"node_name": "金额判断", "node_key": "c", "node_type": "condition"},
+            {"node_name": "大额审批", "node_key": "hi", "approver_source": "role", "approver_value": ["admin"]},
+            {"node_name": "小额审批", "node_key": "lo", "approver_source": "role", "approver_value": ["operator"]},
+            {"node_name": "结束", "node_key": "end", "node_type": "end"},
+        ],
+        "edges": [
+            {"source_node_key": "c", "target_node_key": "hi", "condition": {"op": "and", "rules": [{"var": "amount", "cmp": "gt", "value": 100}]}, "sort_no": 0},
+            {"source_node_key": "c", "target_node_key": "lo", "sort_no": 1},
+            {"source_node_key": "hi", "target_node_key": "end"},
+            {"source_node_key": "lo", "target_node_key": "end"},
+        ],
+    }
+    r = c.post("/api/approval-flows", json=body)
+    assert r.status_code == 200, r.text
+    got = c.get(f"/api/approval-flows/{r.json()['id']}").json()
+    assert {n["node_key"]: n["node_type"] for n in got["nodes"]} == {"c": "condition", "hi": "approval", "lo": "approval", "end": "end"}
+    assert len(got["edges"]) == 4
+    cond_edge = next(e for e in got["edges"] if e["target_node_key"] == "hi")
+    assert cond_edge["condition"]["rules"][0]["var"] == "amount"
+
+
+def test_approval_flow_graph_validation(ctx):
+    c, _ = ctx
+    base = [
+        {"node_name": "判断", "node_key": "c", "node_type": "condition"},
+        {"node_name": "审批", "node_key": "a", "approver_source": "role", "approver_value": ["admin"]},
+        {"node_name": "结束", "node_key": "end", "node_type": "end"},
+    ]
+    # dangling edge ref
+    assert c.post("/api/approval-flows", json={"flow_name": "x", "biz_type": "generic", "nodes": base,
+        "edges": [{"source_node_key": "c", "target_node_key": "ZZZ"}]}).status_code == 400
+    # condition node without a default (unconditional) out-edge
+    assert c.post("/api/approval-flows", json={"flow_name": "x", "biz_type": "generic", "nodes": base,
+        "edges": [{"source_node_key": "c", "target_node_key": "a", "condition": {"op": "and", "rules": [{"var": "amount", "cmp": "gt", "value": 1}]}},
+                  {"source_node_key": "a", "target_node_key": "end"}]}).status_code == 400
+    # duplicate node_key
+    dup = [{"node_name": "a", "node_key": "x", "approver_source": "role", "approver_value": ["admin"]},
+           {"node_name": "b", "node_key": "x", "approver_source": "role", "approver_value": ["admin"]},
+           {"node_name": "e", "node_key": "end", "node_type": "end"}]
+    assert c.post("/api/approval-flows", json={"flow_name": "x", "biz_type": "generic", "nodes": dup,
+        "edges": [{"source_node_key": "x", "target_node_key": "end"}]}).status_code == 400
+
+
+def test_approval_flow_graph_structural_validation(ctx):
+    """引擎容不下的结构必须保存期挡掉:自环/环/多入口/不可达/条件多默认。"""
+    c, _ = ctx
+
+    def post(nodes, edges):
+        return c.post("/api/approval-flows", json={"flow_name": "x", "biz_type": "generic", "nodes": nodes, "edges": edges})
+
+    appr = lambda k: {"node_name": k, "node_key": k, "approver_source": "role", "approver_value": ["admin"]}
+    cond = lambda k: {"node_name": k, "node_key": k, "node_type": "condition"}
+    end = {"node_name": "e", "node_key": "end", "node_type": "end"}
+
+    # 自环(condition c→c)→ invalid_edge_ref
+    assert post([appr("a"), cond("c"), end],
+                [{"source_node_key": "a", "target_node_key": "c"}, {"source_node_key": "c", "target_node_key": "c"},
+                 {"source_node_key": "c", "target_node_key": "end"}]).status_code == 400
+    # 环(c1→c2→c1)→ cycle
+    assert post([appr("a"), cond("c1"), cond("c2"), end],
+                [{"source_node_key": "a", "target_node_key": "c1"},
+                 {"source_node_key": "c1", "target_node_key": "c2"}, {"source_node_key": "c2", "target_node_key": "c1"}]).status_code == 400
+    # 多入口(a、b 都无入边)→ no_entry
+    assert post([appr("a"), appr("b"), end], [{"source_node_key": "a", "target_node_key": "end"}]).status_code == 400
+    # 单入口但有不可达孤岛环(x⇄y 从入口不可达)→ unreachable_node
+    assert post([appr("a"), appr("x"), appr("y"), end],
+                [{"source_node_key": "a", "target_node_key": "end"},
+                 {"source_node_key": "x", "target_node_key": "y"}, {"source_node_key": "y", "target_node_key": "x"}]).status_code == 400
+    # 条件节点两条默认出边 → condition_needs_default(多默认=哑边)
+    assert post([cond("c"), appr("a"), appr("b"), end],
+                [{"source_node_key": "c", "target_node_key": "a"}, {"source_node_key": "c", "target_node_key": "b"},
+                 {"source_node_key": "a", "target_node_key": "end"}, {"source_node_key": "b", "target_node_key": "end"}]).status_code == 400
+
+
+def test_approval_flow_parallel_diamond_saves(ctx):
+    """正向:合法并行菱形(fork→A,B→join→end)必须能保存,校验不得误杀有效图。"""
+    c, _ = ctx
+    body = {
+        "flow_name": "并行会签", "biz_type": "generic",
+        "nodes": [
+            {"node_name": "分叉", "node_key": "f", "node_type": "parallel_fork"},
+            {"node_name": "财务", "node_key": "A", "approver_source": "role", "approver_value": ["admin"]},
+            {"node_name": "法务", "node_key": "B", "approver_source": "role", "approver_value": ["operator"]},
+            {"node_name": "合并", "node_key": "j", "node_type": "parallel_join"},
+            {"node_name": "结束", "node_key": "end", "node_type": "end"},
+        ],
+        "edges": [
+            {"source_node_key": "f", "target_node_key": "A"}, {"source_node_key": "f", "target_node_key": "B"},
+            {"source_node_key": "A", "target_node_key": "j"}, {"source_node_key": "B", "target_node_key": "j"},
+            {"source_node_key": "j", "target_node_key": "end"},
+        ],
+    }
+    r = c.post("/api/approval-flows", json=body)
+    assert r.status_code == 200, r.text
+    got = c.get(f"/api/approval-flows/{r.json()['id']}").json()
+    assert {n["node_key"]: n["node_type"] for n in got["nodes"]}["f"] == "parallel_fork"
+    assert len(got["edges"]) == 5
+
+
+def test_approval_flow_nodes_only_synthesizes_linear_edges(ctx):
+    c, _ = ctx
+    # nodes-only (no edges) = linear; GET synthesizes the n0→n1 chain (existing frontend payload keeps working)
+    r = c.post("/api/approval-flows", json={"flow_name": "线性两级", "biz_type": "fill_writeback", "nodes": [
+        {"node_name": "一级", "approver_source": "dept_leader"},
+        {"node_name": "二级", "approver_source": "role", "approver_value": ["admin"]},
+    ]})
+    assert r.status_code == 200, r.text
+    got = c.get(f"/api/approval-flows/{r.json()['id']}").json()
+    assert [n["node_key"] for n in got["nodes"]] == ["n0", "n1"]
+    assert got["edges"] == [{"id": None, "source_node_key": "n0", "target_node_key": "n1", "condition": None, "sort_no": 0}]

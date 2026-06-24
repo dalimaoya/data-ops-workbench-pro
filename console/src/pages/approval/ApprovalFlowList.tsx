@@ -3,16 +3,14 @@ import {
   Card, Table, Tag, Space, Button, Input, Typography, Drawer, Form, Select,
   Switch, App, Popconfirm, Empty, Divider, Badge,
 } from 'antd';
-import {
-  PlusOutlined, DeleteOutlined, ReloadOutlined, ArrowUpOutlined, ArrowDownOutlined,
-  EditOutlined, ApartmentOutlined,
-} from '@ant-design/icons';
+import { PlusOutlined, DeleteOutlined, ReloadOutlined, EditOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import {
   fetchApprovalFlows, fetchApprovalFlow, createApprovalFlow, updateApprovalFlow,
   deleteApprovalFlow, fetchUsers,
 } from '../../api';
-import type { ApprovalFlow, FlowNode, UserLite } from '../../api/types';
+import type { ApprovalFlow, FlowNode, FlowEdge, UserLite } from '../../api/types';
+import FlowDesignerCanvas from './FlowDesignerCanvas';
 
 const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
@@ -23,24 +21,24 @@ const BIZ_TYPES = [
   { value: 'generic', label: '通用审批' },
 ];
 const bizLabel = (v: string) => BIZ_TYPES.find((b) => b.value === v)?.label ?? v;
-const APPROVER_SOURCES = [
-  { value: 'dept_leader', label: '部门负责人' },
-  { value: 'role', label: '按平台角色' },
-  { value: 'specified_user', label: '指定人员' },
-  { value: 'initiator', label: '发起人本人' },
-];
-const ROLES = [
-  { value: 'superadmin', label: '超级管理员' },
-  { value: 'admin', label: '管理员' },
-  { value: 'operator', label: '运维' },
-  { value: 'filler', label: '填报员' },
-  { value: 'viewer', label: '查看者' },
-];
-const MULTI_MODES = [{ value: 'any', label: '或签（一人通过即可）' }, { value: 'all', label: '会签（需全部通过）' }];
-const REJECT_STRATEGIES = [{ value: 'to_initiator', label: '退回发起人' }, { value: 'to_prev', label: '退回上一节点' }];
 
-const newNode = (): FlowNode => ({ _key: crypto.randomUUID(), node_name: '', approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' });
+let _nk = 0;
+const mkKey = () => `n${Date.now().toString(36)}${(_nk++).toString(36)}`;
+const newNode = (): FlowNode => ({ node_key: mkKey(), node_type: 'approval', node_name: '初审', approver_source: 'dept_leader', approver_value: [], multi_mode: 'any', reject_strategy: 'to_initiator' });
 const needsValue = (src: string) => src === 'role' || src === 'specified_user';
+
+// 把后端返回的(可能仅线性的)流装载为图:补 node_key、无边时合成线性链
+function loadGraph(flow: ApprovalFlow): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  const src = flow.nodes && flow.nodes.length ? flow.nodes : [];
+  const nodes: FlowNode[] = src.map((n, i) => ({
+    ...n, node_key: n.node_key || `n${i}`, node_type: n.node_type || 'approval',
+  }));
+  let edges: FlowEdge[] = (flow.edges || []).map((e) => ({ ...e, condition: e.condition ?? null }));
+  if (!edges.length && nodes.length > 1) {
+    edges = nodes.slice(0, -1).map((n, i) => ({ source_node_key: n.node_key!, target_node_key: nodes[i + 1].node_key!, condition: null, sort_no: i }));
+  }
+  return { nodes: nodes.length ? nodes : [newNode()], edges };
+}
 
 export default function ApprovalFlowList() {
   const { message } = App.useApp();
@@ -50,6 +48,7 @@ export default function ApprovalFlowList() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [nodes, setNodes] = useState<FlowNode[]>([]);
+  const [edges, setEdges] = useState<FlowEdge[]>([]);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
 
@@ -62,13 +61,11 @@ export default function ApprovalFlowList() {
   };
   useEffect(load, []);
 
-  const userOptions = users.map((u) => ({ value: String(u.id), label: `${u.display_name || u.username}（${u.username}）` }));
-
   const openCreate = () => {
     setEditingId(null);
     form.resetFields();
     form.setFieldsValue({ biz_type: 'fill_writeback', is_default: false, status: true });
-    setNodes([newNode()]);
+    setNodes([newNode()]); setEdges([]);
     setDrawerOpen(true);
   };
 
@@ -81,44 +78,47 @@ export default function ApprovalFlowList() {
         is_default: flow.is_default === 1, status: flow.status === 'enabled',
         remark: flow.remark ?? undefined,
       });
-      setNodes(flow.nodes && flow.nodes.length ? flow.nodes.map((n) => ({ ...n, _key: crypto.randomUUID() })) : [newNode()]);
+      const g = loadGraph(flow);
+      setNodes(g.nodes); setEdges(g.edges);
       setDrawerOpen(true);
     } catch (e) { message.error(errText(e)); }
   };
 
-  const setNode = (idx: number, patch: Partial<FlowNode>) =>
-    setNodes((prev) => prev.map((n, i) => (i === idx ? { ...n, ...patch } : n)));
-  const moveNode = (idx: number, dir: -1 | 1) =>
-    setNodes((prev) => {
-      const next = [...prev]; const j = idx + dir;
-      if (j < 0 || j >= next.length) return prev;
-      [next[idx], next[j]] = [next[j], next[idx]];
-      return next;
-    });
-  const removeNode = (idx: number) => setNodes((prev) => prev.filter((_, i) => i !== idx));
-
   const doSave = () => {
     form.validateFields().then(async (vals) => {
-      if (!nodes.length) { message.error('审批流至少需要一个审批节点'); return; }
+      const approvals = nodes.filter((n) => (n.node_type || 'approval') === 'approval');
+      if (!approvals.length) { message.error('审批流至少需要一个审批节点'); return; }
       for (const n of nodes) {
-        if (!n.node_name.trim()) { message.error('每个审批节点都要有名称'); return; }
-        if (needsValue(n.approver_source) && !n.approver_value.length) {
+        if (!n.node_name.trim()) { message.error('每个节点都要有名称'); return; }
+        if ((n.node_type || 'approval') === 'approval' && needsValue(n.approver_source) && !n.approver_value.length) {
           message.error(`节点「${n.node_name}」需要指定审批人`); return;
         }
       }
-      const payload = {
+      // 条件节点必须留一条无条件默认出边
+      for (const n of nodes.filter((x) => x.node_type === 'condition')) {
+        const outs = edges.filter((e) => e.source_node_key === n.node_key);
+        if (!outs.some((e) => !e.condition)) { message.error(`条件节点「${n.node_name}」需要一条无条件的默认出边`); return; }
+      }
+      const payload: any = {
         flow_name: vals.flow_name,
         biz_type: vals.biz_type,
         is_default: vals.is_default ? 1 : 0,
         status: vals.status ? 'enabled' : 'disabled',
         remark: vals.remark || null,
         nodes: nodes.map((n) => ({
+          node_key: n.node_key,
+          node_type: n.node_type || 'approval',
           node_name: n.node_name.trim(),
           approver_source: n.approver_source,
           approver_value: needsValue(n.approver_source) ? n.approver_value : [],
           multi_mode: n.multi_mode,
           reject_strategy: n.reject_strategy,
         })),
+        // 有连线就显式发边(引擎按边的拓扑推进);单节点无边走后端线性路径(向后兼容)
+        edges: edges.length ? edges.map((e, i) => ({
+          source_node_key: e.source_node_key, target_node_key: e.target_node_key,
+          condition: e.condition || null, sort_no: e.sort_no ?? i,
+        })) : null,
       };
       setSaving(true);
       try {
@@ -159,7 +159,7 @@ export default function ApprovalFlowList() {
       <Space style={{ marginBottom: 12, width: '100%', justifyContent: 'space-between' }} wrap>
         <Space orientation="vertical" size={0}>
           <Typography.Text strong style={{ fontSize: 15 }}>审批流程</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>定义线性多级审批流;审批人可取「部门负责人」(来自组织架构)、平台角色或指定人员。运行时引擎为下一步(P2.2)。</Typography.Text>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>可视化编排审批流:审批 / 会签 / 条件分支 / 并行;审批人取「部门负责人」(组织架构)、平台角色或指定人员。提交时即生成运行实例。</Typography.Text>
         </Space>
         <Space>
           <Button icon={<ReloadOutlined />} onClick={load} />
@@ -190,41 +190,13 @@ export default function ApprovalFlowList() {
           <Form.Item label="备注" name="remark"><Input.TextArea rows={1} placeholder="可选" allowClear /></Form.Item>
         </Form>
 
-        <Divider titlePlacement="start">审批节点（自上而下依次审批）</Divider>
-        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-          {nodes.map((n, idx) => (
-            <Card key={n._key ?? idx} size="small" styles={{ body: { padding: 12 } }}
-              title={<Space><ApartmentOutlined /><span>第 {idx + 1} 级</span></Space>}
-              extra={<Space size={2}>
-                <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={idx === 0} onClick={() => moveNode(idx, -1)} />
-                <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={idx === nodes.length - 1} onClick={() => moveNode(idx, 1)} />
-                <Button size="small" type="text" danger icon={<DeleteOutlined />} disabled={nodes.length === 1} onClick={() => removeNode(idx)} />
-              </Space>}>
-              <Space orientation="vertical" size={8} style={{ width: '100%' }}>
-                <Input value={n.node_name} placeholder="节点名称,如:部门负责人审批" onChange={(e) => setNode(idx, { node_name: e.target.value })} />
-                <Space wrap>
-                  <Select style={{ width: 160 }} value={n.approver_source} options={APPROVER_SOURCES}
-                    onChange={(v) => setNode(idx, { approver_source: v, approver_value: [] })} />
-                  {n.approver_source === 'role' && (
-                    <Select mode="multiple" style={{ minWidth: 220 }} placeholder="选择角色" options={ROLES}
-                      value={n.approver_value} onChange={(v) => setNode(idx, { approver_value: v })} />
-                  )}
-                  {n.approver_source === 'specified_user' && (
-                    <Select mode="multiple" style={{ minWidth: 220 }} placeholder="选择人员" showSearch optionFilterProp="label" options={userOptions}
-                      value={n.approver_value} onChange={(v) => setNode(idx, { approver_value: v })} />
-                  )}
-                </Space>
-                <Space wrap>
-                  {needsValue(n.approver_source) && (
-                    <Select style={{ width: 210 }} value={n.multi_mode} options={MULTI_MODES} onChange={(v) => setNode(idx, { multi_mode: v })} />
-                  )}
-                  <Select style={{ width: 170 }} value={n.reject_strategy} options={REJECT_STRATEGIES} onChange={(v) => setNode(idx, { reject_strategy: v })} />
-                </Space>
-              </Space>
-            </Card>
-          ))}
-          <Button type="dashed" icon={<PlusOutlined />} block onClick={() => setNodes((prev) => [...prev, newNode()])}>添加审批节点</Button>
-        </Space>
+        <Divider titlePlacement="start">审批流程图（支持会签 / 条件分支 / 并行）</Divider>
+        <FlowDesignerCanvas
+          nodes={nodes}
+          edges={edges}
+          users={users}
+          onChange={(n, e) => { setNodes(n); setEdges(e); }}
+        />
       </Drawer>
     </Card>
   );

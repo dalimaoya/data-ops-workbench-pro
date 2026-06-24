@@ -16,7 +16,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import ApprovalFlow, ApprovalFlowNode, UserAccount, _now_bjt
+from app.models import ApprovalFlow, ApprovalFlowEdge, ApprovalFlowNode, UserAccount, _now_bjt
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user, require_role
 from app.i18n import t
@@ -30,6 +30,8 @@ _MULTI_MODES = {"any", "all"}
 _REJECT_STRATEGIES = {"to_initiator", "to_prev"}
 # 这两个来源必须带审批人取值(角色名 / 用户 id);dept_leader / initiator 运行时解析,无需取值。
 _VALUE_REQUIRED_SOURCES = {"role", "specified_user"}
+_NODE_TYPES = {"approval", "condition", "parallel_fork", "parallel_join", "end"}
+_CMP_OPS = {"eq", "ne", "gt", "gte", "lt", "lte", "in", "nin"}
 
 
 def _username(user: UserAccount) -> str:
@@ -49,6 +51,8 @@ def _load_value(node: ApprovalFlowNode) -> list:
 def _node_to_item(node: ApprovalFlowNode) -> dict:
     return {
         "id": node.id,
+        "node_key": node.node_key or f"n{node.seq}",
+        "node_type": node.node_type or "approval",
         "node_name": node.node_name,
         "seq": node.seq,
         "approver_source": node.approver_source,
@@ -58,8 +62,18 @@ def _node_to_item(node: ApprovalFlowNode) -> dict:
     }
 
 
+def _edge_to_item(e: ApprovalFlowEdge) -> dict:
+    try:
+        cond = json.loads(e.condition_json) if e.condition_json else None
+    except (ValueError, TypeError):
+        cond = None
+    return {"id": e.id, "source_node_key": e.source_node_key, "target_node_key": e.target_node_key,
+            "condition": cond, "sort_no": e.sort_no}
+
+
 def _flow_to_item(flow: ApprovalFlow, *, node_count: Optional[int] = None,
-                  nodes: Optional[List[ApprovalFlowNode]] = None) -> dict:
+                  nodes: Optional[List[ApprovalFlowNode]] = None,
+                  edges: Optional[List[ApprovalFlowEdge]] = None) -> dict:
     item = {
         "id": flow.id,
         "flow_name": flow.flow_name,
@@ -73,6 +87,15 @@ def _flow_to_item(flow: ApprovalFlow, *, node_count: Optional[int] = None,
     }
     if nodes is not None:
         item["nodes"] = [_node_to_item(n) for n in nodes]
+        if edges:
+            item["edges"] = [_edge_to_item(e) for e in edges]
+        else:
+            # 线性流(无 edge 行):合成 n0→n1→… 链供前端/画布展示
+            item["edges"] = [
+                {"id": None, "source_node_key": nodes[i].node_key or f"n{i}",
+                 "target_node_key": nodes[i + 1].node_key or f"n{i + 1}", "condition": None, "sort_no": 0}
+                for i in range(len(nodes) - 1)
+            ]
     return item
 
 
@@ -95,10 +118,19 @@ def _flow_nodes(db: Session, flow_id: int) -> List[ApprovalFlowNode]:
 
 class NodeInput(BaseModel):
     node_name: str = Field(..., min_length=1, max_length=128)
-    approver_source: str
+    node_key: Optional[str] = Field(None, max_length=64)  # 图模式必填;线性留空自动 'n{idx}'
+    node_type: str = "approval"  # approval / condition / parallel_fork / parallel_join / end
+    approver_source: Optional[str] = None  # 仅 approval 节点需要
     approver_value: List[str] = Field(default_factory=list)
     multi_mode: str = "any"
     reject_strategy: str = "to_initiator"
+
+
+class EdgeInput(BaseModel):
+    source_node_key: str = Field(..., max_length=64)
+    target_node_key: str = Field(..., max_length=64)
+    condition: Optional[dict] = None  # {op:'and'|'or', rules:[{var,cmp,value}]};None=无条件/默认边
+    sort_no: int = 0
 
 
 class FlowCreateRequest(BaseModel):
@@ -110,6 +142,7 @@ class FlowCreateRequest(BaseModel):
     is_default: int = 0
     remark: Optional[str] = Field(None, max_length=500)
     nodes: List[NodeInput] = Field(default_factory=list)
+    edges: Optional[List[EdgeInput]] = None  # 给了 = 非线性图;留空 = 线性(引擎合成隐式顺序边)
 
 
 class FlowUpdateRequest(BaseModel):
@@ -121,22 +154,91 @@ class FlowUpdateRequest(BaseModel):
     is_default: Optional[int] = None
     remark: Optional[str] = Field(None, max_length=500)
     nodes: Optional[List[NodeInput]] = None  # 给了就整体替换节点
+    edges: Optional[List[EdgeInput]] = None  # 给了就整体替换连线
 
 
 def _validate_nodes(nodes: List[NodeInput]) -> None:
     if not nodes:
         raise HTTPException(400, t("approval_flow.node_required"))
     for n in nodes:
-        if n.approver_source not in _APPROVER_SOURCES:
-            raise HTTPException(400, t("approval_flow.invalid_approver_source"))
-        if n.multi_mode not in _MULTI_MODES or n.reject_strategy not in _REJECT_STRATEGIES:
+        if n.node_type not in _NODE_TYPES:
             raise HTTPException(400, t("approval_flow.invalid_node_config"))
-        if n.approver_source in _VALUE_REQUIRED_SOURCES and not [v for v in n.approver_value if v.strip()]:
-            raise HTTPException(400, t("approval_flow.approver_value_required"))
+        if n.node_type == "approval":
+            if n.approver_source not in _APPROVER_SOURCES:
+                raise HTTPException(400, t("approval_flow.invalid_approver_source"))
+            if n.multi_mode not in _MULTI_MODES or n.reject_strategy not in _REJECT_STRATEGIES:
+                raise HTTPException(400, t("approval_flow.invalid_node_config"))
+            if n.approver_source in _VALUE_REQUIRED_SOURCES and not [v for v in n.approver_value if v.strip()]:
+                raise HTTPException(400, t("approval_flow.approver_value_required"))
+
+
+def _validate_condition(cond) -> None:
+    if not isinstance(cond, dict) or cond.get("op") not in ("and", "or"):
+        raise HTTPException(400, t("approval_flow.invalid_condition"))
+    rules = cond.get("rules")
+    if not isinstance(rules, list) or not rules:
+        raise HTTPException(400, t("approval_flow.invalid_condition"))
+    for r in rules:
+        if not isinstance(r, dict) or not r.get("var") or r.get("cmp") not in _CMP_OPS:
+            raise HTTPException(400, t("approval_flow.invalid_condition"))
+
+
+def _validate_graph(nodes: List[NodeInput], edges: List[EdgeInput]) -> None:
+    """非线性图完整性。引擎容不下的结构必须在保存时挡掉,否则运行期会崩(环→RecursionError)
+    或静默漏审(多入口/孤岛节点的审批人被跳过)。校验:① node_key 唯一非空;② 边引用合法、
+    无自环;③ 条件合法、条件节点恰好一条默认出边;④ 恰好一个入口;⑤ 全节点从入口可达;⑥ 无环。"""
+    keys = [n.node_key for n in nodes]
+    if any(not k for k in keys) or len(set(keys)) != len(keys):
+        raise HTTPException(400, t("approval_flow.invalid_node_key"))
+    keyset = set(keys)
+    for e in edges:
+        if e.source_node_key not in keyset or e.target_node_key not in keyset:
+            raise HTTPException(400, t("approval_flow.invalid_edge_ref"))
+        if e.source_node_key == e.target_node_key:  # 自环 = 1 节点环,运行期会无限递归
+            raise HTTPException(400, t("approval_flow.invalid_edge_ref"))
+        if e.condition is not None:
+            _validate_condition(e.condition)
+    for n in nodes:
+        if n.node_type == "condition":
+            outs = [e for e in edges if e.source_node_key == n.node_key]
+            # 恰好一条默认边:没有→fail-closed 死分支;多条→除排序最末的全是哑边
+            if sum(1 for e in outs if e.condition is None) != 1:
+                raise HTTPException(400, t("approval_flow.condition_needs_default"))
+    # 入口:非 end 且无入边者,必须恰好一个(引擎只从单一入口起走,多入口=其余分支静默不激活)
+    targets = {e.target_node_key for e in edges}
+    entries = [n.node_key for n in nodes if n.node_type != "end" and n.node_key not in targets]
+    if len(entries) != 1:
+        raise HTTPException(400, t("approval_flow.no_entry"))
+    # 从入口 DFS:on_path 检回边(环)、visited 检可达性
+    adj: dict = {}
+    for e in edges:
+        adj.setdefault(e.source_node_key, []).append(e.target_node_key)
+    visited: set = set()
+    on_path: set = set()
+
+    def _dfs(k: str) -> None:
+        visited.add(k)
+        on_path.add(k)
+        for nxt in adj.get(k, []):
+            if nxt in on_path:
+                raise HTTPException(400, t("approval_flow.cycle"))
+            if nxt not in visited:
+                _dfs(nxt)
+        on_path.discard(k)
+
+    _dfs(entries[0])
+    if any(n.node_type != "end" and n.node_key not in visited for n in nodes):
+        raise HTTPException(400, t("approval_flow.unreachable_node"))
+
+
+def _flow_edges(db: Session, flow_id: int) -> List[ApprovalFlowEdge]:
+    return db.query(ApprovalFlowEdge).filter(
+        ApprovalFlowEdge.flow_id == flow_id, ApprovalFlowEdge.is_deleted == 0,
+    ).order_by(ApprovalFlowEdge.sort_no.asc(), ApprovalFlowEdge.id.asc()).all()
 
 
 def _replace_nodes(db: Session, flow: ApprovalFlow, nodes: List[NodeInput], operator: str) -> None:
-    """整体替换节点:软删旧节点,按顺序写入新节点(seq=下标)。"""
+    """整体替换节点:软删旧节点,按顺序写入新节点(seq=下标;node_key 留空补 'n{idx}')。"""
     now = _now_bjt()
     db.query(ApprovalFlowNode).filter(
         ApprovalFlowNode.flow_id == flow.id,
@@ -144,15 +246,38 @@ def _replace_nodes(db: Session, flow: ApprovalFlow, nodes: List[NodeInput], oper
     ).update({ApprovalFlowNode.is_deleted: 1, ApprovalFlowNode.updated_by: operator, ApprovalFlowNode.updated_at: now},
              synchronize_session=False)
     for idx, n in enumerate(nodes):
-        value = [v for v in n.approver_value if v.strip()] if n.approver_source in _VALUE_REQUIRED_SOURCES else []
+        is_approval = n.node_type == "approval"
+        value = [v for v in n.approver_value if v.strip()] if (is_approval and n.approver_source in _VALUE_REQUIRED_SOURCES) else []
         db.add(ApprovalFlowNode(
             flow_id=flow.id,
             node_name=n.node_name.strip(),
             seq=idx,
-            approver_source=n.approver_source,
+            node_key=(n.node_key or f"n{idx}"),
+            node_type=n.node_type,
+            approver_source=(n.approver_source if is_approval and n.approver_source else "folder_approve"),
             approver_value_json=json.dumps(value, ensure_ascii=False) if value else None,
             multi_mode=n.multi_mode,
             reject_strategy=n.reject_strategy,
+            created_by=operator,
+            updated_by=operator,
+        ))
+
+
+def _replace_edges(db: Session, flow: ApprovalFlow, edges: List[EdgeInput], operator: str) -> None:
+    """整体替换连线:软删旧边,写入新边。"""
+    now = _now_bjt()
+    db.query(ApprovalFlowEdge).filter(
+        ApprovalFlowEdge.flow_id == flow.id,
+        ApprovalFlowEdge.is_deleted == 0,
+    ).update({ApprovalFlowEdge.is_deleted: 1, ApprovalFlowEdge.updated_by: operator, ApprovalFlowEdge.updated_at: now},
+             synchronize_session=False)
+    for e in edges:
+        db.add(ApprovalFlowEdge(
+            flow_id=flow.id,
+            source_node_key=e.source_node_key,
+            target_node_key=e.target_node_key,
+            condition_json=json.dumps(e.condition, ensure_ascii=False) if e.condition else None,
+            sort_no=e.sort_no,
             created_by=operator,
             updated_by=operator,
         ))
@@ -195,9 +320,9 @@ def get_approval_flow(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(get_current_user),
 ):
-    """审批流详情(含有序节点)。"""
+    """审批流详情(含有序节点 + 连线;线性流合成隐式 n0→n1 链)。"""
     flow = _get_flow(db, flow_id)
-    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id))
+    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id), edges=_flow_edges(db, flow.id))
 
 
 @router.post("")
@@ -214,6 +339,8 @@ def create_approval_flow(
     if body.scope_type not in _SCOPE_TYPES:
         raise HTTPException(400, t("approval_flow.invalid_scope_type"))
     _validate_nodes(body.nodes)
+    if body.edges is not None:
+        _validate_graph(body.nodes, body.edges)
     operator = _username(user)
     flow = ApprovalFlow(
         flow_name=name,
@@ -229,12 +356,14 @@ def create_approval_flow(
     db.add(flow)
     db.flush()
     _replace_nodes(db, flow, body.nodes, operator)
+    if body.edges is not None:
+        _replace_edges(db, flow, body.edges, operator)
     _apply_default_exclusivity(db, flow)
     log_operation(db, "审批管理", "新建审批流", "success", target_id=flow.id,
                   target_name=flow.flow_name, message=f"新建审批流：{flow.flow_name}", operator=operator)
     db.commit()
     db.refresh(flow)
-    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id))
+    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id), edges=_flow_edges(db, flow.id))
 
 
 @router.put("/{flow_id}")
@@ -270,7 +399,11 @@ def update_approval_flow(
         flow.remark = body.remark
     if body.nodes is not None:
         _validate_nodes(body.nodes)
+        if body.edges is not None:
+            _validate_graph(body.nodes, body.edges)
         _replace_nodes(db, flow, body.nodes, operator)
+        # 替换节点时同步替换连线:给了 edges = 非线性;没给 = 清空回到线性
+        _replace_edges(db, flow, body.edges if body.edges is not None else [], operator)
     flow.updated_by = operator
     flow.updated_at = _now_bjt()
     _apply_default_exclusivity(db, flow)
@@ -278,7 +411,7 @@ def update_approval_flow(
                   target_name=flow.flow_name, message=f"更新审批流：{flow.flow_name}", operator=operator)
     db.commit()
     db.refresh(flow)
-    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id))
+    return _flow_to_item(flow, nodes=_flow_nodes(db, flow.id), edges=_flow_edges(db, flow.id))
 
 
 @router.delete("/{flow_id}")
@@ -297,6 +430,11 @@ def delete_approval_flow(
         ApprovalFlowNode.flow_id == flow.id,
         ApprovalFlowNode.is_deleted == 0,
     ).update({ApprovalFlowNode.is_deleted: 1, ApprovalFlowNode.updated_by: operator, ApprovalFlowNode.updated_at: now},
+             synchronize_session=False)
+    db.query(ApprovalFlowEdge).filter(
+        ApprovalFlowEdge.flow_id == flow.id,
+        ApprovalFlowEdge.is_deleted == 0,
+    ).update({ApprovalFlowEdge.is_deleted: 1, ApprovalFlowEdge.updated_by: operator, ApprovalFlowEdge.updated_at: now},
              synchronize_session=False)
     log_operation(db, "审批管理", "删除审批流", "success", target_id=flow.id,
                   target_name=flow.flow_name, message=f"删除审批流：{flow.flow_name}", operator=operator)

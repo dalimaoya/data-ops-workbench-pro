@@ -328,7 +328,6 @@ def decide_fill_approval(
         FormSubmission.id == submission_id, FormSubmission.is_deleted == 0).first()
     if row is None:
         raise FormFillError(t("form_fill.submission_not_found"), 404)
-    _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
     if row.status != "submitted":
         raise FormFillError(t("form_fill.approval_only_submitted"))
     if action not in VALID_FILL_APPROVAL_ACTION:
@@ -342,10 +341,13 @@ def decide_fill_approval(
         project_id=row.project_id, initiator=row.submitter_user,
         scope_form_id=row.form_id, scope_dept_id=row.folder_id,
     )
-    # per-node 审批人身份校验(追加式;默认 folder_approve 节点放行,由上面的 folder 'approve' 门兜底)
-    if not approval_engine.actor_authorized(db, instance=instance, user=user):
+    # 鉴权:先定位 actor 所在分支节点(graph 可能多活动节点);配置具名节点用身份、默认/folder 节点用 folder 门。
+    _task, _node = approval_engine.locate_actor_node(db, instance=instance, user=user)
+    if not approval_engine.actor_authorized(db, instance=instance, user=user, node=_node):
         raise FormFillError(t("form_fill.approval_node_forbidden"), 403)
-    result = approval_engine.advance(db, instance=instance, action=action, actor=operator, comment=comment)
+    if approval_engine.is_default_gate_node(instance, node=_node):
+        _ensure_folder_action(db, user, row.project_id, row.folder_id, "approve")
+    result = approval_engine.advance(db, instance=instance, action=action, user=user, comment=comment)
     if not result.terminal:
         # 中间节点通过:业务对象保持 submitted、审批记录保持 pending,仅记录节点推进。
         rec.updated_by = operator

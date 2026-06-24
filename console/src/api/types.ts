@@ -225,16 +225,26 @@ export interface UserLite {
   role: string;
 }
 
-// 审批流定义(v6 审批管理 P2.1:流程编辑)
+// 审批流定义(v6 审批管理 P2.1 流程编辑 + P3.2 非线性图)
 export interface FlowNode {
   id?: number;
-  _key?: string; // 仅前端:节点稳定 React key(增删/排序用,提交时剥离)
+  _key?: string; // 仅前端:节点稳定 React key
+  node_key?: string; // 图稳定 id(approval/condition/parallel_*/end)
+  node_type?: string; // approval / condition / parallel_fork / parallel_join / end
   node_name: string;
   seq?: number;
   approver_source: string; // role / dept_leader / specified_user / initiator
   approver_value: string[];
   multi_mode: string; // any(或签) / all(会签)
   reject_strategy: string; // to_initiator / to_prev
+}
+
+export interface FlowEdge {
+  id?: number | null;
+  source_node_key: string;
+  target_node_key: string;
+  condition?: { op: string; rules: { var: string; cmp: string; value: any }[] } | null;
+  sort_no?: number;
 }
 
 export interface ApprovalFlow {
@@ -248,6 +258,7 @@ export interface ApprovalFlow {
   remark?: string | null;
   node_count: number;
   nodes?: FlowNode[];
+  edges?: FlowEdge[];
 }
 
 export interface ApprovalFlowInput {
@@ -259,6 +270,7 @@ export interface ApprovalFlowInput {
   is_default?: number;
   remark?: string | null;
   nodes: FlowNode[];
+  edges?: FlowEdge[] | null; // 给了 = 非线性图;null/省略 = 线性
 }
 
 // 审批中心读模型(v6 审批管理 P2.3:我的待办 + 审批总览)

@@ -830,9 +830,16 @@ function _flowOut(f: any): ApprovalFlow {
     node_count: f.node_count ?? 0,
     nodes: f.nodes
       ? f.nodes.map((n: any) => ({
-          id: n.id, node_name: n.node_name, seq: n.seq,
+          id: n.id, node_key: n.node_key, node_type: n.node_type ?? 'approval',
+          node_name: n.node_name, seq: n.seq,
           approver_source: n.approver_source, approver_value: n.approver_value ?? [],
           multi_mode: n.multi_mode ?? 'any', reject_strategy: n.reject_strategy ?? 'to_initiator',
+        }))
+      : undefined,
+    edges: f.edges
+      ? f.edges.map((e: any) => ({
+          id: e.id, source_node_key: e.source_node_key, target_node_key: e.target_node_key,
+          condition: e.condition ?? null, sort_no: e.sort_no ?? 0,
         }))
       : undefined,
   };

@@ -219,6 +219,8 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_fillcore_storage_migration(cur)
         _run_fillcore_collection_store_migration(cur)
         _run_org_department_migration(cur)
+        _run_approval_task_assignee_migration(cur)
+        _run_approval_graph_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -293,6 +295,36 @@ def _run_org_department_migration(cur: sqlite3.Cursor) -> None:
     if _migration_applied(cur, key):
         return
     _add_column_if_missing(cur, "user_account", "department_id", "INTEGER")
+    _record_migration(cur, key)
+
+
+def _run_approval_task_assignee_migration(cur: sqlite3.Cursor) -> None:
+    """v6 审批管理 P3.1(真·会签): 给 approval_task 加 assignee_user_id(会签按人展开多条 task)。
+    新表 approval_instance/task 由 create_all 建,本步只补已建库的列。Ledger-tracked + idempotent。"""
+    key = "v6_approval_task_assignee"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "approval_task", "assignee_user_id", "INTEGER")
+    _record_migration(cur, key)
+
+
+def _run_approval_graph_migration(cur: sqlite3.Cursor) -> None:
+    """v6 审批管理 P3.2(非线性图): approval_flow_node 加 node_key/node_type、approval_task 加 node_key、
+    approval_instance 加 edges_json/runtime_json/context_json。新表 approval_flow_edge 由 create_all 建。
+    线性流回填 node_key='n{seq}'(与隐式顺序边一致)。Ledger-tracked + idempotent。"""
+    key = "v6_approval_graph_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "approval_flow_node", "node_key", "VARCHAR(64)")
+    _add_column_if_missing(cur, "approval_flow_node", "node_type", "VARCHAR(16) NOT NULL DEFAULT 'approval'")
+    _add_column_if_missing(cur, "approval_task", "node_key", "VARCHAR(64)")
+    _add_column_if_missing(cur, "approval_instance", "edges_json", "TEXT")
+    _add_column_if_missing(cur, "approval_instance", "runtime_json", "TEXT")
+    _add_column_if_missing(cur, "approval_instance", "context_json", "TEXT")
+    if _table_exists(cur, "approval_flow_node"):
+        cur.execute("UPDATE approval_flow_node SET node_key='n'||seq WHERE node_key IS NULL")
+    if _table_exists(cur, "approval_task"):
+        cur.execute("UPDATE approval_task SET node_key='n'||seq WHERE node_key IS NULL")
     _record_migration(cur, key)
 
 
