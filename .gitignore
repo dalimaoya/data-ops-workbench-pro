@@ -17,6 +17,9 @@ temp/
 # 但前端日志管理页是源码,不是运行时日志目录
 !console/src/pages/logs/
 !console/src/pages/logs/**
+# 同理:前端数据(数据源/库表纳管)页是源码,不是运行时 data/ 目录(原 data/ 规则误吞)
+!console/src/pages/data/
+!console/src/pages/data/**
 
 # Node
 node_modules/
