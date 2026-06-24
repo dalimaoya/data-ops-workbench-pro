@@ -1,6 +1,6 @@
 // 真实后端实现(逐函数替换 mock)。形状映射:后端响应 → console 类型。
 import { client } from './client';
-import { activeToSchema, type FormSchema } from '../pages/filling/designer/formSchema';
+import { activeToSchema, fieldsFromFormSchema, type FormSchema } from '../pages/filling/designer/formSchema';
 import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type {
@@ -279,8 +279,11 @@ export async function saveFormDesign(
 // 富 schema 读回(自研设计器用):loadDesignContext 已取齐 active + fieldMap,这里只把它适配成 FormSchema。
 // 不复用 fetchFormDesign —— 它拍平成 DesignField[],丢了 active.design(widget blob)和列元数据。
 export async function fetchFormSchema(formId: number): Promise<FormSchema> {
-  const { active, fieldMap } = await loadDesignContext(formId);
-  return activeToSchema(active, fieldMap);
+  const { form, active, fieldMap } = await loadDesignContext(formId);
+  const s = activeToSchema(active, fieldMap);
+  if (s.fields.length) return s;
+  // schema 模式(无设计器版本):用 form_schema 预填,让设计器编辑现有表单而非空白。
+  return { version: 1, fields: fieldsFromFormSchema(form?.form_schema) };
 }
 
 // ── 纳管向导 ───────────────────────────────────────────────────────────

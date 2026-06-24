@@ -183,6 +183,30 @@ export function schemaToSavePayload(schema: FormSchema): SaveDesignPayload {
   return { fields, validations, design: { schemaVersion: schema.version || 1, widgets } };
 }
 
+// schema 模式表单(尚无设计器版本):从 form_schema.fields(build_form_schema_from_table 形状)
+// 预填 FieldSchema[],让设计器打开现有表单时是「编辑」而非空白。
+export function fieldsFromFormSchema(formSchema: any): FieldSchema[] {
+  const fields: any[] = formSchema?.fields ?? [];
+  return fields.map((f) => {
+    const enumOpts: any[] = Array.isArray(f.enum_options) ? f.enum_options : [];
+    const widget = inferWidget(undefined, f.db_data_type, enumOpts.length > 0);
+    const props: FieldProps = { ...(widgetMeta(widget).defaultProps ?? {}) };
+    if (enumOpts.length) props.options = enumOpts.map((v) => ({ label: String(v), value: String(v) }));
+    return {
+      key: f.field_name,
+      label: f.field_alias || f.field_name,
+      widget,
+      required: !!f.required,
+      readonly: f.editable === false,
+      visible: true,
+      isPk: !!f.primary_key,
+      dbType: f.db_data_type,
+      props,
+      colSpan: 24,
+    } as FieldSchema;
+  });
+}
+
 // 从库表物理列建一个字段(task #4 自动生成的基本单元)。
 export function fieldFromColumn(col: { field_key: string; label: string; db_type: string }): FieldSchema {
   const widget = inferWidget(undefined, col.db_type, false);

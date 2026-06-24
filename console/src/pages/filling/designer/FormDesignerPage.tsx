@@ -60,6 +60,14 @@ export default function FormDesignerPage() {
   };
   const addColumn = (col: { field_key: string; label: string; db_type: string }) =>
     setSchema((prev) => (prev && !prev.fields.some((f) => f.key === col.field_key) ? { ...prev, fields: [...prev.fields, fieldFromColumn(col)] } : prev));
+  // 一键按表生成:把库表里尚未加入的物理列全部建成字段(规则推断 widget,无 AI)。
+  const addAllColumns = () =>
+    setSchema((prev) => {
+      if (!prev) return prev;
+      const used = new Set(prev.fields.map((f) => f.key));
+      const add = availableColumns.filter((c) => !used.has(c.field_key)).map(fieldFromColumn);
+      return add.length ? { ...prev, fields: [...prev.fields, ...add] } : prev;
+    });
 
   const onDragEnd = (e: DragEndEvent) => {
     setActiveId(null);
@@ -127,7 +135,7 @@ export default function FormDesignerPage() {
             <DesignerCanvas
               fields={schema.fields} selectedKey={selectedKey} isManaged={isManaged}
               availableColumns={availableColumns} onSelect={setSelectedKey}
-              onPatch={patchField} onRemove={removeField} onAddColumn={addColumn}
+              onPatch={patchField} onRemove={removeField} onAddColumn={addColumn} onAddAllColumns={addAllColumns}
             />
             <DragOverlay>{overlay}</DragOverlay>
           </DndContext>

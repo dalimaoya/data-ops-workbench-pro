@@ -16,16 +16,17 @@ interface Props {
   onPatch: (key: string, partial: Partial<FieldSchema>) => void;
   onRemove: (key: string) => void;
   onAddColumn: (col: { field_key: string; label: string; db_type: string }) => void;
+  onAddAllColumns: () => void;
 }
 
-export default function DesignerCanvas({ fields, selectedKey, isManaged, availableColumns, onSelect, onPatch, onRemove, onAddColumn }: Props) {
+export default function DesignerCanvas({ fields, selectedKey, isManaged, availableColumns, onSelect, onPatch, onRemove, onAddColumn, onAddAllColumns }: Props) {
   const { setNodeRef, isOver } = useDroppable({ id: 'canvas-root' });
   const usedKeys = new Set(fields.map((f) => f.key));
   const selected = fields.find((f) => f.key === selectedKey) ?? null;
 
   return (
     <div style={{ display: 'flex', flex: 1, minHeight: 0, height: '100%' }}>
-      <FieldPalette isManaged={isManaged} availableColumns={availableColumns} usedKeys={usedKeys} onAddColumn={onAddColumn} />
+      <FieldPalette isManaged={isManaged} availableColumns={availableColumns} usedKeys={usedKeys} onAddColumn={onAddColumn} onAddAllColumns={onAddAllColumns} />
 
       <div
         ref={setNodeRef}
