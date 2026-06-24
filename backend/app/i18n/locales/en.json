@@ -18,6 +18,7 @@
   "approval_flow.condition_needs_default": "A condition node must have exactly one default (unconditional) out-edge",
   "approval_flow.cycle": "The approval flow contains a cycle",
   "approval_flow.unreachable_node": "There is a node unreachable from the entry",
+  "approval_flow.join_unsatisfiable": "A parallel join may deadlock: a condition routes inside the parallel region so a branch can never arrive",
   "datasource.not_found": "Datasource not found",
   "datasource.deleted": "Deleted",
   "datasource.created": "Created datasource {name} ({db_type})",

@@ -43,9 +43,10 @@ def _flow(db, biz_type, node_specs, *, is_default=1, scope_type="global", scope_
         src = spec if isinstance(spec, str) else spec.get("source")
         val = [] if isinstance(spec, str) else (spec.get("value") or [])
         mode = "any" if isinstance(spec, str) else (spec.get("mode") or "any")
+        rej = "to_initiator" if isinstance(spec, str) else (spec.get("reject") or "to_initiator")
         db.add(ApprovalFlowNode(flow_id=f.id, node_name=f"n{i}", seq=i, approver_source=src,
                                 approver_value_json=json.dumps(val) if val else None,
-                                multi_mode=mode, reject_strategy="to_initiator", created_by="admin", updated_by="admin"))
+                                multi_mode=mode, reject_strategy=rej, created_by="admin", updated_by="admin"))
     db.flush()
     return f
 
@@ -75,7 +76,7 @@ def _graph_flow(db, biz_type, nodes, edges, *, is_default=1):
             flow_id=f.id, node_name=n.get("name", n["key"]), seq=i, node_key=n["key"],
             node_type=n.get("type", "approval"), approver_source=n.get("source", "folder_approve"),
             approver_value_json=json.dumps(n["value"]) if n.get("value") else None,
-            multi_mode=n.get("mode", "any"), reject_strategy="to_initiator",
+            multi_mode=n.get("mode", "any"), reject_strategy=n.get("reject", "to_initiator"),
             created_by="admin", updated_by="admin"))
     for e in edges:
         db.add(ApprovalFlowEdge(
@@ -189,6 +190,61 @@ def test_engine_parallel_locates_actor_to_authorized_branch(tmp_path):
         # 各自只对自己分支有权(防越权)
         assert approval_engine.actor_authorized(db, instance=inst, user=_user(3, "u3"), node=node3)
         assert not approval_engine.actor_authorized(db, instance=inst, user=_user(3, "u3"), node=node2)
+    finally:
+        db.close()
+
+
+def test_engine_return_to_prev_bounces_to_previous_node(tmp_path):
+    """reject_strategy='to_prev':二级节点退回 → 非终态回弹到一级节点重开,实例保持 running。
+    首节点退回(无前驱)→ 退化为终态退回发起人。"""
+    db = _db(tmp_path)
+    try:
+        # A(user2) → B(user3, to_prev) → end
+        _graph_flow(db, "fill_writeback",
+            nodes=[{"key": "A", "source": "specified_user", "value": ["2"]},
+                   {"key": "B", "source": "specified_user", "value": ["3"], "reject": "to_prev"},
+                   {"key": "__end__", "type": "end"}],
+            edges=[{"source": "A", "target": "B"}, {"source": "B", "target": "__end__"}])
+        sub = _submission(db, {}, sid=1)
+        inst = approval_engine.get_or_start_instance(db, biz_type="fill_writeback", target_type="submission",
+                                                     target_id=sub.id, project_id=1, initiator="filler")
+        approval_engine.advance(db, instance=inst, action="approve", user=_user(2, "u2"))  # A 过 → 到 B
+        db.flush()
+        assert approval_engine.active_node_keys(inst) == ["B"]
+        # B 退回(to_prev)→ 非终态,回弹到 A 重开
+        res = approval_engine.advance(db, instance=inst, action="return", user=_user(3, "u3"), comment="改一下")
+        db.flush()
+        assert not res.terminal and inst.status == "running"
+        assert approval_engine.active_node_keys(inst) == ["A"]  # 回到一级节点
+        # A 重新有 pending 待办(老的 approved + 新的 pending 各一条)
+        a_tasks = sorted(t.status for t in db.query(ApprovalTask).filter(
+            ApprovalTask.instance_id == inst.id, ApprovalTask.node_key == "A").all())
+        assert a_tasks == ["approved", "pending"]
+        # A 再过 → 又到 B → B 这次通过 → approved
+        approval_engine.advance(db, instance=inst, action="approve", user=_user(2, "u2"))
+        db.flush()
+        assert approval_engine.active_node_keys(inst) == ["B"]
+        r2 = approval_engine.advance(db, instance=inst, action="approve", user=_user(3, "u3"))
+        db.flush()
+        assert r2.terminal and inst.status == "approved"
+    finally:
+        db.close()
+
+
+def test_engine_return_to_prev_at_first_node_is_terminal(tmp_path):
+    """to_prev 在首节点(无 approval 前驱)→ 退化为终态退回(不能凭空回弹)。"""
+    db = _db(tmp_path)
+    try:
+        _graph_flow(db, "fill_writeback",
+            nodes=[{"key": "A", "source": "specified_user", "value": ["2"], "reject": "to_prev"},
+                   {"key": "__end__", "type": "end"}],
+            edges=[{"source": "A", "target": "__end__"}])
+        sub = _submission(db, {}, sid=1)
+        inst = approval_engine.get_or_start_instance(db, biz_type="fill_writeback", target_type="submission",
+                                                     target_id=sub.id, project_id=1, initiator="filler")
+        res = approval_engine.advance(db, instance=inst, action="return", user=_user(2, "u2"))
+        db.flush()
+        assert res.terminal and inst.status == "returned"
     finally:
         db.close()
 
@@ -447,6 +503,40 @@ def test_decide_fill_approval_multi_node_keeps_submitted_until_final(tmp_path):
         inst = db.query(ApprovalInstance).filter(
             ApprovalInstance.biz_target_type == "submission", ApprovalInstance.biz_target_id == sub.id).one()
         assert inst.status == "approved" and inst.total_nodes == 2
+    finally:
+        db.close()
+
+
+def test_decide_fill_approval_to_prev_keeps_submitted(tmp_path):
+    """to_prev 经 decide_fill_approval 全链路:二级退回 → submission 保持 submitted(回弹非终态),
+    审批记录保持 pending;再次走完 → approved。"""
+    from test_p3_approval_review import _env, _form_and_task
+    from app.services.form_fill import create_form_submission, decide_fill_approval
+
+    db, project, folder, table, _bdb, users = _env(tmp_path)
+    try:
+        _form, task = _form_and_task(db, project, folder, table, users)
+        rid = str(users["reviewer"].id)
+        # 二级流:node2 = to_prev;两节点都是 reviewer
+        _flow(db, "fill_writeback",
+              [{"source": "specified_user", "value": [rid]},
+               {"source": "specified_user", "value": [rid], "reject": "to_prev"}],
+              is_default=1)
+        sub = create_form_submission(db, user=users["filler"], task_id=task.id, folder_id=folder.id,
+                                     data={"report_date": "2026-06-07", "amount": 18}, submit=True)
+        decide_fill_approval(db, user=users["reviewer"], submission_id=sub.id, action="approve")  # 过一级
+        assert db.get(FormSubmission, sub.id).status == "submitted"
+        # 二级退回(to_prev)→ submission 仍 submitted(回弹,不是 returned),记录仍 pending
+        decide_fill_approval(db, user=users["reviewer"], submission_id=sub.id, action="return", comment="退回改")
+        assert db.get(FormSubmission, sub.id).status == "submitted"
+        assert db.query(FormApprovalRecord).filter(
+            FormApprovalRecord.target_id == sub.id, FormApprovalRecord.status == "pending").count() == 1
+        inst = db.query(ApprovalInstance).filter(ApprovalInstance.biz_target_id == sub.id).one()
+        assert inst.status == "running"
+        # 再次走完两级 → approved
+        decide_fill_approval(db, user=users["reviewer"], submission_id=sub.id, action="approve")
+        decide_fill_approval(db, user=users["reviewer"], submission_id=sub.id, action="approve")
+        assert db.get(FormSubmission, sub.id).status == "approved"
     finally:
         db.close()
 

@@ -227,6 +227,15 @@ def test_approval_flow_graph_structural_validation(ctx):
     assert post([cond("c"), appr("a"), appr("b"), end],
                 [{"source_node_key": "c", "target_node_key": "a"}, {"source_node_key": "c", "target_node_key": "b"},
                  {"source_node_key": "a", "target_node_key": "end"}, {"source_node_key": "b", "target_node_key": "end"}]).status_code == 400
+    # 并行 join 内含 condition(c 可路由走 end → B 永不到达 j)→ join_unsatisfiable 死锁图
+    fork = {"node_name": "f", "node_key": "f", "node_type": "parallel_fork"}
+    join = {"node_name": "j", "node_key": "j", "node_type": "parallel_join"}
+    assert post([fork, appr("a"), cond("c"), appr("b"), join, end],
+                [{"source_node_key": "f", "target_node_key": "a"}, {"source_node_key": "f", "target_node_key": "c"},
+                 {"source_node_key": "a", "target_node_key": "j"},
+                 {"source_node_key": "c", "target_node_key": "b", "condition": {"op": "and", "rules": [{"var": "x", "cmp": "gt", "value": 1}]}},
+                 {"source_node_key": "c", "target_node_key": "end"},
+                 {"source_node_key": "b", "target_node_key": "j"}, {"source_node_key": "j", "target_node_key": "end"}]).status_code == 400
 
 
 def test_approval_flow_parallel_diamond_saves(ctx):

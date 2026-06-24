@@ -240,6 +240,29 @@ def _in_edges(instance: ApprovalInstance, key: str) -> list:
     return [e for e in _edges(instance) if e.get("target") == key]
 
 
+def _prev_approval_nodes(instance: ApprovalInstance, node_key: str) -> list:
+    """沿入边回溯,找最近的 approval 前驱(跳过 condition/fork/join)。to_prev 退回用。
+    线性流 A→B→C:_prev_approval_nodes(C)=[B]。首节点无前驱 → []。"""
+    result: list = []
+    seen: set = set()
+    frontier = [e.get("source") for e in _in_edges(instance, node_key)]
+    guard = 0
+    while frontier and guard <= len(_nodes(instance)) + 1:
+        nxt: list = []
+        for k in frontier:
+            if k in seen:
+                continue
+            seen.add(k)
+            if _node_type_of(instance, k) == "approval":
+                if k not in result:
+                    result.append(k)
+            else:  # 非审批节点:继续往上回溯
+                nxt.extend(e.get("source") for e in _in_edges(instance, k))
+        frontier = nxt
+        guard += 1
+    return result
+
+
 def _entry_node_key(nodes: list, edges: list) -> Optional[str]:
     targets = {e.get("target") for e in edges}
     candidates = [n for n in nodes if n.get("node_type") != "end"]
@@ -619,6 +642,30 @@ def _advance_graph(db: Session, instance: ApprovalInstance, action: str, user: U
         task.updated_by = operator
     db.flush()
     if action in ("return", "reject"):
+        # 退回上一节点(to_prev):非终态回弹到最近的 approval 前驱,实例保持 running。
+        # 仅 'return' 适用('reject' 驳回恒终态);首节点无前驱 → 退化为退回发起人(终态)。
+        cur_node = _node_by_key(instance, node_key) if node_key else None
+        if action == "return" and cur_node and cur_node.get("reject_strategy") == "to_prev":
+            prev_keys = _prev_approval_nodes(instance, node_key)
+            if prev_keys:
+                # 本节点其余待办(会签未签者)置 skipped、本节点出 active(actor 自己那条已 returned)
+                for t in _pending_tasks_at_node(db, instance, node_key):
+                    t.status = "skipped"
+                    t.updated_by = operator
+                    t.updated_at = now
+                if node_key in rt["active"]:
+                    rt["active"].remove(node_key)
+                # 回弹:重开前驱 approval 节点(它原本已 approved→在 done,挪回 active 重开待办)
+                for pk in prev_keys:
+                    if pk in rt["done"]:
+                        rt["done"].remove(pk)
+                    if pk not in rt["active"]:
+                        rt["active"].append(pk)
+                        _open_node(db, instance, _node_by_key(instance, pk))
+                instance.updated_by = operator
+                _save_runtime(instance, rt)
+                return EngineResult(terminal=False, decision="return", instance_status="running",
+                                    next_seq=instance.current_seq)
         for nk in list(rt.get("active", [])):
             for t in _pending_tasks_at_node(db, instance, nk):
                 t.status = "skipped"

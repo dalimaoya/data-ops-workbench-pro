@@ -229,6 +229,28 @@ def _validate_graph(nodes: List[NodeInput], edges: List[EdgeInput]) -> None:
     _dfs(entries[0])
     if any(n.node_type != "end" and n.node_key not in visited for n in nodes):
         raise HTTPException(400, t("approval_flow.unreachable_node"))
+    # 并行 join 可满足性:join 引擎需集齐【所有】入边前驱才放行。若 join 与其 fork 之间有 condition
+    # 节点,条件只会路由到一条出边 → 另一分支永不到达 → join 永不放行 → 实例死锁在 running。
+    # 保守规则:从 join 反向 BFS 到 fork 边界,途中遇 condition 即拒(宁可过严不放过死锁图)。
+    radj: dict = {}
+    for e in edges:
+        radj.setdefault(e.target_node_key, []).append(e.source_node_key)
+    ntype = {n.node_key: n.node_type for n in nodes}
+    for n in nodes:
+        if n.node_type != "parallel_join":
+            continue
+        stack = list(radj.get(n.node_key, []))
+        seen_back: set = set()
+        while stack:
+            k = stack.pop()
+            if k in seen_back:
+                continue
+            seen_back.add(k)
+            if ntype.get(k) == "parallel_fork":
+                continue  # 并行区域边界,停
+            if ntype.get(k) == "condition":
+                raise HTTPException(400, t("approval_flow.join_unsatisfiable"))
+            stack.extend(radj.get(k, []))
 
 
 def _flow_edges(db: Session, flow_id: int) -> List[ApprovalFlowEdge]:
