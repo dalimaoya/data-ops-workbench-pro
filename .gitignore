@@ -9,16 +9,12 @@ venv/
 dist/
 build/
 
-# Runtime data - 绝对不能提交
-data/
-backups/
-logs/
-temp/
-# 但前端这些页是源码,不是运行时目录(根 data//logs/ 宽规则会误吞 console 源码)
-!console/src/pages/logs/
-!console/src/pages/logs/**
-!console/src/pages/data/
-!console/src/pages/data/**
+# Runtime data - 绝对不能提交。锚定仓库根目录(前导 /),只忽略根下的运行时目录;
+# 不写前导 / 的 data//logs/ 会匹配任意层级,曾误吞 console/src/pages/{data,logs} 源码。
+/data/
+/backups/
+/logs/
+/temp/
 
 # Node
 node_modules/
