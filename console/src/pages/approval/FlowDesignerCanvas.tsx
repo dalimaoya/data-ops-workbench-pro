@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, Input, Select, Space, Typography, Tag, Empty, Dropdown, App, Modal } from 'antd';
 import {
   DeleteOutlined, PlusOutlined, ApartmentOutlined, BranchesOutlined,
@@ -38,20 +38,31 @@ interface Props {
   edges: FlowEdge[];
   users: UserLite[];
   onChange: (nodes: FlowNode[], edges: FlowEdge[]) => void;
+  height?: number;  // 画布高度(全页工作台给更大空间)
 }
 
 let _seq = 0;
 const newKey = () => `g${Date.now().toString(36)}${(_seq++).toString(36)}`;
 
-export default function FlowDesignerCanvas({ nodes, edges, users, onChange }: Props) {
+export default function FlowDesignerCanvas({ nodes, edges, users, onChange, height = 420 }: Props) {
   const { message } = App.useApp();
   const [sel, setSel] = useState<string | null>(null);          // selected node_key
   const [selEdge, setSelEdge] = useState<number | null>(null);  // selected edge index
-  const [connectFrom, setConnectFrom] = useState<string | null>(null);
+  const [connectMode, setConnectMode] = useState(false);        // 连线模式开关
+  const [connectFrom, setConnectFrom] = useState<string | null>(null);  // 已选起点(模式内,未选为 null)
   const [condEdge, setCondEdge] = useState<number | null>(null);
 
   const userOptions = users.map((u) => ({ value: String(u.id), label: `${u.display_name || u.username}（${u.username}）` }));
   const node = nodes.find((n) => n.node_key === sel) || null;
+
+  const exitConnect = () => { setConnectMode(false); setConnectFrom(null); };
+  // 连线模式下 Esc 退出
+  useEffect(() => {
+    if (!connectMode) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') exitConnect(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [connectMode]);
 
   // 自动布局:从入口按 BFS 分层(列=深度,行=同层堆叠)
   const layout = useMemo(() => {
@@ -101,22 +112,31 @@ export default function FlowDesignerCanvas({ nodes, edges, users, onChange }: Pr
   const removeNode = (key: string) => {
     update(nodes.filter((n) => n.node_key !== key),
       edges.filter((e) => e.source_node_key !== key && e.target_node_key !== key));
-    setSel(null);
+    setSel(null); setSelEdge(null); setCondEdge(null);
+    if (connectFrom === key) setConnectFrom(null);  // 删掉起点节点 → 清掉悬空起点,避免连出脏边
   };
 
+  // 连线模式:第一次点节点选【起点】,第二次点另一个节点连成边(留在模式内,可连多条);点起点本身取消选择。
   const onNodeClick = (key: string) => {
-    if (connectFrom) {
-      if (connectFrom === key) { setConnectFrom(null); return; }
+    if (connectMode) {
+      if (!connectFrom) { setConnectFrom(key); return; }       // 选起点
+      if (connectFrom === key) { setConnectFrom(null); return; } // 再点起点 → 取消
       if (edges.some((e) => e.source_node_key === connectFrom && e.target_node_key === key)) {
-        message.warning('连线已存在');
+        message.warning('这两个节点已连过线');
       } else {
         update(nodes, [...edges, { source_node_key: connectFrom, target_node_key: key, condition: null, sort_no: edges.length }]);
+        const sn = nodes.find((n) => n.node_key === connectFrom)?.node_name;
+        const tn = nodes.find((n) => n.node_key === key)?.node_name;
+        message.success(`已连线:${sn} → ${tn}`);
       }
-      setConnectFrom(null);
+      setConnectFrom(null);  // 起点复位,可继续连下一条
       return;
     }
     setSel(key); setSelEdge(null);
   };
+
+  // 从指定节点发起连线(节点属性面板里的"从此连线"入口,最直观)
+  const startConnectFrom = (key: string) => { setConnectMode(true); setConnectFrom(key); setSel(null); setSelEdge(null); };
 
   const edgePath = (e: FlowEdge) => {
     const s = layout.pos[e.source_node_key]; const t = layout.pos[e.target_node_key];
@@ -140,19 +160,23 @@ export default function FlowDesignerCanvas({ nodes, edges, users, onChange }: Pr
           ], onClick: ({ key }) => addNode(key) }}>
             <Button icon={<PlusOutlined />}>添加节点 ▾</Button>
           </Dropdown>
-          <Button icon={<NodeIndexOutlined />} type={connectFrom ? 'primary' : 'default'}
-            onClick={() => { setConnectFrom(connectFrom ? null : (sel || nodes[0]?.node_key || null)); }}>
-            {connectFrom ? '连线中:点目标节点' : '连线'}
+          <Button icon={<NodeIndexOutlined />} type={connectMode ? 'primary' : 'default'} danger={connectMode}
+            onClick={() => (connectMode ? exitConnect() : setConnectMode(true))}>
+            {connectMode ? (connectFrom ? '连线中:点【终点】节点' : '连线中:点【起点】节点') : '连线'}
           </Button>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            点节点编辑 · 「连线」从选中节点拉到目标 · 无出边的节点即终点
-          </Typography.Text>
+          {connectMode
+            ? <Typography.Text type="warning" style={{ fontSize: 12 }}>
+                {connectFrom ? '已选起点(绿框),再点一个节点作终点;Esc 退出' : '先点一个节点作起点,再点另一个作终点;Esc 退出'}
+              </Typography.Text>
+            : <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                点节点编辑 · 「连线」依次点起点/终点(或选中节点后用面板「从此连线」)· 无出边的节点即终点
+              </Typography.Text>}
         </Space>
         <div style={{ position: 'relative', border: '1px solid #f0f0f0', borderRadius: 8, background: '#fafbfc',
-          height: 360, overflow: 'auto' }}>
-          <div style={{ position: 'relative', width: layout.width, height: Math.max(340, layout.height) }}>
+          height, overflow: 'auto' }}>
+          <div style={{ position: 'relative', width: layout.width, height: Math.max(height - 20, layout.height) }}>
             {nodes.length === 0 && <Empty description="点「添加节点」开始编排" style={{ marginTop: 110 }} />}
-            <svg width={layout.width} height={Math.max(340, layout.height)} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
+            <svg width={layout.width} height={Math.max(height - 20, layout.height)} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
               <defs>
                 <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
                   <path d="M0,0 L8,4 L0,8 Z" fill="#bfbfbf" />
@@ -177,12 +201,18 @@ export default function FlowDesignerCanvas({ nodes, edges, users, onChange }: Pr
               const p = layout.pos[n.node_key!]; if (!p) return null;
               const meta = TYPE_META[n.node_type || 'approval'] || TYPE_META.approval;
               const isSink = !edges.some((e) => e.source_node_key === n.node_key);
+              const isSource = connectFrom === n.node_key;
+              const border = isSource ? '#52c41a' : (sel === n.node_key ? meta.color : '#e5e6eb');
+              const bg = isSource ? '#f6ffed' : (sel === n.node_key ? '#e6f4ff' : '#fff');
+              const ring = isSource ? '0 0 0 3px #52c41a40' : (sel === n.node_key ? `0 0 0 3px ${meta.color}22` : '0 1px 3px #0000000d');
               return (
                 <div key={n.node_key} onClick={() => onNodeClick(n.node_key!)}
+                  title={connectMode ? (isSource ? '起点(再点取消)' : (connectFrom ? '点我作终点' : '点我作起点')) : undefined}
                   style={{ position: 'absolute', left: p.x, top: p.y, width: NODE_W, height: NODE_H,
-                    border: `1.5px solid ${sel === n.node_key ? meta.color : '#e5e6eb'}`,
-                    background: sel === n.node_key ? '#e6f4ff' : '#fff', borderRadius: 8, padding: '6px 10px',
-                    cursor: 'pointer', boxShadow: sel === n.node_key ? `0 0 0 3px ${meta.color}22` : '0 1px 3px #0000000d' }}>
+                    border: `1.5px solid ${border}`,
+                    background: bg, borderRadius: 8, padding: '6px 10px',
+                    cursor: connectMode ? 'crosshair' : 'pointer', boxShadow: ring }}>
+                  {isSource && <Tag color="success" style={{ position: 'absolute', top: -11, left: 6, transform: 'scale(0.82)', margin: 0 }}>起点</Tag>}
                   <Space size={4}><span style={{ color: meta.color }}>{meta.icon}</span>
                     <span style={{ fontWeight: 500, fontSize: 13 }}>{n.node_name}</span></Space>
                   <div style={{ fontSize: 11, color: '#86909c', marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -224,7 +254,10 @@ export default function FlowDesignerCanvas({ nodes, edges, users, onChange }: Pr
           <Space orientation="vertical" size={10} style={{ width: '100%' }}>
             <Space style={{ width: '100%', justifyContent: 'space-between' }}>
               <Typography.Text strong>{TYPE_META[node.node_type || 'approval']?.label}节点</Typography.Text>
-              <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => removeNode(node.node_key!)} />
+              <Space size={4}>
+                <Button size="small" icon={<NodeIndexOutlined />} onClick={() => startConnectFrom(node.node_key!)}>从此连线</Button>
+                <Button size="small" type="text" danger icon={<DeleteOutlined />} onClick={() => removeNode(node.node_key!)} />
+              </Space>
             </Space>
             <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>节点名称</Typography.Text>
               <Input value={node.node_name} onChange={(e) => patchNode(node.node_key!, { node_name: e.target.value })} /></div>
@@ -268,6 +301,14 @@ function ConditionModal({ open, edge, onOk, onCancel }: {
   const [field, setField] = useState('amount');
   const [op, setOp] = useState('gt');
   const [val, setVal] = useState('');
+  // 打开时载入这条边已有的条件(否则会显示默认值并在确定时把原条件覆盖掉)
+  useEffect(() => {
+    if (!open) return;
+    const r = edge?.condition?.rules?.[0];
+    setField(r?.var ?? 'amount');
+    setOp(r?.cmp ?? 'gt');
+    setVal(r?.value != null ? String(r.value) : '');
+  }, [open, edge]);
   return (
     <Modal title="设置条件" open={open} onCancel={onCancel}
       onOk={() => onOk(field.trim() ? { op: 'and', rules: [{ var: field.trim(), cmp: op, value: val }] } : null)}
