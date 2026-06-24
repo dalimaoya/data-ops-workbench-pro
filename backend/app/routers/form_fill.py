@@ -44,6 +44,8 @@ from app.services.form_fill import (
     update_form_submission,
     update_form_submit_mode,
     update_form_task_status,
+    update_form_task,
+    delete_form_task,
 )
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user
@@ -102,6 +104,15 @@ class FormTaskCreateRequest(BaseModel):
 
 class FormTaskStatusRequest(BaseModel):
     status: str = Field(..., pattern="^(running|closed)$")
+
+
+class FormTaskUpdateRequest(BaseModel):
+    task_name: str = Field(..., min_length=1, max_length=128)
+    target_folder_ids: list[int] = Field(default_factory=list)
+    cycle_type: str = "once"
+    due_at: Optional[datetime] = None
+    submit_policy: str = "per_folder"
+    remark: Optional[str] = None
 
 
 class SubmissionCreateRequest(BaseModel):
@@ -364,6 +375,71 @@ def api_update_form_task_status(
         )
         db.commit()
         return task_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.put("/tasks/{task_id}")
+def api_update_form_task(
+    task_id: int,
+    body: FormTaskUpdateRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = update_form_task(
+            db,
+            user=user,
+            task_id=task_id,
+            task_name=body.task_name,
+            target_folder_ids=body.target_folder_ids,
+            cycle_type=body.cycle_type,
+            due_at=body.due_at,
+            submit_policy=body.submit_policy,
+            remark=body.remark,
+        )
+        log_operation(
+            db,
+            "填报管理",
+            "编辑填报任务",
+            "success",
+            target_id=row.id,
+            target_code=row.task_code,
+            target_name=row.task_name,
+            message=f"编辑填报任务：{row.task_name}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return task_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.delete("/tasks/{task_id}")
+def api_delete_form_task(
+    task_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    try:
+        row = delete_form_task(db, user=user, task_id=task_id)
+        log_operation(
+            db,
+            "填报管理",
+            "删除填报任务",
+            "success",
+            target_id=row.id,
+            target_code=row.task_code,
+            target_name=row.task_name,
+            message=f"删除填报任务：{row.task_name}",
+            operator=_username(user),
+            project_id=row.project_id,
+        )
+        db.commit()
+        return {"ok": True}
     except FormFillError as exc:
         db.rollback()
         _raise_form_error(exc)

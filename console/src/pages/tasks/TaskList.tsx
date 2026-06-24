@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Table, Tag, Space, Button, Typography, Progress, Select, Popconfirm } from 'antd';
-import { PlusOutlined, NotificationOutlined, BarChartOutlined, ReloadOutlined, FormOutlined, StopOutlined, PlayCircleOutlined } from '@ant-design/icons';
+import { PlusOutlined, NotificationOutlined, BarChartOutlined, ReloadOutlined, FormOutlined, StopOutlined, PlayCircleOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
 import { App } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import { useProject } from '../../context/ProjectContext';
 import { useFillTabs } from '../../context/FillTabsContext';
-import { fetchTasks, fetchFolders, fetchForms, updateTaskStatus, remindTask } from '../../api';
+import { fetchTasks, fetchFolders, fetchForms, updateTaskStatus, remindTask, deleteTask } from '../../api';
 import type { TaskItem, FolderNode, FormItem } from '../../api/types';
 import TaskCreateModal from './TaskCreateModal';
 import TaskProgressDrawer from './TaskProgressDrawer';
@@ -37,10 +37,24 @@ export default function TaskList() {
   };
   const [deptFilter, setDeptFilter] = useState<string | undefined>();
   const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<TaskItem | null>(null);
   const [progress, setProgress] = useState<{ ids: number[]; name: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
   const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
+
+  const removeTask = async (task: TaskItem) => {
+    setBusyId(task.id);
+    try {
+      await deleteTask(task.task_ids ?? [task.id]);
+      message.success('任务已删除');
+      load();
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const toggleStatus = async (task: TaskItem) => {
     const next = task.status === 'running' ? 'closed' : 'running';
@@ -113,12 +127,13 @@ export default function TaskList() {
     },
     { title: '状态', dataIndex: 'status', width: 90, render: (v) => <Tag color={STATUS[v]?.color}>{STATUS[v]?.label}</Tag> },
     {
-      title: '操作', key: 'op', width: 320,
+      title: '操作', key: 'op', width: 400,
       render: (_, r) => (
-        <Space size={4}>
+        <Space size={4} wrap>
           <Button size="small" type="primary" ghost icon={<FormOutlined />} onClick={() => goFill(r)}>去填报</Button>
           <Button size="small" icon={<BarChartOutlined />} onClick={() => setProgress({ ids: r.task_ids ?? [r.id], name: r.task_name })}>进度</Button>
           <Button size="small" icon={<NotificationOutlined />} loading={busyId === r.id} disabled={r.status === 'closed'} onClick={() => remind(r)}>催办</Button>
+          <Button size="small" icon={<EditOutlined />} onClick={() => setEditing(r)}>编辑</Button>
           {r.status === 'running' ? (
             <Popconfirm title="关闭该任务?" description="关闭后该任务停止收集填报(可再重开)。" okText="关闭" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => toggleStatus(r)}>
               <Button size="small" danger icon={<StopOutlined />} loading={busyId === r.id}>关闭</Button>
@@ -126,6 +141,9 @@ export default function TaskList() {
           ) : (
             <Button size="small" icon={<PlayCircleOutlined />} loading={busyId === r.id} onClick={() => toggleStatus(r)}>重开</Button>
           )}
+          <Popconfirm title="删除该任务?" description="任务将从列表移除(已填报数据保留)。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => removeTask(r)}>
+            <Button size="small" type="text" danger icon={<DeleteOutlined />} loading={busyId === r.id} />
+          </Popconfirm>
         </Space>
       ),
     },
@@ -150,6 +168,14 @@ export default function TaskList() {
         forms={forms}
         depts={depts}
         onClose={() => setCreateOpen(false)}
+        onCreated={load}
+      />
+      <TaskCreateModal
+        open={!!editing}
+        editing={editing}
+        forms={forms}
+        depts={depts}
+        onClose={() => setEditing(null)}
         onCreated={load}
       />
       <TaskProgressDrawer

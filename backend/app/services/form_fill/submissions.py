@@ -370,6 +370,70 @@ def update_form_task_status(
     return row
 
 
+def update_form_task(
+    db: Session,
+    *,
+    user: UserAccount,
+    task_id: int,
+    task_name: str,
+    target_folder_ids: Iterable[int],
+    cycle_type: str = "once",
+    due_at: Optional[datetime] = None,
+    submit_policy: str = "per_folder",
+    remark: Optional[str] = None,
+) -> FormFillTask:
+    """Edit an existing task (name / cycle / due / target departments / policy / remark).
+    Authorizes manage_form on BOTH the current targets (must own the task as it stands) and the
+    new targets (can't push to a department you don't manage). PUT semantics = replace editables."""
+    row = db.query(FormFillTask).filter(FormFillTask.id == task_id, FormFillTask.is_deleted == 0).first()
+    if row is None:
+        raise FormFillError(t("form_fill.task_not_found"), 404)
+    for folder_id in _task_target_folder_ids(row):
+        _ensure_folder_action(db, user, row.project_id, folder_id, "manage_form")
+
+    new_ids = _normalize_folder_ids(list(target_folder_ids))
+    if not new_ids:
+        raise FormFillError(t("form_fill.task_need_folder"))
+    for folder_id in new_ids:
+        _ensure_folder_exists(db, row.project_id, folder_id)
+        _ensure_folder_action(db, user, row.project_id, folder_id, "manage_form")
+
+    row.task_name = task_name.strip()
+    row.target_folder_ids_json = _json_dumps(new_ids)
+    row.cycle_type = cycle_type or "once"
+    row.due_at = due_at
+    row.submit_policy = submit_policy or "per_folder"
+    row.remark = remark
+    row.updated_by = _username(user)
+    row.updated_at = _now_bjt()
+    _upsert_resource_binding(
+        db,
+        project_id=row.project_id,
+        folder_id=None,
+        resource_type="form_task",
+        resource_id=row.id,
+        display_name=row.task_name,
+        operator=_username(user),
+    )
+    db.flush()
+    return row
+
+
+def delete_form_task(db: Session, *, user: UserAccount, task_id: int) -> FormFillTask:
+    """Soft-delete a task. Requires manage_form on its target departments. Submissions already
+    filed against it are real data and are left intact (only the task disappears from the list)."""
+    row = db.query(FormFillTask).filter(FormFillTask.id == task_id, FormFillTask.is_deleted == 0).first()
+    if row is None:
+        raise FormFillError(t("form_fill.task_not_found"), 404)
+    for folder_id in _task_target_folder_ids(row):
+        _ensure_folder_action(db, user, row.project_id, folder_id, "manage_form")
+    row.is_deleted = 1
+    row.updated_by = _username(user)
+    row.updated_at = _now_bjt()
+    db.flush()
+    return row
+
+
 def create_form_submission(
     db: Session,
     *,

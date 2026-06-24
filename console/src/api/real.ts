@@ -368,8 +368,12 @@ export async function fetchTasks(projectId: number): Promise<TaskItem[]> {
       form_ids: gtasks.map((t) => t.form_id).filter((v: any) => v != null),
       cycle_type: first.cycle_type,
       due_at: fmtTime(first.current_due_at ?? first.due_at) || '—',
+      due_at_raw: first.due_at ?? null,
       status: status as TaskItem['status'],
       target_folders: [...folderIds].map((id) => nameById.get(id) ?? `#${id}`),
+      target_folder_ids: [...folderIds],
+      submit_policy: first.submit_policy,
+      remark: first.remark ?? null,
       completion_rate: target ? Math.min(1, completed / target) : 0,
       completed_count: completed,
       target_total: target,
@@ -400,6 +404,23 @@ export async function createTask(projectId: number, body: TaskInput): Promise<nu
 // 关闭/重开任务:前端一行=N 条后端 task(按任务名聚合),整组一起切状态。
 export async function updateTaskStatus(taskIds: number[], status: 'running' | 'closed'): Promise<void> {
   await Promise.all(taskIds.map((id) => client.post(`/form-fill/tasks/${id}/status`, { status })));
+}
+
+// 编辑任务:把改动(名称/部门/周期/截止/策略)套到该组每条后端 task(表单不变)。
+export async function updateTask(taskIds: number[], body: Omit<TaskInput, 'form_ids'>): Promise<void> {
+  await Promise.all(taskIds.map((id) => client.put(`/form-fill/tasks/${id}`, {
+    task_name: body.task_name,
+    target_folder_ids: body.target_folder_ids,
+    cycle_type: body.cycle_type,
+    due_at: body.due_at,
+    submit_policy: body.submit_policy ?? 'per_folder',
+    remark: body.remark,
+  })));
+}
+
+// 删除任务:整组每条后端 task 一起软删(已填报数据保留)。
+export async function deleteTask(taskIds: number[]): Promise<void> {
+  await Promise.all(taskIds.map((id) => client.delete(`/form-fill/tasks/${id}`)));
 }
 
 // 催办:对该组每条 task 触发一次 manual 提醒(扫未完成部门、发通知、记 reminder_log),汇总计数。

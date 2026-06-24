@@ -168,8 +168,12 @@ export interface TaskItem {
 
   cycle_type: 'once' | 'daily' | 'weekly' | 'monthly';
   due_at: string;
+  due_at_raw?: string | null; // 未格式化的截止(编辑回填用)
   status: 'draft' | 'running' | 'closed';
   target_folders: string[]; // 部门名
+  target_folder_ids?: number[]; // 部门 id(编辑回填用)
+  submit_policy?: string;
+  remark?: string | null;
   completion_rate: number; // 0..1
   completed_count: number;
   target_total: number;

@@ -12,7 +12,7 @@ export {
   testDatasourceConnection, testExistingDatasource, fetchManagedCount,
   fetchFormDesign, fetchAvailableColumns, saveFormDesign,
   fetchDatabases, fetchRemoteTables, onboardTables,
-  fetchTasks, fetchTaskProgress, createTask, updateTaskStatus, remindTask,
+  fetchTasks, fetchTaskProgress, createTask, updateTaskStatus, updateTask, deleteTask, remindTask,
   fetchTableData, inlineUpdateRows, deleteTableRows, fetchMaxPk, batchInsertRows,
   exportTableTemplate, clearTable,
   createBatchExportTask, fetchExportTaskStatus, downloadExportTask,

@@ -32,6 +32,7 @@ from app.models import (
 )
 from app.services.form_fill import (
     FormFillError,
+    _task_target_folder_ids,
     copy_form_submission_as_draft,
     create_form_submission,
     create_form_task,
@@ -48,7 +49,9 @@ from app.services.form_fill import (
     scan_form_fill_task_reminders,
     submit_form_submission,
     update_form_submission,
+    update_form_task,
     update_form_task_status,
+    delete_form_task,
 )
 from app.services.project_context import ensure_default_project, ensure_project_root_folder
 from app.services.project_permissions import resolve_user_folder_actions, upsert_folder_permission
@@ -814,6 +817,66 @@ def test_form_task_close_and_reopen_blocks_fill_actions():
             submitted = submit_form_submission(db, user=filler, submission_id=draft.id)
             db.commit()
             assert submitted.status == "submitted"
+        finally:
+            db.close()
+
+
+def test_update_and_delete_form_task():
+    with tempfile.TemporaryDirectory() as tmp:
+        db = _session_factory(Path(tmp))()
+        try:
+            project, folder, other_folder, table = _seed(db)
+            manager = db.query(UserAccount).filter(UserAccount.username == "manager").one()
+            filler = db.query(UserAccount).filter(UserAccount.username == "filler").one()
+            for fid in (folder.id, other_folder.id):
+                upsert_folder_permission(db, project_id=project.id, folder_id=fid, subject_type="user",
+                                         subject_id=str(manager.id), actions=["view", "manage_form"], operator="admin")
+            upsert_folder_permission(db, project_id=project.id, folder_id=folder.id, subject_type="user",
+                                     subject_id=str(filler.id), actions=["view", "fill"], operator="admin")
+            db.commit()
+            form = create_project_form(db, user=manager, project_id=project.id, folder_id=folder.id,
+                                       table_config_id=table.id, form_name="可编辑任务表单", status="enabled")
+            task = create_form_task(db, user=manager, form_id=form.id, task_name="原名",
+                                    target_folder_ids=[folder.id], cycle_type="once", status="running")
+            db.commit()
+
+            # 编辑:改名 / 加部门 / 改周期 / 改截止 / 改策略
+            due = _now_bjt()
+            updated = update_form_task(db, user=manager, task_id=task.id, task_name="改后名",
+                                       target_folder_ids=[folder.id, other_folder.id], cycle_type="monthly",
+                                       due_at=due, submit_policy="per_task", remark="备注")
+            db.commit()
+            assert updated.task_name == "改后名" and updated.cycle_type == "monthly" and updated.submit_policy == "per_task"
+            assert set(_task_target_folder_ids(updated)) == {folder.id, other_folder.id}
+
+            # 无 manage_form 的人不能编辑
+            try:
+                update_form_task(db, user=filler, task_id=task.id, task_name="x", target_folder_ids=[folder.id])
+            except FormFillError as exc:
+                assert exc.status_code == 403
+            else:
+                raise AssertionError("filler should not edit task")
+            db.rollback()
+
+            # 目标部门不能为空
+            try:
+                update_form_task(db, user=manager, task_id=task.id, task_name="改后名", target_folder_ids=[])
+            except FormFillError as exc:
+                assert "目标文件夹" in str(exc) or exc.status_code == 400
+            else:
+                raise AssertionError("empty target should be rejected")
+            db.rollback()
+
+            # 删除:软删,列表不再可见;重复删除 404
+            delete_form_task(db, user=manager, task_id=task.id)
+            db.commit()
+            assert list_form_tasks(db, user=manager, project_id=project.id)["total"] == 0
+            try:
+                delete_form_task(db, user=manager, task_id=task.id)
+            except FormFillError as exc:
+                assert exc.status_code == 404
+            else:
+                raise AssertionError("deleting twice should 404")
         finally:
             db.close()
 
