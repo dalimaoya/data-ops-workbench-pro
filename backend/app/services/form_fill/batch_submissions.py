@@ -50,7 +50,10 @@ from .batch_writeback import execute_batch_writeback
 from .submissions import _resolve_submit_mode
 from .validation import _prepare_submission_payload
 
-_EDITABLE_BATCH_STATUS = {"draft", "returned"}
+# 可编辑/可重交的批次状态。partially_returned(部分退回)也算 —— 否则填报人改不了被退回的行、
+# 也没法重交,整批死锁。走与 returned 一致的恢复路径:save_batch_rows 整体重写→draft、
+# submit_form_batch→submitted 重新进审批(老实例已终态,get_or_start 起新实例)。
+_EDITABLE_BATCH_STATUS = {"draft", "returned", "partially_returned"}
 
 
 # ── gating + loaders ──

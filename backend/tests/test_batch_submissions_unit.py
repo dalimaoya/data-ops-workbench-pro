@@ -24,7 +24,7 @@ from app.services.form_fill import (
     submit_form_batch,
     validate_batch,
 )
-from app.services.form_fill.batch_submissions import _batch_rows
+from app.services.form_fill.batch_submissions import _batch_rows, save_batch_rows
 from app.services.project_context import ensure_default_project, ensure_project_root_folder
 
 SCHEMA = {"fields": [
@@ -157,3 +157,32 @@ def test_decide_partial_return():
     by_uid = {r.row_uid: r for r in _batch_rows(db, batch.id)}
     assert by_uid[target_uid].row_status == "returned"
     assert by_uid[rows[1].row_uid].row_status != "returned"
+
+
+def test_partially_returned_batch_can_recover():
+    """部分退回不再是死路:填报人能改被退回的行并重交,批次回 submitted 重新进审批
+    (原来 partially_returned 不在可编辑集 → save/submit 都 400,整批锁死)。"""
+    db, admin, form, root = _setup("review_writeback")
+    batch = create_form_batch(db, user=admin, form_id=form.id, folder_id=root.id,
+                              rows=_rows({"id": "1", "name": "a"}, {"id": "2", "name": "b"}))
+    db.commit()
+    submit_form_batch(db, user=admin, batch_id=batch.id)
+    db.commit()
+    target_uid = _batch_rows(db, batch.id)[0].row_uid
+    decide_batch_approval(db, user=admin, batch_id=batch.id, action="return",
+                          row_decisions=[{"row_key": target_uid, "decision": "return"}])
+    db.commit()
+    assert batch.status == "partially_returned"
+    # 恢复:改数据 → 回 draft(原来这步抛 400 batch_modify_not_allowed)
+    save_batch_rows(db, user=admin, batch_id=batch.id,
+                    rows=_rows({"id": "1", "name": "a-fixed"}, {"id": "2", "name": "b"}))
+    db.commit()
+    assert batch.status == "draft"
+    # 重交 → submitted + 重新开一轮审批(老实例已终态,起新 pending 记录)
+    submit_form_batch(db, user=admin, batch_id=batch.id)
+    db.commit()
+    assert batch.status == "submitted"
+    pend = db.query(FormApprovalRecord).filter(
+        FormApprovalRecord.approval_target == "batch", FormApprovalRecord.target_id == batch.id,
+        FormApprovalRecord.status == "pending").count()
+    assert pend == 1
