@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
+import { Skeleton } from 'antd';
 import AppShell from './app/AppShell';
 import LoginPage from './pages/LoginPage';
 import { useAuth } from './context/AuthContext';
@@ -20,6 +21,9 @@ import ApprovalTodo from './pages/approval/ApprovalTodo';
 import ApprovalOverview from './pages/approval/ApprovalOverview';
 import LogManagement from './pages/logs/LogManagement';
 
+// 全屏表单设计器:AppShell 外的独立路由,懒加载(隔离 @dnd-kit 包,不拖累其它路由)。
+const FormDesignerPage = lazy(() => import('./pages/filling/designer/FormDesignerPage'));
+
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
   return token ? <>{children}</> : <Navigate to="/login" replace />;
@@ -29,6 +33,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/filling/forms/:id/design" element={<RequireAuth><Suspense fallback={<Skeleton active style={{ padding: 24 }} />}><FormDesignerPage /></Suspense></RequireAuth>} />
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={<Navigate to="/project-space/overview" replace />} />
         <Route path="/project-space/overview" element={<Overview />} />

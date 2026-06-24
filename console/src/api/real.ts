@@ -1,5 +1,6 @@
 // 真实后端实现(逐函数替换 mock)。形状映射:后端响应 → console 类型。
 import { client } from './client';
+import { activeToSchema, type FormSchema } from '../pages/filling/designer/formSchema';
 import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type {
@@ -253,7 +254,7 @@ export async function fetchAvailableColumns(formId: number): Promise<{ field_key
 // console 的 field_key 即物理列名,故 db_mapping_field = field_key。
 export async function saveFormDesign(
   formId: number,
-  body: { fields: DesignFieldInput[]; validations: DesignValidationInput[] },
+  body: { fields: DesignFieldInput[]; validations: DesignValidationInput[]; design?: object },
 ): Promise<{ version_no: number }> {
   const fields = body.fields.map((f, idx) => ({
     field_key: f.field_key,
@@ -269,10 +270,17 @@ export async function saveFormDesign(
   const validations = body.validations.map((v) => ({
     field_key: v.field_key, rule_type: v.rule_type, config: v.config,
   }));
-  const createRes = await client.post(`/form-design/forms/${formId}/versions`, { fields, validations, design: {} });
+  const createRes = await client.post(`/form-design/forms/${formId}/versions`, { fields, validations, design: body.design ?? {} });
   const versionId = createRes.data?.id;
   const actRes = await client.post(`/form-design/versions/${versionId}/activate`);
   return { version_no: actRes.data?.version_no };
+}
+
+// 富 schema 读回(自研设计器用):loadDesignContext 已取齐 active + fieldMap,这里只把它适配成 FormSchema。
+// 不复用 fetchFormDesign —— 它拍平成 DesignField[],丢了 active.design(widget blob)和列元数据。
+export async function fetchFormSchema(formId: number): Promise<FormSchema> {
+  const { active, fieldMap } = await loadDesignContext(formId);
+  return activeToSchema(active, fieldMap);
 }
 
 // ── 纳管向导 ───────────────────────────────────────────────────────────
