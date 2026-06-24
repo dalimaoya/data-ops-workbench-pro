@@ -7,7 +7,6 @@ import { useProject } from '../../context/ProjectContext';
 import { useFillTabs } from '../../context/FillTabsContext';
 import { fetchForms, fetchTables, fetchDatasources } from '../../api';
 import type { FormItem, ManagedTable, Datasource } from '../../api/types';
-import FormDesignerDrawer from './FormDesignerDrawer';
 import FormCreateModal from './FormCreateModal';
 import { ErrorBlock } from '../../components/ErrorBlock';
 import { EmptyWithGuide } from '../../components/EmptyWithGuide';
@@ -26,7 +25,6 @@ export default function FormList() {
   const { openForm } = useFillTabs();
   const navigate = useNavigate();
   const [rows, setRows] = useState<FormItem[] | null>(null);
-  const [designForm, setDesignForm] = useState<FormItem | null>(null);
   const [tables, setTables] = useState<ManagedTable[]>([]);
   const [datasources, setDatasources] = useState<Datasource[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
@@ -52,7 +50,7 @@ export default function FormList() {
       title: '操作', key: 'op', width: 230,
       render: (_, r) => (
         <Space size={4}>
-          <Button size="small" icon={<EditOutlined />} onClick={() => setDesignForm(r)}>设计</Button>
+          <Button size="small" icon={<EditOutlined />} onClick={() => navigate(`/filling/forms/${r.id}/design`, { state: { form: r } })}>设计</Button>
           <Button size="small" type="primary" ghost icon={<FormOutlined />} onClick={() => { openForm(r); navigate('/filling/workbench'); }}>填报</Button>
           <Button size="small" icon={<ProfileOutlined />} onClick={() => navigate('/filling/records')}>记录</Button>
         </Space>
@@ -75,7 +73,6 @@ export default function FormList() {
         : rows && rows.length === 0
           ? <EmptyWithGuide title="还没有表单" description="点右上角「新建表单」,选好数据落点即可创建第一张填报表单。" />
           : <Table rowKey="id" loading={!rows} dataSource={rows ?? []} columns={columns} pagination={false} scroll={{ x: 'max-content' }} />}
-      <FormDesignerDrawer open={!!designForm} form={designForm} onClose={() => setDesignForm(null)} />
       <FormCreateModal open={createOpen} tables={tables} datasources={datasources} onClose={() => setCreateOpen(false)} onCreated={load} />
     </Card>
   );

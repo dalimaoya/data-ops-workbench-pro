@@ -14,7 +14,7 @@ data/
 backups/
 logs/
 temp/
-# 但前端这些页是源码,不是运行时目录(data//logs/ 宽规则会误吞)
+# 但前端这些页是源码,不是运行时目录(根 data//logs/ 宽规则会误吞 console 源码)
 !console/src/pages/logs/
 !console/src/pages/logs/**
 !console/src/pages/data/

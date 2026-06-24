@@ -10,7 +10,7 @@ export {
   fetchFormBatches, fetchBatchDetail, reviewBatch, writebackBatch,
   createDatasource, updateDatasource, deleteDatasource,
   testDatasourceConnection, testExistingDatasource, fetchManagedCount,
-  fetchFormDesign, fetchAvailableColumns, saveFormDesign,
+  fetchFormDesign, fetchAvailableColumns, saveFormDesign, fetchFormSchema,
   fetchDatabases, fetchRemoteTables, onboardTables,
   fetchTasks, fetchTaskProgress, createTask, updateTaskStatus, updateTask, deleteTask, remindTask,
   fetchTableData, inlineUpdateRows, deleteTableRows, fetchMaxPk, batchInsertRows,
