@@ -1033,3 +1033,21 @@ export async function writebackBatch(batchId: number): Promise<BatchItem> {
   const res = await client.post(`/form-fill/batches/${batchId}/execute-writeback`, { confirm: true });
   return res.data;
 }
+
+// ── 日志管理(日志中心)──
+export async function fetchLogModules(): Promise<string[]> {
+  const res = await client.get('/logs/system/modules');
+  return res.data?.items ?? [];
+}
+export async function fetchSystemLogs(params: import('./types').LogQuery): Promise<import('./types').LogPage<import('./types').SystemLogItem>> {
+  const res = await client.get('/logs/system', { params });
+  return res.data ?? { total: 0, items: [] };
+}
+export async function fetchWritebackLogs(params: import('./types').LogQuery): Promise<import('./types').LogPage<import('./types').WritebackLogItem>> {
+  const res = await client.get('/logs/writeback', { params });
+  return res.data ?? { total: 0, items: [] };
+}
+export async function fetchSchedulerLogs(params: import('./types').LogQuery): Promise<import('./types').LogPage<import('./types').SchedulerLogItem>> {
+  const res = await client.get('/logs/scheduler', { params });
+  return res.data ?? { total: 0, items: [] };
+}

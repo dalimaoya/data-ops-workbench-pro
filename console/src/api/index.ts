@@ -24,4 +24,5 @@ export {
   fetchDepartments, createDepartment, updateDepartment, moveDepartment, deleteDepartment, fetchUsers,
   fetchApprovalFlows, fetchApprovalFlow, createApprovalFlow, updateApprovalFlow, deleteApprovalFlow,
   fetchApprovalOverview, fetchApprovalInstances, fetchMyApprovalTasks,
+  fetchLogModules, fetchSystemLogs, fetchWritebackLogs, fetchSchedulerLogs,
 } from './real';

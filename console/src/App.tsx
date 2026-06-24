@@ -18,6 +18,7 @@ import DepartmentManagement from './pages/approval/DepartmentManagement';
 import ApprovalFlowList from './pages/approval/ApprovalFlowList';
 import ApprovalTodo from './pages/approval/ApprovalTodo';
 import ApprovalOverview from './pages/approval/ApprovalOverview';
+import LogManagement from './pages/logs/LogManagement';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -45,6 +46,7 @@ export default function App() {
         <Route path="/approval/flows" element={<ApprovalFlowList />} />
         <Route path="/approval/todo" element={<ApprovalTodo />} />
         <Route path="/approval/overview" element={<ApprovalOverview />} />
+        <Route path="/logs" element={<LogManagement />} />
         <Route path="*" element={<Navigate to="/project-space/overview" replace />} />
       </Route>
     </Routes>

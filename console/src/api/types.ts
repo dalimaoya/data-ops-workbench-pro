@@ -488,3 +488,73 @@ export interface BatchImportConfirmResult {
   import_task_id?: number;
   message?: string;
 }
+
+// ── 日志管理(日志中心,后端 /api/logs/*) ──
+export interface LogPage<T> { total: number; items: T[]; }
+
+export interface SystemLogItem {
+  id: number;
+  operation_module: string;
+  operation_type: string;
+  target_id?: number | null;
+  target_code?: string | null;
+  target_name?: string | null;
+  operation_status: string;        // success / failed / ...
+  operation_message?: string | null;
+  request_method?: string | null;
+  request_path?: string | null;
+  operator_user: string;
+  operator_ip?: string | null;
+  created_at: string | null;
+}
+
+export interface WritebackLogItem {
+  id: number;
+  writeback_batch_no?: string | null;
+  datasource_name?: string | null;
+  table_name?: string | null;
+  table_alias?: string | null;
+  backup_version_no?: number | string | null;
+  total_row_count?: number;
+  success_row_count?: number;
+  failed_row_count?: number;
+  inserted_row_count?: number;
+  updated_row_count?: number;
+  deleted_row_count?: number;
+  writeback_status: string;
+  writeback_message?: string | null;
+  operator_user?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface SchedulerLogItem {
+  id: number;
+  task_id?: number | null;
+  task_name: string;
+  task_type?: string | null;
+  status: string;
+  result_summary?: string | null;
+  error_message?: string | null;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface LogQuery {
+  project_id?: number;
+  operation_module?: string;
+  operation_type?: string;
+  target_name?: string;
+  operator_user?: string;
+  operation_status?: string;
+  writeback_status?: string;
+  table_name?: string;
+  task_name?: string;
+  task_type?: string;
+  status?: string;
+  start_time?: string;
+  end_time?: string;
+  page?: number;
+  page_size?: number;
+}

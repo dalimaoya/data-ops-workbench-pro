@@ -55,7 +55,7 @@ export const NAV: NavGroup[] = [
       { key: '/approval/flows', label: '审批流程' },
     ],
   },
-  { key: 'logs', label: '日志管理', icon: <FileTextOutlined />, disabled: true },
+  { key: '/logs', label: '日志管理', icon: <FileTextOutlined /> },
   {
     key: 'settings', label: '系统设置', icon: <SettingOutlined />,
     children: [

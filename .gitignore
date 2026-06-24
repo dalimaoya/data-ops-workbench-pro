@@ -14,6 +14,9 @@ data/
 backups/
 logs/
 temp/
+# 但前端日志管理页是源码,不是运行时日志目录
+!console/src/pages/logs/
+!console/src/pages/logs/**
 
 # Node
 node_modules/
