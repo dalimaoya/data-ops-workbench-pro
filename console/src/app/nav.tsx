@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
     children: [
       { key: '/data/datasources', label: '数据源管理' },
       { key: '/data/tables', label: '库表管理' },
+      { key: '/data/rollback', label: '版本回退' },
     ],
   },
   {

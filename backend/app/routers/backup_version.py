@@ -56,6 +56,7 @@ def list_backup_versions(
     table_name: Optional[str] = None,
     backup_version_no: Optional[str] = None,
     operator_user: Optional[str] = None,
+    trigger_type: Optional[str] = None,
     start_time: Optional[str] = None,
     end_time: Optional[str] = None,
     page: int = Query(1, ge=1),
@@ -63,7 +64,7 @@ def list_backup_versions(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_role("admin", "operator")),
 ):
-    """备份版本列表（支持按数据源/表名/版本号/时间范围/操作人筛选）。"""
+    """备份版本列表（支持按数据源/表名/版本号/来源/时间范围/操作人筛选）。"""
     q = db.query(TableBackupVersion)
 
     effective_project_id = project_id
@@ -79,6 +80,8 @@ def list_backup_versions(
         q = q.filter(TableBackupVersion.backup_version_no.contains(backup_version_no))
     if operator_user:
         q = q.filter(TableBackupVersion.operator_user.contains(operator_user))
+    if trigger_type:
+        q = q.filter(TableBackupVersion.trigger_type == trigger_type)
     if start_time:
         try:
             st = datetime.fromisoformat(start_time)

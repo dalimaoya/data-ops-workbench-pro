@@ -19,6 +19,7 @@ import ApprovalFlowList from './pages/approval/ApprovalFlowList';
 import ApprovalTodo from './pages/approval/ApprovalTodo';
 import ApprovalOverview from './pages/approval/ApprovalOverview';
 import LogManagement from './pages/logs/LogManagement';
+import VersionRollback from './pages/data/VersionRollback';
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { token } = useAuth();
@@ -37,6 +38,7 @@ export default function App() {
         <Route path="/data/tables" element={<TableManagement />} />
         <Route path="/data/tables/:id" element={<TableDetail />} />
         <Route path="/data/tables/:id/data" element={<TableDataView />} />
+        <Route path="/data/rollback" element={<VersionRollback />} />
         <Route path="/filling/forms" element={<FormList />} />
         <Route path="/filling/workbench" element={<FillWorkbench />} />
         <Route path="/filling/records" element={<RecordList />} />

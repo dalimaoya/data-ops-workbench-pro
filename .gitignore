@@ -14,9 +14,11 @@ data/
 backups/
 logs/
 temp/
-# 但前端日志管理页是源码,不是运行时日志目录
+# 但前端这些页是源码,不是运行时目录(data//logs/ 宽规则会误吞)
 !console/src/pages/logs/
 !console/src/pages/logs/**
+!console/src/pages/data/
+!console/src/pages/data/**
 
 # Node
 node_modules/

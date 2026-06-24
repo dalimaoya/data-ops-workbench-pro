@@ -4,7 +4,7 @@ export {
   fetchProjects, createProject, updateProject, fetchDashboard, fetchDatasources, fetchForms,
   fetchCapabilityStatus, fetchCapabilityList, setCapability,
   fetchTables, fetchTable, fetchFields, fetchFolders,
-  fetchBackupVersions, previewRollback, executeRollback,
+  fetchBackupVersions, fetchAllBackupVersions, previewRollback, executeRollback,
   fetchSubmissions, fetchSubmissionDetail,
   reviewSubmission, writebackSubmission, undoWritebackSubmission,
   fetchFormBatches, fetchBatchDetail, reviewBatch, writebackBatch,

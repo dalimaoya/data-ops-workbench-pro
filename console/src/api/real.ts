@@ -916,6 +916,20 @@ export async function fetchBackupVersions(tableConfigId: number): Promise<Backup
     can_rollback: b.can_rollback,
   }));
 }
+// 跨表/跨来源备份版本列表(版本回退页用,分页+按表名/来源/操作人/时间筛)。
+export async function fetchAllBackupVersions(params: {
+  project_id?: number; table_name?: string; trigger_type?: string; operator_user?: string;
+  start_time?: string; end_time?: string; page?: number; page_size?: number;
+}): Promise<{ total: number; items: BackupVersion[] }> {
+  const res = await client.get('/backup-versions', { params });
+  const items = (res.data?.items ?? []).map((b: any) => ({
+    id: b.id, backup_version_no: b.backup_version_no, table_name: b.table_name, table_alias: b.table_alias,
+    datasource_name: b.datasource_name, record_count: b.record_count, backup_time: b.backup_time,
+    trigger_type: b.trigger_type, related_writeback_batch_no: b.related_writeback_batch_no,
+    storage_status: b.storage_status, can_rollback: b.can_rollback, operator_user: b.operator_user,
+  }));
+  return { total: res.data?.total ?? items.length, items };
+}
 export async function previewRollback(versionId: number): Promise<RollbackPreview> {
   const res = await client.get(`/backup-versions/${versionId}/preview`);
   return res.data;

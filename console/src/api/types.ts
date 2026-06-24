@@ -397,12 +397,14 @@ export interface BackupVersion {
   backup_version_no: string;
   table_name: string;
   table_alias?: string | null;
+  datasource_name?: string | null;
   record_count: number;
   backup_time: string;
   trigger_type: string;
   related_writeback_batch_no?: string | null;
   storage_status: string;
   can_rollback: number;
+  operator_user?: string | null;
 }
 export interface RollbackPreview {
   current_record_count: number;
