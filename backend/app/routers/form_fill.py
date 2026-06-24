@@ -46,7 +46,10 @@ from app.services.form_fill import (
     update_form_task_status,
     update_form_task,
     delete_form_task,
+    roll_auto_periods,
+    roll_periods,
 )
+from app.services.project_context import resolve_project_id
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user
 from app.i18n import t
@@ -284,14 +287,20 @@ def api_list_form_tasks(
     user: UserAccount = Depends(get_current_user),
 ):
     try:
+        # 无调度器:列表读取即"心跳",懒滚动本项目所有 running 周期任务(关过期期/开当期/标逾期,
+        # 幂等、按任务隔离错误)。一次性/legacy 任务为 no-op。
+        pid = resolve_project_id(db, project_id)
+        roll_auto_periods(db, project_id=pid, operator="auto")
+        db.commit()
         return list_form_tasks(
             db,
             user=user,
-            project_id=project_id,
+            project_id=pid,
             folder_id=folder_id,
             status=status,
         )
     except FormFillError as exc:
+        db.rollback()
         _raise_form_error(exc)
 
 
@@ -341,8 +350,12 @@ def api_get_form_task(
 ):
     try:
         row = get_form_task(db, user=user, task_id=task_id)
+        if row.auto_period == 1 and row.status == "running":  # 懒滚动这条任务的周期
+            roll_periods(db, row, operator="auto")
+            db.commit()
         return task_to_item(db, row, user=user)
     except FormFillError as exc:
+        db.rollback()
         _raise_form_error(exc)
 
 

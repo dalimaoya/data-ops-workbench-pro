@@ -62,6 +62,7 @@ from .validation import _prepare_submission_payload
 
 from .periods import (
     _close_open_periods,
+    _normalize_cycle,
     _sync_assignee_on_submission,
     open_period,
 )
@@ -288,6 +289,9 @@ def create_form_task(
         _ensure_folder_exists(db, form.project_id, folder_id)
         _ensure_folder_action(db, user, form.project_id, folder_id, "manage_form")
 
+    # 周期任务(daily/weekly/monthly)自动开启持久化周期实例(冻结分母 + assignee 快照);
+    # 一次性任务保持 legacy(auto_period=0,行为不变)。
+    auto_period = 1 if _normalize_cycle(cycle_type) != "once" else 0
     row = FormFillTask(
         project_id=form.project_id,
         form_id=form.id,
@@ -298,6 +302,7 @@ def create_form_task(
         due_at=due_at,
         status=status,
         submit_policy=submit_policy or "per_folder",
+        auto_period=auto_period,
         remark=remark,
         created_by=_username(user),
         updated_by=_username(user),
@@ -313,6 +318,9 @@ def create_form_task(
         display_name=row.task_name,
         operator=_username(user),
     )
+    # 直接以 running 建的周期任务,立即开当期(否则要等 status 切换才开)。
+    if row.status == "running" and row.auto_period == 1:
+        open_period(db, row, operator=_username(user))
     return row
 
 
@@ -404,6 +412,14 @@ def update_form_task(
     row.due_at = due_at
     row.submit_policy = submit_policy or "per_folder"
     row.remark = remark
+    # 周期改了 → auto_period 跟着切:转周期则(running 时)开当期;转一次性则关掉在跑周期。
+    new_auto = 1 if _normalize_cycle(cycle_type) != "once" else 0
+    if new_auto != row.auto_period:
+        row.auto_period = new_auto
+        if new_auto == 1 and row.status == "running":
+            open_period(db, row, operator=_username(user))
+        elif new_auto == 0:
+            _close_open_periods(db, row, operator=_username(user))
     row.updated_by = _username(user)
     row.updated_at = _now_bjt()
     _upsert_resource_binding(

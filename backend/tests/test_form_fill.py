@@ -7,7 +7,7 @@ import json
 import sqlite3
 import sys
 import tempfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -20,6 +20,7 @@ from app.database import Base
 from app.models import (
     DatasourceConfig,
     FieldConfig,
+    FormTaskPeriod,
     Notification,
     ProjectFolder,
     ProjectResourceBinding,
@@ -52,6 +53,7 @@ from app.services.form_fill import (
     update_form_task,
     update_form_task_status,
     delete_form_task,
+    roll_periods,
 )
 from app.services.project_context import ensure_default_project, ensure_project_root_folder
 from app.services.project_permissions import resolve_user_folder_actions, upsert_folder_permission
@@ -877,6 +879,48 @@ def test_update_and_delete_form_task():
                 assert exc.status_code == 404
             else:
                 raise AssertionError("deleting twice should 404")
+        finally:
+            db.close()
+
+
+def test_recurring_task_activates_periods_and_rolls():
+    """周期任务(monthly)自动开启持久化周期:create→auto_period=1、开当期、冻结分母;
+    一次性任务保持 legacy(auto_period=0)。窗口过期后 roll_periods 关旧开新。"""
+    with tempfile.TemporaryDirectory() as tmp:
+        db = _session_factory(Path(tmp))()
+        try:
+            project, folder, other_folder, table = _seed(db)
+            manager = db.query(UserAccount).filter(UserAccount.username == "manager").one()
+            for fid in (folder.id, other_folder.id):
+                upsert_folder_permission(db, project_id=project.id, folder_id=fid, subject_type="user",
+                                         subject_id=str(manager.id), actions=["view", "manage_form", "fill", "submit"], operator="admin")
+            db.commit()
+            form = create_project_form(db, user=manager, project_id=project.id, folder_id=folder.id,
+                                       table_config_id=table.id, form_name="月报表单", status="enabled")
+
+            # 一次性任务 = legacy(不开周期)
+            once = create_form_task(db, user=manager, form_id=form.id, task_name="一次性任务",
+                                    target_folder_ids=[folder.id], cycle_type="once", status="running")
+            assert once.auto_period == 0
+            assert db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == once.id).count() == 0
+
+            # 月报任务 = 自动开期 + 冻结分母(两个部门 manager 都能 fill)
+            task = create_form_task(db, user=manager, form_id=form.id, task_name="月报",
+                                    target_folder_ids=[folder.id, other_folder.id], cycle_type="monthly",
+                                    due_at=datetime(2026, 6, 30, 18, 0), status="running")
+            db.commit()
+            assert task.auto_period == 1
+            periods = db.query(FormTaskPeriod).filter(FormTaskPeriod.task_id == task.id, FormTaskPeriod.is_deleted == 0).all()
+            assert len(periods) == 1 and periods[0].period_type == "monthly" and periods[0].target_total == 2
+            jun_code = periods[0].period_code
+
+            # 滚到下月:关 6 月、开 7 月(新 code、新冻结快照)
+            roll_periods(db, task, operator="auto", now=datetime(2026, 7, 1, 9, 0))
+            db.commit()
+            by_code = {p.period_code: p.status for p in db.query(FormTaskPeriod).filter(
+                FormTaskPeriod.task_id == task.id, FormTaskPeriod.is_deleted == 0).all()}
+            assert by_code.get(jun_code) == "closed"
+            assert len(by_code) == 2 and any(c != jun_code for c in by_code)
         finally:
             db.close()
 
