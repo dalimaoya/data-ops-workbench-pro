@@ -15,6 +15,7 @@ import { schemaToSavePayload, widgetMeta, fieldFromColumn, type FieldSchema, typ
 import { applyDragEnd } from './dndHelpers';
 import { renderWidgetPreview } from './widgetPreview';
 import DesignerCanvas from './DesignerCanvas';
+import LedgerPreview from './LedgerPreview';
 
 const STORAGE: Record<string, string> = { managed: '回写业务表', collect: '平台采集表', create: '新建表' };
 const SUBMIT: Record<string, string> = { review_writeback: '审核后回写', direct: '直接回写', draft_only: '仅草稿' };
@@ -35,6 +36,8 @@ export default function FormDesignerPage() {
   const [tab, setTab] = useState('design');
   const [saving, setSaving] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  // 默认按表单的填报模式选预览视图:台账(多行)→ Excel 网格;单据(单行)→ 竖排表单。
+  const [previewMode, setPreviewMode] = useState<'form' | 'ledger'>(((location.state as { form?: FormItem } | null)?.form?.multi_row_enabled) ? 'ledger' : 'form');
 
   const isManaged = form?.storage_mode === 'managed';
 
@@ -149,16 +152,26 @@ export default function FormDesignerPage() {
         )}
       </div>
 
-      <Drawer open={previewOpen} onClose={() => setPreviewOpen(false)} title="填报预览 · 单据" size="large">
-        <Row gutter={[16, 12]}>
-          {visibleFields.map((f) => (
-            <Col key={f.key} span={f.colSpan ?? 24}>
-              <div style={{ marginBottom: 4, fontSize: 13 }}>{f.label || f.key}{f.required && <span style={{ color: '#ff4d4f' }}> *</span>}</div>
-              {renderWidgetPreview(f, { disabled: false })}
-            </Col>
-          ))}
-          {!visibleFields.length && <Col span={24}><Typography.Text type="secondary">还没有可见字段</Typography.Text></Col>}
-        </Row>
+      <Drawer open={previewOpen} onClose={() => setPreviewOpen(false)} title="填报预览" size="large">
+        <Segmented
+          value={previewMode}
+          onChange={(v) => setPreviewMode(v as 'form' | 'ledger')}
+          options={[{ label: '单据(单行)', value: 'form' }, { label: '台账(Excel 网格)', value: 'ledger' }]}
+          style={{ marginBottom: 16 }}
+        />
+        {previewMode === 'ledger' ? (
+          <LedgerPreview fields={schema?.fields ?? []} />
+        ) : (
+          <Row gutter={[16, 12]}>
+            {visibleFields.map((f) => (
+              <Col key={f.key} span={f.colSpan ?? 24}>
+                <div style={{ marginBottom: 4, fontSize: 13 }}>{f.label || f.key}{f.required && <span style={{ color: '#ff4d4f' }}> *</span>}</div>
+                {renderWidgetPreview(f, { disabled: false })}
+              </Col>
+            ))}
+            {!visibleFields.length && <Col span={24}><Typography.Text type="secondary">还没有可见字段</Typography.Text></Col>}
+          </Row>
+        )}
       </Drawer>
     </div>
   );
