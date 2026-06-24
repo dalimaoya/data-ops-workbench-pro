@@ -1051,3 +1051,19 @@ export async function fetchSchedulerLogs(params: import('./types').LogQuery): Pr
   const res = await client.get('/logs/scheduler', { params });
   return res.data ?? { total: 0, items: [] };
 }
+
+export async function fetchExportLogs(params: import('./types').LogQuery): Promise<import('./types').LogPage<import('./types').ExportLogItem>> {
+  const res = await client.get('/logs/export', { params });
+  return res.data ?? { total: 0, items: [] };
+}
+export async function fetchImportLogs(params: import('./types').LogQuery): Promise<import('./types').LogPage<import('./types').ImportLogItem>> {
+  const res = await client.get('/logs/import', { params });
+  return res.data ?? { total: 0, items: [] };
+}
+export async function fetchWritebackFieldChanges(
+  writebackLogId: number,
+  params: { field_name?: string; change_type?: string; page?: number; page_size?: number } = {},
+): Promise<import('./types').LogPage<import('./types').FieldChangeItem>> {
+  const res = await client.get(`/logs/writeback/${writebackLogId}/field-changes`, { params });
+  return res.data ?? { total: 0, items: [] };
+}

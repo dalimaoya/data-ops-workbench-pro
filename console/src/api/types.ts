@@ -558,3 +558,49 @@ export interface LogQuery {
   page?: number;
   page_size?: number;
 }
+
+export interface ExportLogItem {
+  id: number;
+  export_batch_no?: string | null;
+  datasource_name?: string | null;
+  table_name?: string | null;
+  table_alias?: string | null;
+  export_type?: string | null;
+  row_count?: number;
+  field_count?: number;
+  template_version?: string | null;
+  file_name?: string | null;
+  operator_user?: string | null;
+  remark?: string | null;
+  created_at?: string | null;
+}
+
+export interface ImportLogItem {
+  id: number;
+  import_batch_no?: string | null;
+  datasource_name?: string | null;
+  table_name?: string | null;
+  table_alias?: string | null;
+  import_file_name?: string | null;
+  total_row_count?: number;
+  passed_row_count?: number;
+  warning_row_count?: number;
+  failed_row_count?: number;
+  diff_row_count?: number;
+  validation_status?: string | null;
+  validation_message?: string | null;
+  import_status?: string | null;
+  operator_user?: string | null;
+  created_at?: string | null;
+}
+
+export interface FieldChangeItem {
+  id: number;
+  writeback_log_id: number;
+  row_pk_value?: string | null;
+  field_name?: string | null;
+  old_value?: string | null;
+  new_value?: string | null;
+  change_type?: string | null;
+  created_at?: string | null;
+}
