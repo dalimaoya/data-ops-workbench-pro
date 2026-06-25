@@ -9,7 +9,8 @@ import { ErrorBlock } from '../../components/ErrorBlock';
 import { useAuth } from '../../context/AuthContext';
 
 // 平台备份/恢复:整库逻辑导出 + 跨环境迁移 + 灾备。后端覆盖 项目/目录/权限/资源绑定/项目记忆/
-// 表单/任务/提交;审批流·部门·周期实例暂未纳入备份(见页内说明),后续补齐。
+// 表单/任务/提交/部门/审批流·连线·实例·任务/任务周期。审批运行态(流/实例/任务)仅「覆盖」模式按原 id 完整还原;
+// 「合并」模式只增量并入 部门 + 任务周期(见页内说明)。
 export default function PlatformBackup() {
   const { message, modal } = App.useApp();
   const { user } = useAuth();
@@ -55,7 +56,7 @@ export default function PlatformBackup() {
             onChange={(v) => { mode = v as string; }}
             options={[{ label: '覆盖(清空重建)', value: 'overwrite' }, { label: '合并(按编码增量)', value: 'merge' }]}
           />
-          <Typography.Text type="danger">覆盖模式会清空并重建 项目/目录/权限/表单/任务/提交/项目记忆,务必确认。</Typography.Text>
+          <Typography.Text type="danger">覆盖模式会清空并重建 项目/目录/权限/表单/任务/提交/项目记忆/部门/审批流·实例·任务/任务周期,务必确认。</Typography.Text>
         </Space>
       ),
       okText: '确认恢复', okButtonProps: { danger: true }, cancelText: '取消',
@@ -102,7 +103,7 @@ export default function PlatformBackup() {
         type="info"
         showIcon
         title="平台备份 / 恢复 · 整库逻辑导出 + 跨环境迁移 + 灾备"
-        description="备份含:项目/目录/文件夹权限/资源绑定/项目记忆/表单/填报任务/提交;敏感密钥脱敏、用户口令哈希保留(可迁移);恢复前自动整库备份 + 失败回滚。⚠️ 当前暂未纳入「审批流 / 部门 / 周期实例」表,跨环境迁移这三类需另行处理(后续补齐)。"
+        description="备份含:项目/目录/文件夹权限/资源绑定/项目记忆/表单/填报任务/提交/部门/审批流·连线·实例·任务/任务周期;敏感密钥脱敏、用户口令哈希保留(可迁移);恢复前自动整库备份 + 失败回滚。⚠️ 「合并」模式仅增量并入 部门 + 任务周期;审批流定义与在途/历史实例为 id 耦合的运行态,只有「覆盖」模式才完整还原(避免把审批待办重复注入运行中的系统)。"
       />
 
       <Card title="创建 / 上传" size="small">

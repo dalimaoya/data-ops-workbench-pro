@@ -10,8 +10,14 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from app.models import (
+    ApprovalFlow,
+    ApprovalFlowEdge,
+    ApprovalInstance,
+    ApprovalTask,
+    Department,
     FormFillTask,
     FormSubmission,
+    FormTaskPeriod,
     ProjectFolder,
     ProjectFolderPermission,
     ProjectForm,
@@ -29,6 +35,12 @@ PROJECT_MEMORY_ENTRIES_FILE = "project_memory_entries.json"
 PROJECT_FORMS_FILE = "project_forms.json"
 FORM_FILL_TASKS_FILE = "form_fill_tasks.json"
 FORM_SUBMISSIONS_FILE = "form_submissions.json"
+DEPARTMENTS_FILE = "departments.json"
+APPROVAL_FLOWS_FILE = "approval_flows.json"
+APPROVAL_FLOW_EDGES_FILE = "approval_flow_edges.json"
+APPROVAL_INSTANCES_FILE = "approval_instances.json"
+APPROVAL_TASKS_FILE = "approval_tasks.json"
+FORM_TASK_PERIODS_FILE = "form_task_periods.json"
 
 
 def _parse_dt(value):
@@ -271,6 +283,155 @@ def export_project_config(db: Session, config_dir: str) -> dict:
         })
     _write_json(config_dir, FORM_SUBMISSIONS_FILE, submission_list)
 
+    # 组织部门(全局,审批"上级/部门负责人"环节依赖)
+    department_rows = db.query(Department).filter(Department.is_deleted == 0).order_by(Department.id).all()
+    department_list = []
+    for dept in department_rows:
+        department_list.append({
+            "id": dept.id,
+            "parent_id": dept.parent_id,
+            "dept_name": dept.dept_name,
+            "dept_code": dept.dept_code,
+            "path": dept.path,
+            "leader_user_id": dept.leader_user_id,
+            "sort_no": dept.sort_no,
+            "status": dept.status,
+            "external_source": dept.external_source,
+            "external_id": dept.external_id,
+            "remark": dept.remark,
+            "created_by": dept.created_by,
+            "created_at": _json_dt(dept.created_at),
+            "updated_by": dept.updated_by,
+            "updated_at": _json_dt(dept.updated_at),
+            "is_deleted": dept.is_deleted,
+        })
+    _write_json(config_dir, DEPARTMENTS_FILE, department_list)
+
+    # 审批流定义
+    flow_rows = db.query(ApprovalFlow).filter(ApprovalFlow.is_deleted == 0).order_by(ApprovalFlow.id).all()
+    flow_list = []
+    for flow in flow_rows:
+        flow_list.append({
+            "id": flow.id,
+            "flow_name": flow.flow_name,
+            "biz_type": flow.biz_type,
+            "scope_type": flow.scope_type,
+            "scope_id": flow.scope_id,
+            "status": flow.status,
+            "is_default": flow.is_default,
+            "remark": flow.remark,
+            "created_by": flow.created_by,
+            "created_at": _json_dt(flow.created_at),
+            "updated_by": flow.updated_by,
+            "updated_at": _json_dt(flow.updated_at),
+            "is_deleted": flow.is_deleted,
+        })
+    _write_json(config_dir, APPROVAL_FLOWS_FILE, flow_list)
+
+    # 审批流连线(图模型边)
+    edge_rows = db.query(ApprovalFlowEdge).filter(ApprovalFlowEdge.is_deleted == 0).order_by(ApprovalFlowEdge.id).all()
+    edge_list = []
+    for edge in edge_rows:
+        edge_list.append({
+            "id": edge.id,
+            "flow_id": edge.flow_id,
+            "source_node_key": edge.source_node_key,
+            "target_node_key": edge.target_node_key,
+            "condition_json": edge.condition_json,
+            "sort_no": edge.sort_no,
+            "created_by": edge.created_by,
+            "created_at": _json_dt(edge.created_at),
+            "updated_by": edge.updated_by,
+            "updated_at": _json_dt(edge.updated_at),
+            "is_deleted": edge.is_deleted,
+        })
+    _write_json(config_dir, APPROVAL_FLOW_EDGES_FILE, edge_list)
+
+    # 审批实例(运行态,含已结束的历史审批)
+    instance_rows = db.query(ApprovalInstance).filter(ApprovalInstance.is_deleted == 0).order_by(ApprovalInstance.id).all()
+    instance_list = []
+    for inst in instance_rows:
+        instance_list.append({
+            "id": inst.id,
+            "flow_id": inst.flow_id,
+            "biz_type": inst.biz_type,
+            "biz_target_type": inst.biz_target_type,
+            "biz_target_id": inst.biz_target_id,
+            "project_id": inst.project_id,
+            "status": inst.status,
+            "current_seq": inst.current_seq,
+            "total_nodes": inst.total_nodes,
+            "initiator_user": inst.initiator_user,
+            "nodes_json": inst.nodes_json,
+            "edges_json": inst.edges_json,
+            "runtime_json": inst.runtime_json,
+            "context_json": inst.context_json,
+            "finished_at": _json_dt(inst.finished_at),
+            "created_by": inst.created_by,
+            "created_at": _json_dt(inst.created_at),
+            "updated_by": inst.updated_by,
+            "updated_at": _json_dt(inst.updated_at),
+            "is_deleted": inst.is_deleted,
+        })
+    _write_json(config_dir, APPROVAL_INSTANCES_FILE, instance_list)
+
+    # 审批任务(每节点/每签字人一条)
+    appr_task_rows = db.query(ApprovalTask).filter(ApprovalTask.is_deleted == 0).order_by(ApprovalTask.id).all()
+    appr_task_list = []
+    for atk in appr_task_rows:
+        appr_task_list.append({
+            "id": atk.id,
+            "instance_id": atk.instance_id,
+            "project_id": atk.project_id,
+            "seq": atk.seq,
+            "node_key": atk.node_key,
+            "node_name": atk.node_name,
+            "approver_source": atk.approver_source,
+            "approver_value_json": atk.approver_value_json,
+            "assignee_user_id": atk.assignee_user_id,
+            "status": atk.status,
+            "actor_user": atk.actor_user,
+            "action": atk.action,
+            "comment": atk.comment,
+            "acted_at": _json_dt(atk.acted_at),
+            "created_by": atk.created_by,
+            "created_at": _json_dt(atk.created_at),
+            "updated_by": atk.updated_by,
+            "updated_at": _json_dt(atk.updated_at),
+            "is_deleted": atk.is_deleted,
+        })
+    _write_json(config_dir, APPROVAL_TASKS_FILE, appr_task_list)
+
+    # 任务周期(冻结分母 + 进度计数)
+    period_rows = db.query(FormTaskPeriod).filter(FormTaskPeriod.is_deleted == 0).order_by(FormTaskPeriod.id).all()
+    period_list = []
+    for period in period_rows:
+        period_list.append({
+            "id": period.id,
+            "project_id": period.project_id,
+            "task_id": period.task_id,
+            "period_code": period.period_code,
+            "period_label": period.period_label,
+            "period_type": period.period_type,
+            "period_start": _json_dt(period.period_start),
+            "period_end": _json_dt(period.period_end),
+            "due_at": _json_dt(period.due_at),
+            "status": period.status,
+            "target_total": period.target_total,
+            "submitted_count": period.submitted_count,
+            "approved_count": period.approved_count,
+            "written_back_count": period.written_back_count,
+            "opened_at": _json_dt(period.opened_at),
+            "closed_at": _json_dt(period.closed_at),
+            "remark": period.remark,
+            "created_by": period.created_by,
+            "created_at": _json_dt(period.created_at),
+            "updated_by": period.updated_by,
+            "updated_at": _json_dt(period.updated_at),
+            "is_deleted": period.is_deleted,
+        })
+    _write_json(config_dir, FORM_TASK_PERIODS_FILE, period_list)
+
     return {
         "project_spaces": len(project_list),
         "project_folders": len(folder_list),
@@ -280,6 +441,12 @@ def export_project_config(db: Session, config_dir: str) -> dict:
         "project_forms": len(form_list),
         "form_fill_tasks": len(task_list),
         "form_submissions": len(submission_list),
+        "departments": len(department_list),
+        "approval_flows": len(flow_list),
+        "approval_flow_edges": len(edge_list),
+        "approval_instances": len(instance_list),
+        "approval_tasks": len(appr_task_list),
+        "form_task_periods": len(period_list),
     }
 
 
@@ -293,7 +460,16 @@ def restore_project_config_overwrite(db: Session, config_dir: str) -> None:
     form_data = _read_json(config_dir, PROJECT_FORMS_FILE)
     task_data = _read_json(config_dir, FORM_FILL_TASKS_FILE)
     submission_data = _read_json(config_dir, FORM_SUBMISSIONS_FILE)
-    if not any((project_data, folder_data, permission_data, binding_data, memory_data, form_data, task_data, submission_data)):
+    department_data = _read_json(config_dir, DEPARTMENTS_FILE)
+    flow_data = _read_json(config_dir, APPROVAL_FLOWS_FILE)
+    edge_data = _read_json(config_dir, APPROVAL_FLOW_EDGES_FILE)
+    instance_data = _read_json(config_dir, APPROVAL_INSTANCES_FILE)
+    appr_task_data = _read_json(config_dir, APPROVAL_TASKS_FILE)
+    period_data = _read_json(config_dir, FORM_TASK_PERIODS_FILE)
+    if not any((
+        project_data, folder_data, permission_data, binding_data, memory_data, form_data, task_data, submission_data,
+        department_data, flow_data, edge_data, instance_data, appr_task_data, period_data,
+    )):
         return
 
     db.query(FormSubmission).delete()
@@ -304,6 +480,12 @@ def restore_project_config_overwrite(db: Session, config_dir: str) -> None:
     db.query(ProjectFolderPermission).delete()
     db.query(ProjectFolder).delete()
     db.query(ProjectSpace).delete()
+    db.query(ApprovalTask).delete()
+    db.query(ApprovalInstance).delete()
+    db.query(ApprovalFlowEdge).delete()
+    db.query(ApprovalFlow).delete()
+    db.query(FormTaskPeriod).delete()
+    db.query(Department).delete()
 
     for project in project_data:
         if not project.get("project_code"):
@@ -445,6 +627,119 @@ def restore_project_config_overwrite(db: Session, config_dir: str) -> None:
             last_used_at=_parse_dt(memory.get("last_used_at")),
             remark=memory.get("remark"),
             **_audit_kwargs(memory),
+        ))
+
+    for dept in department_data:
+        if not dept.get("dept_name") or not dept.get("path"):
+            continue
+        db.add(Department(
+            **_id_kwargs(dept),
+            parent_id=dept.get("parent_id"),
+            dept_name=dept["dept_name"],
+            dept_code=dept.get("dept_code"),
+            path=dept["path"],
+            leader_user_id=dept.get("leader_user_id"),
+            sort_no=dept.get("sort_no", 0),
+            status=dept.get("status", "enabled"),
+            external_source=dept.get("external_source"),
+            external_id=dept.get("external_id"),
+            remark=dept.get("remark"),
+            **_audit_kwargs(dept),
+        ))
+
+    for flow in flow_data:
+        if not flow.get("flow_name") or not flow.get("biz_type"):
+            continue
+        db.add(ApprovalFlow(
+            **_id_kwargs(flow),
+            flow_name=flow["flow_name"],
+            biz_type=flow["biz_type"],
+            scope_type=flow.get("scope_type", "global"),
+            scope_id=flow.get("scope_id"),
+            status=flow.get("status", "enabled"),
+            is_default=flow.get("is_default", 0),
+            remark=flow.get("remark"),
+            **_audit_kwargs(flow),
+        ))
+
+    for edge in edge_data:
+        if not edge.get("flow_id") or not edge.get("source_node_key") or not edge.get("target_node_key"):
+            continue
+        db.add(ApprovalFlowEdge(
+            **_id_kwargs(edge),
+            flow_id=edge["flow_id"],
+            source_node_key=edge["source_node_key"],
+            target_node_key=edge["target_node_key"],
+            condition_json=edge.get("condition_json"),
+            sort_no=edge.get("sort_no", 0),
+            **_audit_kwargs(edge),
+        ))
+
+    for inst in instance_data:
+        if not inst.get("biz_type") or not inst.get("biz_target_type") or inst.get("biz_target_id") is None:
+            continue
+        db.add(ApprovalInstance(
+            **_id_kwargs(inst),
+            flow_id=inst.get("flow_id"),
+            biz_type=inst["biz_type"],
+            biz_target_type=inst["biz_target_type"],
+            biz_target_id=inst["biz_target_id"],
+            project_id=inst.get("project_id", 1),
+            status=inst.get("status", "running"),
+            current_seq=inst.get("current_seq", 0),
+            total_nodes=inst.get("total_nodes", 1),
+            initiator_user=inst.get("initiator_user"),
+            nodes_json=inst.get("nodes_json"),
+            edges_json=inst.get("edges_json"),
+            runtime_json=inst.get("runtime_json"),
+            context_json=inst.get("context_json"),
+            finished_at=_parse_dt(inst.get("finished_at")),
+            **_audit_kwargs(inst),
+        ))
+
+    for atk in appr_task_data:
+        if not atk.get("instance_id"):
+            continue
+        db.add(ApprovalTask(
+            **_id_kwargs(atk),
+            instance_id=atk["instance_id"],
+            project_id=atk.get("project_id", 1),
+            seq=atk.get("seq", 0),
+            node_key=atk.get("node_key"),
+            node_name=atk.get("node_name"),
+            approver_source=atk.get("approver_source"),
+            approver_value_json=atk.get("approver_value_json"),
+            assignee_user_id=atk.get("assignee_user_id"),
+            status=atk.get("status", "pending"),
+            actor_user=atk.get("actor_user"),
+            action=atk.get("action"),
+            comment=atk.get("comment"),
+            acted_at=_parse_dt(atk.get("acted_at")),
+            **_audit_kwargs(atk),
+        ))
+
+    for period in period_data:
+        if not period.get("task_id") or not period.get("period_code"):
+            continue
+        db.add(FormTaskPeriod(
+            **_id_kwargs(period),
+            project_id=period.get("project_id", 1),
+            task_id=period["task_id"],
+            period_code=period["period_code"],
+            period_label=period.get("period_label"),
+            period_type=period.get("period_type", "once"),
+            period_start=_parse_dt(period.get("period_start")),
+            period_end=_parse_dt(period.get("period_end")),
+            due_at=_parse_dt(period.get("due_at")),
+            status=period.get("status", "open"),
+            target_total=period.get("target_total", 0),
+            submitted_count=period.get("submitted_count", 0),
+            approved_count=period.get("approved_count", 0),
+            written_back_count=period.get("written_back_count", 0),
+            opened_at=_parse_dt(period.get("opened_at")),
+            closed_at=_parse_dt(period.get("closed_at")),
+            remark=period.get("remark"),
+            **_audit_kwargs(period),
         ))
     db.commit()
 
@@ -822,6 +1117,109 @@ def restore_project_details_merge(
                 created_by="restore",
                 updated_by="restore",
             ))
+
+    # 组织部门合并(全局):按 dept_code 命中(无 code 退化为 path);父子经 dept_id_map 重映射、负责人经 user_id_map。
+    department_data = _read_json(config_dir, DEPARTMENTS_FILE)
+    dept_id_map: dict[int, int] = {}
+    for dept in sorted(department_data, key=_folder_sort_key):
+        old_id = dept.get("id")
+        if not dept.get("dept_name") or not dept.get("path"):
+            continue
+        parent_id = dept_id_map.get(dept.get("parent_id")) if dept.get("parent_id") is not None else None
+        leader_user_id = user_id_map.get(dept.get("leader_user_id")) if dept.get("leader_user_id") is not None else None
+        code = dept.get("dept_code")
+        if code:
+            existing = db.query(Department).filter(Department.dept_code == code).first()
+        else:
+            existing = db.query(Department).filter(Department.path == dept["path"]).first()
+        if existing:
+            existing.parent_id = parent_id
+            existing.dept_name = dept.get("dept_name") or existing.dept_name
+            existing.dept_code = code
+            existing.path = dept["path"]
+            existing.leader_user_id = leader_user_id
+            existing.sort_no = dept.get("sort_no", existing.sort_no)
+            existing.status = dept.get("status", existing.status)
+            existing.external_source = dept.get("external_source")
+            existing.external_id = dept.get("external_id")
+            existing.remark = dept.get("remark")
+            existing.is_deleted = 0
+            existing.updated_by = "restore"
+            db.flush()
+            current_id = existing.id
+        else:
+            created = Department(
+                parent_id=parent_id,
+                dept_name=dept["dept_name"],
+                dept_code=code,
+                path=dept["path"],
+                leader_user_id=leader_user_id,
+                sort_no=dept.get("sort_no", 0),
+                status=dept.get("status", "enabled"),
+                external_source=dept.get("external_source"),
+                external_id=dept.get("external_id"),
+                remark=dept.get("remark"),
+                created_by="restore",
+                updated_by="restore",
+            )
+            db.add(created)
+            db.flush()
+            current_id = created.id
+        if old_id is not None:
+            dept_id_map[int(old_id)] = current_id
+
+    # 任务周期合并:按 (project_id, task_id, period_code) 命中;task_id 经 task_id_map 重映射。
+    period_data = _read_json(config_dir, FORM_TASK_PERIODS_FILE)
+    for period in period_data:
+        project_id = project_id_map.get(period.get("project_id"), period.get("project_id"))
+        task_id = task_id_map.get(period.get("task_id"), period.get("task_id"))
+        if not project_id or not task_id or not period.get("period_code"):
+            continue
+        existing = db.query(FormTaskPeriod).filter(
+            FormTaskPeriod.project_id == project_id,
+            FormTaskPeriod.task_id == task_id,
+            FormTaskPeriod.period_code == period["period_code"],
+        ).first()
+        if existing:
+            existing.period_label = period.get("period_label")
+            existing.period_type = period.get("period_type", existing.period_type)
+            existing.period_start = _parse_dt(period.get("period_start"))
+            existing.period_end = _parse_dt(period.get("period_end"))
+            existing.due_at = _parse_dt(period.get("due_at"))
+            existing.status = period.get("status", existing.status)
+            existing.target_total = period.get("target_total", existing.target_total)
+            existing.submitted_count = period.get("submitted_count", existing.submitted_count)
+            existing.approved_count = period.get("approved_count", existing.approved_count)
+            existing.written_back_count = period.get("written_back_count", existing.written_back_count)
+            existing.opened_at = _parse_dt(period.get("opened_at"))
+            existing.closed_at = _parse_dt(period.get("closed_at"))
+            existing.remark = period.get("remark")
+            existing.is_deleted = 0
+            existing.updated_by = "restore"
+        else:
+            db.add(FormTaskPeriod(
+                project_id=project_id,
+                task_id=task_id,
+                period_code=period["period_code"],
+                period_label=period.get("period_label"),
+                period_type=period.get("period_type", "once"),
+                period_start=_parse_dt(period.get("period_start")),
+                period_end=_parse_dt(period.get("period_end")),
+                due_at=_parse_dt(period.get("due_at")),
+                status=period.get("status", "open"),
+                target_total=period.get("target_total", 0),
+                submitted_count=period.get("submitted_count", 0),
+                approved_count=period.get("approved_count", 0),
+                written_back_count=period.get("written_back_count", 0),
+                opened_at=_parse_dt(period.get("opened_at")),
+                closed_at=_parse_dt(period.get("closed_at")),
+                remark=period.get("remark"),
+                created_by="restore",
+                updated_by="restore",
+            ))
+
+    # 审批流定义/连线/实例/任务为 id 耦合的运行态图:仅「覆盖」恢复按原 id 完整还原;
+    # 合并模式刻意不导入——把历史/在途审批注入运行中的系统会产生孤儿待办与重复审批,风险大于价值。
     db.commit()
 
 
