@@ -284,6 +284,61 @@ def check_managed_table_structure(tc_id: int, db: Session, user: UserAccount) ->
     )
 
 
+def diff_managed_table_structure(tc_id: int, db: Session, user: UserAccount) -> dict:
+    """列级结构差异(只读):实时拉远程列,与已保存字段配置 FieldConfig 按字段名比对,返回
+    新增/删除/类型变更明细。check 只给 normal/changed/error 标签,这里给"改了什么"。"""
+    try:
+        row = get_permitted_table_config(db, tc_id, user, action="view")
+    except MaintenanceLookupError:
+        raise HTTPException(404, t("table_config.not_found"))
+    ds = get_table_datasource(db, row.datasource_id, user)
+    pwd = decrypt_password(ds.password_encrypted)
+    try:
+        live = list_columns(
+            db_type=ds.db_type, host=ds.host, port=ds.port,
+            user=ds.username, password=pwd,
+            table_name=row.table_name,
+            database=row.db_name, schema=row.schema_name,
+            charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+        )
+    except Exception as e:
+        raise HTTPException(502, t("table_config.remote_db_error", error=str(e)))
+
+    saved = db.query(FieldConfig).filter(
+        FieldConfig.table_config_id == tc_id, FieldConfig.is_deleted == 0,
+    ).order_by(FieldConfig.field_order_no.asc()).all()
+    live_by = {c.get("field_name"): c for c in live if c.get("field_name")}
+    saved_by = {f.field_name: f for f in saved}
+
+    def _norm(v) -> str:  # 同源 list_columns 格式,小写去空白即可
+        return (v or "").strip().lower()
+
+    added = [
+        {"field_name": name, "db_data_type": c.get("db_data_type"),
+         "is_primary_key": int(bool(c.get("is_primary_key"))), "column_comment": c.get("column_comment")}
+        for name, c in live_by.items() if name not in saved_by
+    ]
+    removed = [
+        {"field_name": f.field_name, "field_alias": f.field_alias, "db_data_type": f.db_data_type}
+        for name, f in saved_by.items() if name not in live_by
+    ]
+    type_changed = [
+        {"field_name": name, "field_alias": saved_by[name].field_alias,
+         "saved_type": saved_by[name].db_data_type, "live_type": live_by[name].get("db_data_type")}
+        for name in live_by
+        if name in saved_by and _norm(live_by[name].get("db_data_type")) != _norm(saved_by[name].db_data_type)
+    ]
+    return {
+        "table_config_id": row.id, "table_name": row.table_name, "table_alias": row.table_alias,
+        "datasource_name": ds.datasource_name,
+        "structure_check_status": row.structure_check_status,
+        "last_structure_check_at": row.last_structure_check_at.isoformat() if row.last_structure_check_at else None,
+        "saved_count": len(saved), "live_count": len(live_by),
+        "summary": {"added": len(added), "removed": len(removed), "type_changed": len(type_changed)},
+        "added": added, "removed": removed, "type_changed": type_changed,
+    }
+
+
 def sync_managed_table_fields(tc_id: int, db: Session, user: UserAccount) -> dict:
     row = db.query(TableConfig).filter(
         TableConfig.id == tc_id, TableConfig.is_deleted == 0
