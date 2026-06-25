@@ -68,6 +68,9 @@ VALID_SUBJECT_TYPES = {"user", "role"}
 VALID_ROLES = set(ROLE_ACTION_LIMITS)
 # 仅这两个系统键允许"管理员域全开";自定义角色一律非 admin 域(数据无关的硬不变式)。
 _ADMIN_ROLE_KEYS = {"superadmin", "admin"}
+# data_scope='all' 不会自动下放的"权威类"动作:审批权属职责分离(SoD),须显式 folder 授权或命名审批节点指派,
+# 绝不随"数据范围=全部"这种粗粒度设置一并授予(政企合规诉求)。manage_permission 另由 require_role(admin) 双重把守,不在此列。
+_DATA_SCOPE_GLOBAL_EXCLUDED = {"approve"}
 
 
 class ProjectPermissionError(Exception):
@@ -144,6 +147,27 @@ def is_known_role(db: Session, role_key: str) -> bool:
 
 def is_admin_scope(user: UserAccount) -> bool:
     return bool(user and user.role in {"superadmin", "admin"})
+
+
+def get_role_data_scope(role_key: str, db: Optional[Session] = None) -> str:
+    """角色的数据范围档。db 提供且 Role 行(启用)存在时取其 data_scope,否则默认 'custom'。
+    P2 仅强制 'all'(全局:在动作上限内对所有资源放行,无需文件夹授权);'custom' 及任何尚未强制的档
+    一律回落到文件夹授权(限制性安全默认)——确保任何取值都不会比 'custom' 授予更多。"""
+    if db is not None and role_key:
+        row = db.query(Role.data_scope).filter(
+            Role.role_key == role_key, Role.status == "enabled",
+        ).first()
+        if row is not None and row[0]:
+            return str(row[0])
+    return "custom"
+
+
+def has_global_data_scope(user: UserAccount, db: Optional[Session] = None) -> bool:
+    """非管理员但角色 data_scope='all':在动作上限内对所有资源放行(无需文件夹授权)。
+    管理员另走 is_admin_scope,不计入此处。"""
+    if not user or is_admin_scope(user):
+        return False
+    return get_role_data_scope(user.role if user else "", db) == "all"
 
 
 def _ensure_project(db: Session, project_id: int) -> ProjectSpace:
@@ -357,7 +381,12 @@ def resolve_user_folder_actions(
         if row.subject_type == "user" and row.subject_id != user_id:
             continue
         granted.update(parse_actions(row.actions_json))
-    return granted.intersection(role_limit)
+    effective = granted.intersection(role_limit)
+    if has_global_data_scope(user, db):
+        # data_scope='all':除"权威类"动作(approve)外,上限内动作对所有文件夹放行;
+        # approve 不随数据范围下放,仍只来自上面的显式 folder 授权(已并入 effective)。
+        effective = effective | (role_limit - _DATA_SCOPE_GLOBAL_EXCLUDED)
+    return effective
 
 
 def has_folder_permission(
@@ -642,6 +671,8 @@ def list_permitted_folder_ids(
         return [folder.id for folder in folders]
     if action not in role_allowed_actions(user.role if user else "", db):
         return []
+    if has_global_data_scope(user, db) and action not in _DATA_SCOPE_GLOBAL_EXCLUDED:
+        return [folder.id for folder in folders]  # data_scope='all':非权威类动作在上限内即可见全部文件夹;approve 仍走显式授权
     rows = db.query(ProjectFolderPermission).filter(
         ProjectFolderPermission.project_id == project_id,
         ProjectFolderPermission.status == "enabled",
@@ -696,6 +727,8 @@ def list_visible_folder_ids(
     ceiling = role_allowed_actions(user.role if user else "", db)
     if not ceiling:
         return []
+    if has_global_data_scope(user, db):
+        return [folder.id for folder in folders]  # data_scope='all':可见全部文件夹
     rows = db.query(ProjectFolderPermission).filter(
         ProjectFolderPermission.project_id == project_id,
         ProjectFolderPermission.status == "enabled",

@@ -2,6 +2,8 @@
 import { client } from './client';
 import { activeToSchema, fieldsFromFormSchema, type FormSchema } from '../pages/filling/designer/formSchema';
 import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
+import type { RoleItem, RoleActionOption, RoleCreateInput, RoleUpdateInput } from './types';
+import type { UserAccountItem, UserCreateInput, UserUpdateInput } from './types';
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type { AiConfig, AiConfigUpdate, AiTestRequest, AiTestResult } from './types';
 import type { ProjectMemoryItem, ProjectMemoryInput } from './types';
@@ -80,6 +82,54 @@ export async function fetchCapabilityList(): Promise<CapabilityItem[]> {
 }
 export async function setCapability(capKey: string, enabled: boolean, note?: string): Promise<CapabilityItem> {
   const res = await client.patch(`/capability/${capKey}`, { enabled, note });
+  return res.data;
+}
+
+// 角色管理(P1 角色可管理化)
+export async function fetchRoles(): Promise<RoleItem[]> {
+  const res = await client.get('/roles');
+  return res.data ?? [];
+}
+export async function fetchRoleActions(): Promise<RoleActionOption[]> {
+  const res = await client.get('/roles/actions');
+  return res.data ?? [];
+}
+export async function createRole(body: RoleCreateInput): Promise<RoleItem> {
+  const res = await client.post('/roles', body);
+  return res.data;
+}
+export async function updateRole(roleKey: string, patch: RoleUpdateInput): Promise<RoleItem> {
+  const res = await client.put(`/roles/${roleKey}`, patch);
+  return res.data;
+}
+export async function deleteRole(roleKey: string): Promise<{ detail: string }> {
+  const res = await client.delete(`/roles/${roleKey}`);
+  return res.data;
+}
+
+// 用户管理(后端 users.py;require_role admin)
+export async function fetchUserList(): Promise<UserAccountItem[]> {
+  const res = await client.get('/users');
+  return res.data ?? [];
+}
+export async function createUser(body: UserCreateInput): Promise<UserAccountItem> {
+  const res = await client.post('/users', body);
+  return res.data;
+}
+export async function updateUser(id: number, patch: UserUpdateInput): Promise<UserAccountItem> {
+  const res = await client.put(`/users/${id}`, patch);
+  return res.data;
+}
+export async function setUserStatus(id: number, status: string): Promise<{ detail: string }> {
+  const res = await client.put(`/users/${id}/status`, { status });
+  return res.data;
+}
+export async function resetUserPassword(id: number, newPassword: string): Promise<{ detail: string }> {
+  const res = await client.put(`/users/${id}/reset-password`, { new_password: newPassword });
+  return res.data;
+}
+export async function forceLogoutUser(id: number): Promise<{ detail: string }> {
+  const res = await client.post(`/users/${id}/force-logout`);
   return res.data;
 }
 

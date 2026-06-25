@@ -527,6 +527,66 @@ export interface UserLite {
   role: string;
 }
 
+// 角色可管理化(P1):动作上限可配,系统角色(is_system)只能改上限不能删
+export interface RoleItem {
+  role_key: string;
+  name: string;
+  is_admin: boolean;
+  is_system: boolean;
+  status: string; // enabled / disabled
+  data_scope: string; // all/dept/dept_and_child/self/custom(P2 才强制,当前恒按 custom=文件夹授权)
+  actions: string[]; // 允许的权限点(动作上限)
+  user_count: number;
+  remark?: string | null;
+}
+
+export interface RoleActionOption {
+  action: string;
+  label: string;
+}
+
+// 用户管理(对齐后端 users.py UserOut/UserCreate/UserUpdate)
+export interface UserAccountItem {
+  id: number;
+  username: string;
+  display_name?: string | null;
+  role: string;
+  status: string; // enabled / disabled
+  department_id?: number | null;
+  created_at?: string | null;
+  last_login_at?: string | null;
+}
+
+export interface UserCreateInput {
+  username: string;
+  display_name?: string | null;
+  password: string;
+  role: string;
+  department_id?: number | null;
+}
+
+export interface UserUpdateInput {
+  display_name?: string;
+  role?: string;
+  department_id?: number | null;
+}
+
+export interface RoleCreateInput {
+  role_key: string;
+  name: string;
+  actions: string[];
+  data_scope?: string;
+  remark?: string | null;
+}
+
+export interface RoleUpdateInput {
+  name?: string;
+  actions?: string[];
+  data_scope?: string;
+  status?: string;
+  remark?: string | null;
+}
+
 // 审批流定义(v6 审批管理 P2.1 流程编辑 + P3.2 非线性图)
 export interface FlowNode {
   id?: number;

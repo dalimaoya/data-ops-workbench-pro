@@ -16,6 +16,8 @@ import FillWorkbench from './pages/filling/FillWorkbench';
 import RecordList from './pages/filling/RecordList';
 import TaskList from './pages/tasks/TaskList';
 import CapabilityManagement from './pages/system/CapabilityManagement';
+import RoleManagement from './pages/system/RoleManagement';
+import UserManagement from './pages/system/UserManagement';
 import AboutSystem from './pages/system/AboutSystem';
 import UserManual from './pages/system/UserManual';
 import DepartmentManagement from './pages/approval/DepartmentManagement';
@@ -61,6 +63,8 @@ export default function App() {
         <Route path="/notifications" element={<NotificationCenter />} />
         <Route path="/notify/push" element={<NotificationPush />} />
         <Route path="/smart-config/ai" element={<AiConfig />} />
+        <Route path="/system/users" element={<UserManagement />} />
+        <Route path="/system/roles" element={<RoleManagement />} />
         <Route path="/system/capabilities" element={<CapabilityManagement />} />
         <Route path="/system/about" element={<AboutSystem />} />
         <Route path="/system/manual" element={<UserManual />} />

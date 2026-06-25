@@ -76,6 +76,8 @@ export const NAV: NavGroup[] = [
   {
     key: 'settings', label: '系统设置', icon: <SettingOutlined />,
     children: [
+      { key: '/system/users', label: '用户管理' },
+      { key: '/system/roles', label: '角色管理' },
       { key: '/system/capabilities', label: '能力开关' },
       { key: '/system/manual', label: '使用手册' },
       { key: '/system/about', label: '关于系统' },
@@ -103,6 +105,8 @@ export const TITLES: Record<string, string> = {
   '/notify/push': '推送渠道 / 订阅 / 日志',
   '/platform-backup': '平台备份',
   '/smart-config/ai': 'AI 配置',
+  '/system/users': '用户管理',
+  '/system/roles': '角色管理',
   '/system/capabilities': '能力开关',
   '/system/manual': '使用手册',
   '/system/about': '关于系统',
