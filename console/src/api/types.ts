@@ -93,6 +93,31 @@ export interface FieldConfig {
   sensitivity_level: 'normal' | 'sensitive' | 'high_sensitive';
 }
 
+// 结构巡检·列级差异(对齐后端 GET /table-config/{id}/structure-diff)。
+export interface StructureDiffColumn {
+  field_name: string;
+  field_alias?: string | null;
+  db_data_type?: string | null;
+  saved_type?: string | null;
+  live_type?: string | null;
+  is_primary_key?: number;
+  column_comment?: string | null;
+}
+export interface StructureDiff {
+  table_config_id: number;
+  table_name: string;
+  table_alias: string;
+  datasource_name?: string | null;
+  structure_check_status: string;
+  last_structure_check_at?: string | null;
+  saved_count: number;
+  live_count: number;
+  summary: { added: number; removed: number; type_changed: number };
+  added: StructureDiffColumn[];
+  removed: StructureDiffColumn[];
+  type_changed: StructureDiffColumn[];
+}
+
 export interface FormItem {
   id: number;
   form_code: string;

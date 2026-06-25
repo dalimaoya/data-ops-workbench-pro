@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
     children: [
       { key: '/data/datasources', label: '数据源管理' },
       { key: '/data/tables', label: '库表管理' },
+      { key: '/data/structure-check', label: '结构巡检' },
       { key: '/data/rollback', label: '版本回退' },
     ],
   },
@@ -71,6 +72,7 @@ export const TITLES: Record<string, string> = {
   '/project-space/projects': '项目列表',
   '/data/datasources': '数据源管理',
   '/data/tables': '库表管理',
+  '/data/structure-check': '结构巡检',
   '/filling/forms': '表单管理',
   '/filling/workbench': '填报工作台',
   '/filling/records': '填报记录',

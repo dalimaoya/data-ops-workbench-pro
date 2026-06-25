@@ -5,7 +5,7 @@ import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowI
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type {
   Project, DashboardStats, Datasource, DatasourceInput, FormItem,
-  ManagedTable, FieldConfig, FolderNode, BackupVersion, RollbackPreview,
+  ManagedTable, FieldConfig, FolderNode, BackupVersion, RollbackPreview, StructureDiff,
   SubmissionItem, SubmissionDetail, SubmissionField,
   DesignField, DesignFieldInput, DesignValidationInput,
   RemoteTable, OnboardTableInput,
@@ -786,6 +786,12 @@ export async function updateField(
 }
 export async function syncTableFields(tableId: number): Promise<any> {
   const res = await client.post(`/table-config/${tableId}/sync-fields`);
+  return res.data;
+}
+
+// 结构巡检·列级差异:远程实时列 vs 已保存字段配置 → 新增/删除/类型变更明细。
+export async function fetchStructureDiff(tableConfigId: number): Promise<StructureDiff> {
+  const res = await client.get(`/table-config/${tableConfigId}/structure-diff`);
   return res.data;
 }
 
