@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Input, Space, Button, Typography, Alert, Skeleton, Table, Tag, App, Dropdown, Tooltip, Upload } from 'antd';
 import { PlusOutlined, DeleteOutlined, SendOutlined, EditOutlined, LockOutlined, DownOutlined, ThunderboltOutlined, SafetyCertificateOutlined, CopyOutlined, ExperimentOutlined, UploadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { fetchFormDesign, fetchFormRows, submitFormFill, fillingSmartFill, fillingValidate, fillingPredict, parseImportFile } from '../../api';
+import { fetchFormDesign, fetchFormRows, submitFormFill, fillingSmartFill, fillingValidate, fillingPredict, parseImportFile, fetchAiValidateConfig } from '../../api';
 import type { DesignField, FormItem, ValidateWarning } from '../../api/types';
 
 // 台账行:控制字段(_*) + 动态数据列(field_key→字符串值)。数据列动态 keyed,用 any 容纳。
@@ -29,6 +29,8 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
   const [validating, setValidating] = useState(false);
   const [warnCells, setWarnCells] = useState<Map<string, 'warning' | 'error'>>(new Map());
   const [aiWarnings, setAiWarnings] = useState<ValidateWarning[]>([]);
+  // AI 校验「告警行为」:'block' = 阻断提交(提交前强制校验、有疑似问题则拦截);'warn' = 仅提示。
+  const [blockMode, setBlockMode] = useState(false);
 
   const visible = useMemo(() => (fields ?? []).filter((f) => f.is_visible), [fields]);
   const pkVisible = useMemo(() => visible.filter((f) => f.is_pk), [visible]);
@@ -62,6 +64,12 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
       setRows(withTrailingBlank(rs.map((r, i) => ({ _id: `h${i}`, _locked: true, ...r })), vis));
     });
   }, [form.id]);
+
+  // AI 校验开启时读取「告警行为」(warn/block);block 表示提交前强制校验并拦截。
+  useEffect(() => {
+    if (!aiValidate) { setBlockMode(false); return; }
+    fetchAiValidateConfig().then((c) => setBlockMode(c.warning_behavior === 'block')).catch(() => { /* 取不到配置则不阻断 */ });
+  }, [aiValidate]);
 
   const addRows = (n: number) => setRows((prev) => [...prev, ...Array.from({ length: n }, () => makeBlank(visible))]);
 
@@ -160,9 +168,8 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
     setAiWarnings([]);
   };
 
-  // AI 智能校验:对待提交行(草稿+改动)做离群/格式/重复/跨字段检查,历史行作基线。
-  // 不阻断提交,只标红/橙提示 + 摘要;由用户决定是否修正。
-  const runAiValidate = async () => {
+  // 收集待校验/提交的行(草稿已填 + 解锁改过的历史行)与基线(历史行)。
+  const buildValidatePayload = () => {
     const fieldDefs = visible.map((f) => ({
       key: f.field_key, label: f.label, type: f.db_type,
       is_pk: !!f.is_pk, is_readonly: !!f.is_readonly || f.field_key === autoPkKey,
@@ -170,24 +177,36 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
     const submit_rows: { idx: number; data: Record<string, string> }[] = [];
     rows.forEach((r, idx) => {
       const draftFilled = r._isNew && visible.some((f) => (r[f.field_key] ?? '').trim());
-      const editedHistory = !r._isNew && !r._locked;
-      if (draftFilled || editedHistory) submit_rows.push({ idx, data: buildData(r) });
+      const editedHist = !r._isNew && !r._locked;
+      if (draftFilled || editedHist) submit_rows.push({ idx, data: buildData(r) });
     });
-    if (!submit_rows.length) { message.warning('没有待校验的新增或修改记录'); return; }
     const history_rows = rows.filter((r) => !r._isNew).map((r) => buildData(r));
+    return { fieldDefs, submit_rows, history_rows };
+  };
+  // 把告警回标到单元格(红/橙)+ 摘要列表。
+  const applyWarnings = (warnings: ValidateWarning[]) => {
+    setAiWarnings(warnings);
+    const wc = new Map<string, 'warning' | 'error'>();
+    warnings.forEach((w) => {
+      const r = rows[w.row];
+      if (r) wc.set(r._id + '::' + w.field_name, w.severity === 'error' ? 'error' : 'warning');
+    });
+    setWarnCells(wc);
+  };
+
+  // AI 智能校验:对待提交行(草稿+改动)做离群/格式/重复/跨字段检查,历史行作基线。
+  // 「告警行为」为「仅提示」时只标记 + 摘要;为「阻断提交」时,提交会被拦截(见 submit)。
+  const runAiValidate = async () => {
+    const { fieldDefs, submit_rows, history_rows } = buildValidatePayload();
+    if (!submit_rows.length) { message.warning('没有待校验的新增或修改记录'); return; }
     setValidating(true);
     try {
       const res = await fillingValidate({ fields: fieldDefs, submit_rows, history_rows });
       if (!res.enabled) { message.info('AI 已关闭,可在「智能配置 › AI 配置」开启'); return; }
-      setAiWarnings(res.warnings);
-      const wc = new Map<string, 'warning' | 'error'>();
-      res.warnings.forEach((w) => {
-        const r = rows[w.row];
-        if (r) wc.set(r._id + '::' + w.field_name, w.severity === 'error' ? 'error' : 'warning');
-      });
-      setWarnCells(wc);
+      setBlockMode(res.behavior === 'block');
+      applyWarnings(res.warnings);
       if (!res.warnings.length) message.success('AI 校验通过,未发现疑似问题');
-      else message.warning(`AI 校验发现 ${res.warnings.length} 处疑似问题,请核对标记单元格`);
+      else message.warning(`AI 校验发现 ${res.warnings.length} 处疑似问题,请核对标记单元格${res.behavior === 'block' ? '(「阻断提交」已开启,未修正将无法提交)' : ''}`);
     } catch (e) {
       message.error(errText(e));
     } finally {
@@ -333,13 +352,31 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
     });
     if (bad.size) { setErrors(bad); message.error(`有 ${bad.size} 处必填未填,请检查标红单元格`); return; }
     if (newCount + editCount === 0) { message.warning('没有新增或修改的记录'); return; }
-    // 新增草稿=追加(无 pk);解锁改过的历史行=覆盖更新(带主键)
-    const payload = [
-      ...filledDrafts.map((r) => ({ data: buildData(r) })),
-      ...editedHistory.map((r) => ({ data: buildData(r), pk: pkVisible.map((f) => String(r[f.field_key] ?? '')).join('|') })),
-    ];
     setSubmitting(true);
     try {
+      // AI 校验「阻断提交」门:每次提交实时读取最新「告警行为」(不依赖挂载缓存,避免管理员中途改配置后失效)。
+      // 为「阻断提交」时强制校验,有疑似问题则拦截;AI 关闭、为「仅提示」或配置/校验异常则放行,不挡正常提交。
+      if (aiValidate) {
+        let behavior = 'warn';
+        try { behavior = (await fetchAiValidateConfig()).warning_behavior; } catch { /* 取不到配置则不阻断 */ }
+        setBlockMode(behavior === 'block'); // 同步 UI 提示
+        if (behavior === 'block') {
+          const { fieldDefs, submit_rows, history_rows } = buildValidatePayload();
+          if (submit_rows.length) {
+            const res = await fillingValidate({ fields: fieldDefs, submit_rows, history_rows });
+            if (res.enabled) applyWarnings(res.warnings); // 实时回标/清除告警
+            if (res.enabled && res.behavior === 'block' && res.warnings.length) {
+              message.error(`AI 校验发现 ${res.warnings.length} 处疑似问题,已阻断提交(AI 配置为「阻断提交」)。请修正标记单元格后重试。`);
+              return;
+            }
+          }
+        }
+      }
+      // 新增草稿=追加(无 pk);解锁改过的历史行=覆盖更新(带主键)
+      const payload = [
+        ...filledDrafts.map((r) => ({ data: buildData(r) })),
+        ...editedHistory.map((r) => ({ data: buildData(r), pk: pkVisible.map((f) => String(r[f.field_key] ?? '')).join('|') })),
+      ];
       await submitFormFill(form.id, payload);
       message.success(`已提交「${form.form_name}」,共 ${payload.length} 条记录(待审核/回写)`);
       await reload();
@@ -408,7 +445,7 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
             </Tooltip>
           )}
           {aiValidate && (
-            <Tooltip title="对待提交行做离群/格式/重复/跨字段检查(以历史台账为基线);仅提示不阻断">
+            <Tooltip title={`对待提交行做离群/格式/重复/跨字段检查(以历史台账为基线);${blockMode ? '当前为「阻断提交」,有疑似问题将无法提交' : '仅提示不阻断'}`}>
               <Button icon={<SafetyCertificateOutlined />} loading={validating} onClick={runAiValidate}>AI 校验</Button>
             </Tooltip>
           )}
@@ -426,7 +463,7 @@ export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict
           showIcon
           closable
           onClose={() => { setAiWarnings([]); setWarnCells(new Map()); }}
-          title={`AI 校验发现 ${aiWarnings.length} 处疑似问题(已在单元格标记,仅提示不阻断提交)`}
+          title={`AI 校验发现 ${aiWarnings.length} 处疑似问题(已在单元格标记${blockMode ? ';「阻断提交」已开启,修正前无法提交' : ',仅提示不阻断提交'})`}
           description={
             <div style={{ maxHeight: 132, overflow: 'auto', fontSize: 12 }}>
               {aiWarnings.slice(0, 15).map((w, i) => (
