@@ -258,6 +258,22 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
             detail=t("auth.account_locked", minutes=lock_info.get("remaining_seconds", 900) // 60 + 1),
         )
 
+    # P3 OA: 若启用了 LDAP/AD,先试外部认证;成功即映射到本地账号并签本地 JWT。
+    # 未配置 LDAP → authenticate_via_ldap 立即返回 None(登录流不变,默认零回归)。
+    # 外部不命中(本地账号如默认管理员、或密码不对)/服务器故障 → 回落下面的本地密码路径,避免锁死。
+    from app.services.ldap_auth import authenticate_via_ldap, LdapAuthError
+    try:
+        ldap_user = authenticate_via_ldap(db, req.username, req.password)
+    except LdapAuthError:
+        ldap_user = None
+    if ldap_user is not None:
+        login_lockout.reset(req.username)
+        from app.models import _now_bjt
+        ldap_user.last_login_at = _now_bjt()
+        db.commit()
+        token = create_access_token({"sub": ldap_user.username, "role": ldap_user.role, "tv": ldap_user.token_version or 0})
+        return LoginResponse(token=token, username=ldap_user.username, role=ldap_user.role, display_name=ldap_user.display_name)
+
     user = db.query(UserAccount).filter(
         UserAccount.username == req.username,
         UserAccount.status == "enabled",

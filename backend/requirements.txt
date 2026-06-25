@@ -24,3 +24,6 @@ reportlab>=4.0
 # Test runner (required so backend/tests runs as a discoverable suite, not a curated allowlist)
 pytest>=8.0
 sshtunnel>=0.4.0
+# P3 OA 接入:LDAP/AD 认证(纯 Python,无需系统 libldap,利于离线打包);代码内 lazy import,
+# 关闭 LDAP 时不导入,故未装也不影响现有功能与门禁(测试以 mock 连接覆盖)。
+ldap3>=2.9

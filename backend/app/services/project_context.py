@@ -220,6 +220,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_fillcore_collection_store_migration(cur)
         _run_org_department_migration(cur)
         _run_auth_token_version_migration(cur)
+        _run_external_identity_migration(cur)
         _run_approval_task_assignee_migration(cur)
         _run_approval_graph_migration(cur)
         _run_datasource_ssh_migration(cur)
@@ -322,6 +323,17 @@ def _run_auth_token_version_migration(cur: sqlite3.Cursor) -> None:
     if _migration_applied(cur, key):
         return
     _add_column_if_missing(cur, "user_account", "token_version", "INTEGER NOT NULL DEFAULT 0")
+    _record_migration(cur, key)
+
+
+def _run_external_identity_migration(cur: sqlite3.Cursor) -> None:
+    """P3 OA: 给 user_account 加 external_idp / external_id(外部身份映射锚点)。
+    Ledger-tracked + idempotent。"""
+    key = "p3_user_external_identity"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "user_account", "external_idp", "VARCHAR(32)")
+    _add_column_if_missing(cur, "user_account", "external_id", "VARCHAR(255)")
     _record_migration(cur, key)
 
 

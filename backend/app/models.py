@@ -483,6 +483,8 @@ class UserAccount(Base):
     wechat_unionid = Column(String(128), nullable=True)  # v5.0: bind first WeChat scan to admin
     department_id = Column(Integer, nullable=True, index=True)  # v6: 主部门(组织级 Department,无 FK 约束)
     token_version = Column(Integer, nullable=False, default=0, server_default="0")  # P0 安全: 改密/强制下线时自增,使旧 JWT 失效(server_default 让 create_all 与 ALTER 两路 DDL 收敛)
+    external_idp = Column(String(32), nullable=True, index=True)   # P3 OA: 外部身份源 ldap/dingtalk/wecom/feishu/oidc
+    external_id = Column(String(255), nullable=True, index=True)   # P3 OA: 外部稳定标识(LDAP DN/objectGUID 等)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
     updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
 
