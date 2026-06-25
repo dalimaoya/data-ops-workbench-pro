@@ -138,6 +138,8 @@ from .approvals import (
 from .submissions import (
     _resolve_submit_mode,
     update_form_submit_mode,
+    archive_project_form,
+    delete_project_form,
     create_project_form,
     list_project_forms,
     get_project_form,
@@ -283,6 +285,8 @@ __all__ = [
     "_form_fill_task_related_url",
     "_resolve_submit_mode",
     "update_form_submit_mode",
+    "archive_project_form",
+    "delete_project_form",
     "create_project_form",
     "list_project_forms",
     "get_project_form",

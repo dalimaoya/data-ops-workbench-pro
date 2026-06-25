@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Card, Tree, Space, Button, Input, Typography, Modal, Form, TreeSelect,
@@ -14,7 +15,6 @@ import {
 } from '../../api';
 import type { Department, UserLite } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 export default function DepartmentManagement() {
   const { message } = App.useApp();

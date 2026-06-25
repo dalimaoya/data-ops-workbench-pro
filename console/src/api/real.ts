@@ -3,6 +3,12 @@ import { client } from './client';
 import { activeToSchema, fieldsFromFormSchema, type FormSchema } from '../pages/filling/designer/formSchema';
 import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
+import type { AiConfig, AiConfigUpdate, AiTestRequest, AiTestResult } from './types';
+import type { ProjectMemoryItem, ProjectMemoryInput } from './types';
+import type { NotificationPage, NotifyChannel, NotifySubscriptionData, NotifyLogItem } from './types';
+import type { PlatformBackupItem } from './types';
+import type { MaskFieldConfig, BatchTableResult, ParsedImportTable } from './types';
+import type { SmartFillFieldDef, SmartFillResult, ValidateResult, FieldSuggestResult, AiValidateConfig, AiCleaningRules, PredictResult } from './types';
 import type {
   Project, DashboardStats, Datasource, DatasourceInput, FormItem,
   ManagedTable, FieldConfig, FolderNode, BackupVersion, RollbackPreview,
@@ -74,6 +80,211 @@ export async function fetchCapabilityList(): Promise<CapabilityItem[]> {
 }
 export async function setCapability(capKey: string, enabled: boolean, note?: string): Promise<CapabilityItem> {
   const res = await client.patch(`/capability/${capKey}`, { enabled, note });
+  return res.data;
+}
+
+// 智能配置(AI):引擎模式(离线规则/联网API/本地模型)+ 功能开关。对接现成后端 /api/ai/*(零后端改)。
+export async function fetchAiConfig(): Promise<AiConfig> {
+  const res = await client.get('/ai/config');
+  return res.data;
+}
+export async function updateAiConfig(body: AiConfigUpdate): Promise<AiConfig> {
+  const res = await client.put('/ai/config', body);
+  return res.data;
+}
+export async function testAiConnection(body: AiTestRequest): Promise<AiTestResult> {
+  const res = await client.post('/ai/config/test', body);
+  return res.data;
+}
+
+// 项目记忆 / AI 背景:接现成 /api/project-memory(零后端改)。
+export async function fetchProjectMemory(params: {
+  project_id?: number | null; memory_type?: string; status?: string; keyword?: string; page?: number; page_size?: number;
+}): Promise<{ total: number; items: ProjectMemoryItem[] }> {
+  const res = await client.get('/project-memory', { params });
+  return res.data;
+}
+export async function createProjectMemory(body: ProjectMemoryInput): Promise<ProjectMemoryItem> {
+  const res = await client.post('/project-memory', body);
+  return res.data;
+}
+export async function upsertProjectMemory(body: ProjectMemoryInput): Promise<{ item: ProjectMemoryItem; created: boolean; action: string }> {
+  const res = await client.post('/project-memory/upsert', body);
+  return res.data;
+}
+export async function updateProjectMemory(id: number, body: Partial<ProjectMemoryInput>): Promise<ProjectMemoryItem> {
+  const res = await client.put(`/project-memory/${id}`, body);
+  return res.data;
+}
+export async function deleteProjectMemory(id: number): Promise<void> {
+  await client.delete(`/project-memory/${id}`);
+}
+
+// 站内通知:接现成 /api/notifications(零后端改)。
+export async function fetchNotifications(params: { unread?: boolean; page?: number; page_size?: number } = {}): Promise<NotificationPage> {
+  const res = await client.get('/notifications', { params });
+  return res.data;
+}
+export async function markNotificationRead(id: number): Promise<void> {
+  await client.put(`/notifications/${id}/read`);
+}
+export async function markAllNotificationsRead(): Promise<void> {
+  await client.put('/notifications/read-all');
+}
+
+// 外部多渠道推送:接现成 /api/notification-push(零后端改)。
+export async function fetchNotifyChannels(): Promise<NotifyChannel[]> {
+  const r = await client.get('/notification-push/channels');
+  return r.data?.items ?? [];
+}
+export async function createNotifyChannel(body: { channel_type: string; name: string; config: Record<string, any>; enabled: boolean }): Promise<void> {
+  await client.post('/notification-push/channels', body);
+}
+export async function updateNotifyChannel(id: number, body: { name?: string; config?: Record<string, any>; enabled?: boolean }): Promise<void> {
+  await client.put(`/notification-push/channels/${id}`, body);
+}
+export async function deleteNotifyChannel(id: number): Promise<void> {
+  await client.delete(`/notification-push/channels/${id}`);
+}
+export async function testNotifyChannel(id: number, message?: string): Promise<{ success: boolean; detail?: string }> {
+  const r = await client.post(`/notification-push/channels/${id}/test`, { message: message ?? '这是一条测试消息 / test' });
+  return r.data;
+}
+export async function fetchNotifySubscriptions(): Promise<NotifySubscriptionData> {
+  const r = await client.get('/notification-push/subscriptions');
+  return r.data;
+}
+export async function saveNotifySubscriptions(subscriptions: Record<string, string[]>): Promise<void> {
+  await client.put('/notification-push/subscriptions', { subscriptions });
+}
+export async function fetchNotifyLogs(limit = 50): Promise<NotifyLogItem[]> {
+  const r = await client.get('/notification-push/logs', { params: { limit } });
+  return r.data?.items ?? [];
+}
+
+// 数据脱敏:字段脱敏规则配置 + 脱敏导出(独立明文 xlsx,仅供外送/报送,不可回导)。
+export async function fetchMaskConfig(tableId: number): Promise<MaskFieldConfig[]> {
+  const r = await client.get(`/data-maintenance/${tableId}/mask-config`);
+  return r.data?.fields ?? [];
+}
+export async function updateMaskConfig(
+  tableId: number,
+  rules: { field_name: string; rule_type: string; custom_pattern?: string | null; custom_replace?: string | null }[],
+): Promise<void> {
+  await client.put(`/data-maintenance/${tableId}/mask-config`, { rules });
+}
+// 多表纳管 AI 推荐:采样 + 规则/记忆/LLM 推断 表中文名 + 字段中文名 + 主键/系统字段。
+export async function batchManageTables(body: {
+  project_id?: number | null; folder_id?: number | null; datasource_id: number;
+  db_name?: string; table_names: string[]; auto_ai_suggest?: boolean; sample_count?: number;
+}): Promise<BatchTableResult[]> {
+  const r = await client.post('/batch-manage/tables', { auto_ai_suggest: true, ...body });
+  return r.data?.data?.results ?? [];
+}
+// 批量确认纳管:一次写多张 TableConfig + FieldConfig(含 AI 字段中文名),替代逐表往返。
+export async function batchConfirm(body: {
+  project_id?: number | null; folder_id?: number | null; datasource_id: number; db_name?: string; tables: any[];
+}): Promise<{ created_tables?: any[]; errors?: any[] }> {
+  const r = await client.post('/batch-manage/confirm', body);
+  return r.data;
+}
+
+// 平台备份/恢复。整库逻辑导出/迁移/灾备(接现成 /api/platform/*)。
+export async function fetchBackupHistory(): Promise<PlatformBackupItem[]> {
+  const r = await client.get('/platform/backup/history');
+  return r.data?.data ?? [];
+}
+export async function createBackup(body: { include_logs?: boolean; include_backups?: boolean }): Promise<any> {
+  const r = await client.post('/platform/backup', { format: 'zip', ...body });
+  return r.data;
+}
+export async function deleteBackup(filename: string): Promise<void> {
+  await client.delete(`/platform/backup/${encodeURIComponent(filename)}`);
+}
+export async function uploadBackup(file: File): Promise<any> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await client.post('/platform/backup/upload', fd);
+  return r.data;
+}
+export async function restoreBackup(body: { backup_file: string; mode: string; confirm: boolean }): Promise<any> {
+  const r = await client.post('/platform/restore', body);
+  return r.data;
+}
+
+// 智能导入:解析上传文档抽取表格(填报批量上传用 full=true 取全部行)。
+export async function parseImportFile(file: File, full = true): Promise<ParsedImportTable[]> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const r = await client.post('/ai/import/parse-file', fd, { params: { full } });
+  return r.data?.data?.tables ?? [];
+}
+
+// 单表结构检测(巡检融入数据管理):对比远端结构与基线,回写 structure_check_status。
+export async function checkTableStructure(tableId: number, rebaseline = false): Promise<{ status: string; message: string; field_count: number }> {
+  const r = await client.post(`/health-check/table/${tableId}`, null, { params: { rebaseline } });
+  return r.data;
+}
+
+export async function exportMasked(tableId: number): Promise<{ blob: Blob; filename: string }> {
+  const res = await client.post(`/data-maintenance/${tableId}/export-masked`, null, { responseType: 'blob' });
+  const cd = (res.headers['content-disposition'] || '') as string;
+  const m = /filename\*?=(?:UTF-8'')?["']?([^"';]+)/i.exec(cd);
+  return { blob: res.data, filename: m ? decodeURIComponent(m[1]) : `masked_${tableId}.xlsx` };
+}
+
+// 填报智能填报:把当前台账行 + 字段定义发给后端规则引擎,拿回空白单元格建议(不写库)。
+export async function fillingSmartFill(body: {
+  fields: SmartFillFieldDef[];
+  rows: Record<string, any>[];
+  target_keys?: string[];
+}): Promise<SmartFillResult> {
+  const res = await client.post('/filling/ai/smart-fill', body);
+  return res.data;
+}
+
+// 填报智能校验:把待提交行 + 历史基线发给后端规则引擎,拿回离群/格式/重复/跨字段告警(不阻断)。
+export async function fillingValidate(body: {
+  fields: SmartFillFieldDef[];
+  submit_rows: { idx: number; data: Record<string, any> }[];
+  history_rows: Record<string, any>[];
+  checks?: string[];
+}): Promise<ValidateResult> {
+  const res = await client.post('/filling/ai/validate', body);
+  return res.data;
+}
+
+// 表单设计器:按字段标识推断中文名 + 枚举候选(项目专属记忆优先于通用规则,无 LLM)。
+export async function fillingSuggestField(name: string, projectId?: number | null): Promise<FieldSuggestResult> {
+  const res = await client.post('/filling/ai/suggest-field', { name, project_id: projectId ?? undefined });
+  return res.data;
+}
+
+// 填报 AI 预测下期:把台账历史交给模型预测下一期一行(需联网/本地模型);带 project_id 注入项目背景。
+export async function fillingPredict(body: {
+  fields: SmartFillFieldDef[];
+  history_rows: Record<string, any>[];
+  project_id?: number | null;
+}): Promise<PredictResult> {
+  const res = await client.post('/filling/ai/predict', body);
+  return res.data;
+}
+
+// 智能校验配置 + 导入清洗规则(智能配置页用,对接现成后端)。
+export async function fetchAiValidateConfig(): Promise<AiValidateConfig> {
+  const res = await client.get('/ai/validate-config');
+  return res.data;
+}
+export async function updateAiValidateConfig(body: Partial<AiValidateConfig>): Promise<AiValidateConfig> {
+  const res = await client.put('/ai/validate-config', body);
+  return res.data;
+}
+export async function fetchAiCleaningRules(): Promise<AiCleaningRules> {
+  const res = await client.get('/ai/cleaning-rules');
+  return res.data;
+}
+export async function updateAiCleaningRules(body: Partial<AiCleaningRules>): Promise<AiCleaningRules> {
+  const res = await client.put('/ai/cleaning-rules', body);
   return res.data;
 }
 
@@ -621,6 +832,15 @@ export interface CreateFormInput {
   table_name?: string;                      // create
   fields?: { label: string; type: string; required: boolean }[]; // collect/create
 }
+// 表单停用/恢复(软删,数据保留)+ 删除(仅 0 提交硬删,否则后端拒绝)。
+export async function archiveForm(formId: number, archived: boolean): Promise<void> {
+  await client.put(`/form-fill/forms/${formId}/archive`, { archived });
+}
+export async function deleteForm(formId: number): Promise<{ deleted: boolean; form_name: string }> {
+  const res = await client.delete(`/form-fill/forms/${formId}`);
+  return res.data;
+}
+
 export async function createForm(projectId: number, body: CreateFormInput): Promise<void> {
   const payload: Record<string, any> = {
     project_id: projectId,
@@ -1091,4 +1311,11 @@ export async function fetchWritebackFieldChanges(
 ): Promise<import('./types').LogPage<import('./types').FieldChangeItem>> {
   const res = await client.get(`/logs/writeback/${writebackLogId}/field-changes`, { params });
   return res.data ?? { total: 0, items: [] };
+}
+
+// 关于系统:版本/检查更新。后端读 version.txt 取 current_version,联网查 Gitee 最新版;
+// 网络不可用时后端仍返回 current_version + error 文案,不抛错。
+export async function checkUpdate(): Promise<import('./types').UpdateInfo> {
+  const res = await client.get('/auth/check-update');
+  return res.data ?? { current_version: '5.4.2', has_update: false };
 }

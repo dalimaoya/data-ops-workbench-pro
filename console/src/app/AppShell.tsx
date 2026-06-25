@@ -5,6 +5,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { NAV, TITLES } from './nav';
 import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
+import NotificationBell from '../components/NotificationBell';
 
 const { Header, Sider, Content } = Layout;
 
@@ -56,6 +57,7 @@ export default function AppShell() {
         <Header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '0 20px', flexWrap: 'nowrap', overflow: 'hidden' }}>
           <Typography.Text strong style={{ fontSize: 16, whiteSpace: 'nowrap' }}>{title}</Typography.Text>
           <Space size={16} style={{ flexShrink: 0 }}>
+            <NotificationBell />
             <Space size={6}>
               <span style={{ color: 'rgba(0,0,0,0.45)', fontSize: 13, whiteSpace: 'nowrap' }}>当前项目</span>
               <Select

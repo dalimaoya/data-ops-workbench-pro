@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useState } from 'react';
 import { Card, Row, Col, Button, Tag, Space, Typography, Modal, Form, Input, App } from 'antd';
 import {
@@ -8,7 +9,6 @@ import { useProject } from '../../context/ProjectContext';
 import { createProject, updateProject } from '../../api';
 import type { Project } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 export default function ProjectList() {
   const { projects, setCurrentProjectId, refresh } = useProject();

@@ -475,6 +475,7 @@ class UserAccount(Base):
     last_login_at = Column(DateTime, nullable=True)  # v3.6: track last login time
     wechat_unionid = Column(String(128), nullable=True)  # v5.0: bind first WeChat scan to admin
     department_id = Column(Integer, nullable=True, index=True)  # v6: 主部门(组织级 Department,无 FK 约束)
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")  # P0 安全: 改密/强制下线时自增,使旧 JWT 失效(server_default 让 create_all 与 ALTER 两路 DDL 收敛)
     created_at = Column(DateTime, nullable=False, default=_now_bjt)
     updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
 
@@ -499,6 +500,34 @@ class Department(AuditMixin, Base):
 
     __table_args__ = (
         UniqueConstraint("path", name="uq_department_path"),
+    )
+
+
+# ── 8d. role (P1 角色可管理化:角色可动态增 + 动作上限可配) ──
+class Role(Base):
+    """可管理化角色。role_key 与历史 5 角色同名以平滑兼容(superadmin/admin/operator/filler/viewer):
+    无对应行时 project_permissions.role_allowed_actions 回落到硬编码 ROLE_ACTION_LIMITS,故 5 个系统角色
+    零种子即正确;为系统角色建行=对其动作上限做"覆盖"。自定义角色必须有行,actions_json 为允许的 action
+    子集(权限上限);is_admin=1 时忽略 actions(全开),P1 仅 superadmin/admin 两个系统角色为 is_admin。
+    data_scope 由 P2 数据范围消费(现仅存储)。external_* 为 OA 同步预留。"""
+    __tablename__ = "role"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    role_key = Column(String(64), nullable=False)
+    name = Column(String(128), nullable=False)
+    is_admin = Column(Integer, nullable=False, default=0, server_default="0")
+    is_system = Column(Integer, nullable=False, default=0, server_default="0")
+    data_scope = Column(String(32), nullable=False, default="custom", server_default="custom")  # all/dept/dept_and_child/self/custom
+    status = Column(String(32), nullable=False, default="enabled", server_default="enabled", index=True)
+    actions_json = Column(Text, nullable=True)
+    remark = Column(String(500), nullable=True)
+    external_source = Column(String(32), nullable=True)
+    external_id = Column(String(128), nullable=True, index=True)
+    created_at = Column(DateTime, nullable=False, default=_now_bjt)
+    updated_at = Column(DateTime, nullable=False, default=_now_bjt, onupdate=_now_bjt)
+
+    __table_args__ = (
+        UniqueConstraint("role_key", name="uq_role_role_key"),
     )
 
 

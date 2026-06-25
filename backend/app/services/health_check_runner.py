@@ -25,6 +25,72 @@ from app.utils.remote_db import _connect, compute_structure_hash, list_columns
 _BJT = timezone(timedelta(hours=8))
 
 
+def run_single_table_structure_check(
+    db: Session,
+    user: UserAccount,
+    table_config_id: int,
+    *,
+    rebaseline: bool = False,
+) -> dict:
+    """单表结构检测(融入库表管理):对比远端列结构哈希与基线,写回 console 口径的
+    structure_check_status(normal / changed / error)。rebaseline=True 时把当前结构设为新基线
+    并标记 normal(用于确认/接受一次变更)。返回检测结论。"""
+    from app.services.maintenance_lookup import get_table_config  # 项目级权限 + 查表
+    from app.utils.audit import log_operation
+
+    tc = get_table_config(db, table_config_id, user, action="view")
+    ds = db.query(DatasourceConfig).filter(
+        DatasourceConfig.id == tc.datasource_id, DatasourceConfig.is_deleted == 0
+    ).first()
+    if not ds:
+        tc.structure_check_status = "error"
+        db.commit()
+        return {"status": "error", "message": "数据源不存在", "field_count": 0}
+
+    pwd = decrypt_password(ds.password_encrypted)
+    try:
+        columns = list_columns(
+            ds.db_type, ds.host, ds.port, ds.username, pwd, tc.table_name,
+            database=tc.db_name or ds.database_name,
+            schema=tc.schema_name or ds.schema_name,
+            charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+        )
+    except Exception:
+        columns = []
+
+    if not columns:
+        tc.structure_check_status = "error"
+        db.commit()
+        log_operation(db, "健康巡检", "单表结构检测", "failed",
+                      target_id=tc.id, target_name=tc.table_name,
+                      message=f"{tc.table_name}:源表不存在或无法连接",
+                      operator=user.username, project_id=tc.project_id)
+        db.commit()
+        return {"status": "error", "message": "源表不存在或无法连接", "field_count": 0}
+
+    new_hash = compute_structure_hash(columns)
+    old_hash = tc.structure_version_hash
+    if rebaseline:
+        tc.structure_version_hash = new_hash
+        tc.structure_check_status = "normal"
+        status, msg = "normal", "已将当前结构设为基线"
+    elif old_hash and new_hash != old_hash:
+        tc.structure_check_status = "changed"
+        status, msg = "changed", "表结构已变更(与基线不一致,可能影响回写/填报映射)"
+    else:
+        if not old_hash:
+            tc.structure_version_hash = new_hash  # 首次建立基线
+        tc.structure_check_status = "normal"
+        status, msg = "normal", "表结构无变化"
+
+    log_operation(db, "健康巡检", "单表结构检测", "success",
+                  target_id=tc.id, target_name=tc.table_name,
+                  message=f"{tc.table_name}:{msg}",
+                  operator=user.username, project_id=tc.project_id)
+    db.commit()
+    return {"status": status, "message": msg, "field_count": len(columns)}
+
+
 def _gen_batch_no() -> str:
     return f"HC_{datetime.now(_BJT).strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:4].upper()}"
 

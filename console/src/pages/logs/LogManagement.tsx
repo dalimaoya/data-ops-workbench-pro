@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import {
   Card, Tabs, Table, Tag, Space, Button, Input, Select, DatePicker, Typography, App, Modal,
@@ -15,7 +16,6 @@ import type {
 } from '../../api/types';
 
 const PAGE_SIZE = 20;
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '加载失败';
 
 const statusTag = (s?: string | null) => {
   const v = (s || '').toLowerCase();

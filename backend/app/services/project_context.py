@@ -219,6 +219,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_fillcore_storage_migration(cur)
         _run_fillcore_collection_store_migration(cur)
         _run_org_department_migration(cur)
+        _run_auth_token_version_migration(cur)
         _run_approval_task_assignee_migration(cur)
         _run_approval_graph_migration(cur)
         conn.commit()
@@ -295,6 +296,16 @@ def _run_org_department_migration(cur: sqlite3.Cursor) -> None:
     if _migration_applied(cur, key):
         return
     _add_column_if_missing(cur, "user_account", "department_id", "INTEGER")
+    _record_migration(cur, key)
+
+
+def _run_auth_token_version_migration(cur: sqlite3.Cursor) -> None:
+    """P0 安全: 给 user_account 加 token_version(改密/管理员强制下线时自增,使旧 JWT 失效)。
+    Ledger-tracked + idempotent。"""
+    key = "p0_auth_token_version"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "user_account", "token_version", "INTEGER NOT NULL DEFAULT 0")
     _record_migration(cur, key)
 
 

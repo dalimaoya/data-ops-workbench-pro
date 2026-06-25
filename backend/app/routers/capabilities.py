@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.capability import service as cap_service
+from app.capability import entitlement
 from app.capability.registry import Capability
 from app.database import get_db
 from app.models import UserAccount
@@ -37,12 +38,19 @@ class CapabilityStatusOut(BaseModel):
     updated_at: Optional[str] = None
     note: Optional[str] = None
     deprecated: bool = False
+    # P6 桥接:该 cap 是否归属付费模块 / 当前 license 是否授权(供管理页渲染 付费/锁定 角标)
+    require_license: bool = False
+    license_entitled: bool = True
 
 
 @router.get("/status")
 def get_status(db: Session = Depends(get_db)) -> dict[str, bool]:
-    """前端 Provider 启动时拉取 key→enabled 投影。公开(登录页也要读)。"""
-    return cap_service.status_map(db)
+    """前端 Provider 启动时拉取 key→enabled 投影。公开(登录页也要读)。
+
+    P6:返回 effective = admin_toggle AND license_mask。无 license + legacy_open(默认)
+    时 mask 恒 True,等价于历史 status_map(零行为变化)。
+    """
+    return entitlement.effective_status_map(db)
 
 
 @router.get("/all", response_model=list[CapabilityStatusOut])
@@ -50,8 +58,16 @@ def list_all(
     db: Session = Depends(get_db),
     _user: UserAccount = Depends(require_role("admin")),
 ) -> list[CapabilityStatusOut]:
-    """管理页:meta + 状态全集(admin/superadmin 可见)。"""
-    return [CapabilityStatusOut(**row) for row in cap_service.list_all(db)]
+    """管理页:meta + 状态全集(admin/superadmin 可见),附 license 付费/授权信息。"""
+    mask = entitlement.license_entitlement_mask(db)
+    return [
+        CapabilityStatusOut(
+            **row,
+            require_license=entitlement.is_paid_cap(row["cap_key"]),
+            license_entitled=mask.get(row["cap_key"], True),
+        )
+        for row in cap_service.list_all(db)
+    ]
 
 
 @router.patch("/{cap_key}", response_model=CapabilityStatusOut)

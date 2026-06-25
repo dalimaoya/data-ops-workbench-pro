@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Card, Table, Tag, Space, Button, Input, Typography, Breadcrumb, App, Tooltip, Popconfirm, Alert, Dropdown, Modal } from 'antd';
 import {
@@ -23,7 +24,6 @@ function downloadBlob(blob: Blob, filename: string) {
 const ymd = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
 import type { ManagedTable, TableDataPage, TableDataColumn, InlineRowChange } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 type RowEdit = { pk: Record<string, string>; updates: Record<string, string> };
 type DraftRow = { _id: string } & Record<string, string>;

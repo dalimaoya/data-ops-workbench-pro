@@ -107,6 +107,38 @@ def update_form_submit_mode(db: Session, *, user: UserAccount, form_id: int, sub
     return form
 
 
+def archive_project_form(db: Session, *, user: UserAccount, form_id: int, archived: bool) -> ProjectForm:
+    """停用/恢复表单(manage_form gated)。停用 = status='archived':从填报入口隐藏、数据保留、可恢复。"""
+    form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
+    if form is None:
+        raise FormFillError(t("form_fill.form_not_found"), 404)
+    _ensure_folder_action(db, user, form.project_id, form.folder_id, "manage_form")
+    form.status = "archived" if archived else "draft"
+    form.updated_by = _username(user)
+    form.updated_at = _now_bjt()
+    db.flush()
+    return form
+
+
+def delete_project_form(db: Session, *, user: UserAccount, form_id: int) -> dict:
+    """删除表单(manage_form gated,带护栏)。仅当 0 提交时允许硬删(软删 is_deleted=1);
+    已有提交则拒绝并提示改用停用,避免扯断提交/批次/回写的审计链。"""
+    form = db.query(ProjectForm).filter(ProjectForm.id == form_id, ProjectForm.is_deleted == 0).first()
+    if form is None:
+        raise FormFillError(t("form_fill.form_not_found"), 404)
+    _ensure_folder_action(db, user, form.project_id, form.folder_id, "manage_form")
+    sub_count = db.query(FormSubmission).filter(
+        FormSubmission.form_id == form_id, FormSubmission.is_deleted == 0,
+    ).count()
+    if sub_count > 0:
+        raise FormFillError(f"该表单已有 {sub_count} 条提交,请改用「停用」(从填报入口隐藏、数据与审计留痕保留)", 400)
+    form.is_deleted = 1
+    form.updated_by = _username(user)
+    form.updated_at = _now_bjt()
+    db.flush()
+    return {"deleted": True, "form_name": form.form_name}
+
+
 def _resolve_collection_datasource(db: Session, storage_mode: str, datasource_id: Optional[int]) -> DatasourceConfig:
     """Resolve the datasource a collect/create form materialises its 采集表 in.
     collect -> the admin-designated 采集库; create -> the caller-chosen datasource."""

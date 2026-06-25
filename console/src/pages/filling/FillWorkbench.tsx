@@ -3,7 +3,7 @@ import { Card, Tabs, Empty, Select, Space, Typography } from 'antd';
 import { FormOutlined } from '@ant-design/icons';
 import { useProject } from '../../context/ProjectContext';
 import { useFillTabs } from '../../context/FillTabsContext';
-import { fetchForms } from '../../api';
+import { fetchForms, fetchAiConfig } from '../../api';
 import type { FormItem } from '../../api/types';
 import FormFillPanel from './FormFillPanel';
 
@@ -11,10 +11,25 @@ export default function FillWorkbench() {
   const { currentProjectId } = useProject();
   const { tabs, activeId, openForm, closeForm, setActive } = useFillTabs();
   const [forms, setForms] = useState<FormItem[]>([]);
+  // AI 能力开关(总开关 + 对应功能开关);拉一次,失败则不显示 AI 入口。
+  const [aiSmartFill, setAiSmartFill] = useState(false);
+  const [aiValidate, setAiValidate] = useState(false);
+  const [aiPredict, setAiPredict] = useState(false);
 
   useEffect(() => {
     if (currentProjectId) fetchForms(currentProjectId).then(setForms);
   }, [currentProjectId]);
+
+  useEffect(() => {
+    fetchAiConfig()
+      .then((c) => {
+        const on = !!c.ai_enabled;
+        setAiSmartFill(on && c.feature_flags?.batch_fill !== false);
+        setAiValidate(on && c.feature_flags?.data_validate !== false);
+        setAiPredict(on); // 预测无独立 flag,跟随总开关;离线模式后端会提示切换
+      })
+      .catch(() => { setAiSmartFill(false); setAiValidate(false); setAiPredict(false); });
+  }, []);
 
   const opener = (
     <Select
@@ -23,7 +38,7 @@ export default function FillWorkbench() {
       value={null}
       suffixIcon={<FormOutlined />}
       onChange={(id) => { const f = forms.find((x) => x.id === id); if (f) openForm(f); }}
-      options={forms.map((f) => ({ value: f.id, label: `${f.form_name}（${f.table_alias}）`, disabled: tabs.some((t) => t.id === f.id) }))}
+      options={forms.filter((f) => f.status !== 'archived').map((f) => ({ value: f.id, label: `${f.form_name}（${f.table_alias}）`, disabled: tabs.some((t) => t.id === f.id) }))}
     />
   );
 
@@ -52,7 +67,7 @@ export default function FillWorkbench() {
         items={tabs.map((t) => ({
           key: String(t.id),
           label: t.form_name,
-          children: <FormFillPanel form={t} />,
+          children: <FormFillPanel form={t} aiSmartFill={aiSmartFill} aiValidate={aiValidate} aiPredict={aiPredict} projectId={currentProjectId} />,
         }))}
       />
     </Card>

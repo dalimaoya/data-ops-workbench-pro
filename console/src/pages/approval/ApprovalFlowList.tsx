@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useRef, useState } from 'react';
 import { Card, Table, Tag, Space, Button, Typography, App, Popconfirm, Empty, Badge, Tabs } from 'antd';
 import { PlusOutlined, DeleteOutlined, ReloadOutlined, EditOutlined, ApartmentOutlined } from '@ant-design/icons';
@@ -6,7 +7,6 @@ import { fetchApprovalFlows, deleteApprovalFlow, fetchUsers } from '../../api';
 import type { ApprovalFlow, UserLite } from '../../api/types';
 import FlowEditorPane from './FlowEditorPane';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const BIZ_TYPES = [
   { value: 'fill_writeback', label: '填报回写审批' },

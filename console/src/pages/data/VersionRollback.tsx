@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import {
   Card, Table, Tag, Space, Button, Input, Select, DatePicker, Typography, App, Modal, Alert, Statistic, Row, Col, Tooltip,
@@ -11,7 +12,6 @@ import { fetchAllBackupVersions, previewRollback, executeRollback } from '../../
 import type { BackupVersion, RollbackPreview } from '../../api/types';
 
 const PAGE_SIZE = 20;
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 const fmt = (t?: string | null) => (t ? dayjs(t).format('YYYY-MM-DD HH:mm:ss') : '—');
 
 // 备份来源:每次对纳管库表的写入(运维编辑/导入/填报回写/场景恢复)都会留一版。

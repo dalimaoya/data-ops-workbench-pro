@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Card, Table, Button, Tag, Space, Badge, Typography, App, Tooltip, Popconfirm } from 'antd';
 import {
@@ -11,7 +12,6 @@ import type { Datasource } from '../../api/types';
 import { CapabilityGate } from '../../capability';
 import DatasourceFormModal from './DatasourceFormModal';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const DB_LABEL: Record<string, string> = {
   mysql: 'MySQL', postgresql: 'PostgreSQL', sqlserver: 'SQL Server',

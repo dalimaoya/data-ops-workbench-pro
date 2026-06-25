@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Modal, Form, Select, Input, Radio, DatePicker, Alert, App } from 'antd';
 import dayjs from 'dayjs';
@@ -5,7 +6,6 @@ import { useProject } from '../../context/ProjectContext';
 import { createTask, updateTask } from '../../api';
 import type { FormItem, FolderNode, TaskItem } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const CYCLE_OPTIONS = [
   { value: 'once', label: '一次性' },

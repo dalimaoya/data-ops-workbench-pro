@@ -307,3 +307,7 @@ const MY_TASKS: ApprovalTaskItem[] = [
 export const fetchApprovalOverview = () => delay({ running: 1, approved: 1, returned: 0, rejected: 0, total: 2 } as ApprovalOverview);
 export const fetchApprovalInstances = (status?: string) => delay(status ? APPROVAL_INSTANCES.filter((i) => i.status === status) : APPROVAL_INSTANCES);
 export const fetchMyApprovalTasks = () => delay(MY_TASKS);
+
+// ── 关于系统:版本/检查更新(mock 无后端,返回本地版本) ──
+export const checkUpdate = () =>
+  delay({ current_version: '5.4.2', latest_version: null, has_update: false } as import('./types').UpdateInfo);

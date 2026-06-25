@@ -43,6 +43,8 @@ from app.services.form_fill import (
     task_to_item,
     update_form_submission,
     update_form_submit_mode,
+    archive_project_form,
+    delete_project_form,
     update_form_task_status,
     update_form_task,
     delete_form_task,
@@ -273,6 +275,54 @@ def api_update_form_submit_mode(
         )
         db.commit()
         return form_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+class ArchiveRequest(BaseModel):
+    archived: bool = True
+
+
+@router.put("/forms/{form_id}/archive")
+def api_archive_form(
+    form_id: int,
+    body: ArchiveRequest,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    """停用/恢复表单(软删,数据保留)。"""
+    try:
+        row = archive_project_form(db, user=user, form_id=form_id, archived=body.archived)
+        log_operation(
+            db, "填报管理", "停用表单" if body.archived else "恢复表单", "success",
+            target_id=row.id, target_code=row.form_code, target_name=row.form_name,
+            message=("停用" if body.archived else "恢复") + f"表单 {row.form_name}",
+            operator=_username(user), project_id=row.project_id,
+        )
+        db.commit()
+        return form_to_item(db, row, user=user)
+    except FormFillError as exc:
+        db.rollback()
+        _raise_form_error(exc)
+
+
+@router.delete("/forms/{form_id}")
+def api_delete_form(
+    form_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(get_current_user),
+):
+    """删除表单(仅 0 提交时硬删,否则拒绝并提示改用停用)。"""
+    try:
+        res = delete_project_form(db, user=user, form_id=form_id)
+        log_operation(
+            db, "填报管理", "删除表单", "success",
+            target_id=form_id, target_name=res.get("form_name"),
+            message=f"删除表单 {res.get('form_name')}", operator=_username(user),
+        )
+        db.commit()
+        return res
     except FormFillError as exc:
         db.rollback()
         _raise_form_error(exc)

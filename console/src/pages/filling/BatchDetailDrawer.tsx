@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Drawer, Descriptions, Table, Tag, Typography, Skeleton, Space, Button, App, Input, Alert } from 'antd';
 import { CheckOutlined, RollbackOutlined, SyncOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { fetchBatchDetail, reviewBatch, writebackBatch } from '../../api';
 import type { BatchDetail, BatchRow, BatchStatus } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const STATUS: Record<BatchStatus, { label: string; color: string }> = {
   draft: { label: '草稿', color: 'default' },

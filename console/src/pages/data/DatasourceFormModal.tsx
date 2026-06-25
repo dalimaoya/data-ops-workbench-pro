@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Modal, Form, Input, Select, InputNumber, Row, Col, Button, Tag, Space, App } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import { useProject } from '../../context/ProjectContext';
 import { createDatasource, updateDatasource, testDatasourceConnection } from '../../api';
 import type { Datasource, DatasourceInput } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const DB_TYPES = [
   { value: 'mysql', label: 'MySQL', port: 3306 },

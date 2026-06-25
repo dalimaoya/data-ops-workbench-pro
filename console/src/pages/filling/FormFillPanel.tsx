@@ -1,11 +1,11 @@
+import { errText } from '../../utils/err';
 import { useEffect, useMemo, useState } from 'react';
-import { Input, Space, Button, Typography, Alert, Skeleton, Table, Tag, App, Dropdown } from 'antd';
-import { PlusOutlined, DeleteOutlined, SendOutlined, EditOutlined, LockOutlined, DownOutlined } from '@ant-design/icons';
+import { Input, Space, Button, Typography, Alert, Skeleton, Table, Tag, App, Dropdown, Tooltip, Upload } from 'antd';
+import { PlusOutlined, DeleteOutlined, SendOutlined, EditOutlined, LockOutlined, DownOutlined, ThunderboltOutlined, SafetyCertificateOutlined, CopyOutlined, ExperimentOutlined, UploadOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { fetchFormDesign, fetchFormRows, submitFormFill } from '../../api';
-import type { DesignField, FormItem } from '../../api/types';
+import { fetchFormDesign, fetchFormRows, submitFormFill, fillingSmartFill, fillingValidate, fillingPredict, parseImportFile } from '../../api';
+import type { DesignField, FormItem, ValidateWarning } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '提交失败';
 // 台账行:控制字段(_*) + 动态数据列(field_key→字符串值)。数据列动态 keyed,用 any 容纳。
 interface LedgerRow { _id: string; _locked: boolean; _isNew?: boolean; [key: string]: any }
 
@@ -14,12 +14,21 @@ let rowSeq = 0;
 const nextId = () => `n${++rowSeq}`;
 
 // 单张表的台账填报面板(填报工作台标签页复用,非弹窗)。粘贴直接落到单元格、按需自动加行。
-export default function FormFillPanel({ form }: { form: FormItem }) {
+export default function FormFillPanel({ form, aiSmartFill, aiValidate, aiPredict, projectId }: { form: FormItem; aiSmartFill?: boolean; aiValidate?: boolean; aiPredict?: boolean; projectId?: number | null }) {
   const { message } = App.useApp();
   const [fields, setFields] = useState<DesignField[] | null>(null);
   const [rows, setRows] = useState<LedgerRow[]>([]);
   const [errors, setErrors] = useState<Set<string>>(new Set());
   const [submitting, setSubmitting] = useState(false);
+  const [aiFilling, setAiFilling] = useState(false);
+  const [predicting, setPredicting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  // AI 建议填充过的单元格(rowId::field_key),用于高亮;用户改动该格即取消高亮。
+  const [aiCells, setAiCells] = useState<Set<string>>(new Set());
+  // AI 校验:单元格告警等级(rowId::field_key → 'warning'|'error')+ 告警列表(摘要展示)。
+  const [validating, setValidating] = useState(false);
+  const [warnCells, setWarnCells] = useState<Map<string, 'warning' | 'error'>>(new Map());
+  const [aiWarnings, setAiWarnings] = useState<ValidateWarning[]>([]);
 
   const visible = useMemo(() => (fields ?? []).filter((f) => f.is_visible), [fields]);
   const pkVisible = useMemo(() => visible.filter((f) => f.is_pk), [visible]);
@@ -59,6 +68,8 @@ export default function FormFillPanel({ form }: { form: FormItem }) {
   const setCell = (id: string, key: string, val: string) => {
     setRows((prev) => prev.map((r) => (r._id === id ? { ...r, [key]: val } : r)));
     setErrors((prev) => { if (!prev.has(id + '::' + key)) return prev; const n = new Set(prev); n.delete(id + '::' + key); return n; });
+    setAiCells((prev) => { const k = id + '::' + key; if (!prev.has(k)) return prev; const n = new Set(prev); n.delete(k); return n; });
+    setWarnCells((prev) => { const k = id + '::' + key; if (!prev.has(k)) return prev; const n = new Map(prev); n.delete(k); return n; });
   };
   const toggleLock = (id: string) => setRows((prev) => prev.map((r) => (r._id === id ? { ...r, _locked: !r._locked } : r)));
   const delRow = (id: string) => setRows((prev) => withTrailingBlank(prev.filter((r) => r._id !== id), visible));
@@ -113,7 +124,8 @@ export default function FormFillPanel({ form }: { form: FormItem }) {
           <Input
             size="small"
             variant={r._locked ? 'borderless' : 'outlined'}
-            status={errors.has(r._id + '::' + f.field_key) ? 'error' : undefined}
+            status={errors.has(r._id + '::' + f.field_key) ? 'error' : warnCells.get(r._id + '::' + f.field_key)}
+            style={aiCells.has(r._id + '::' + f.field_key) ? { background: '#fffbe6', borderColor: '#ffd666' } : undefined}
             value={r[f.field_key] ?? ''}
             placeholder={autoPk ? '自动分配' : undefined}
             disabled={r._locked || !!f.is_readonly || autoPk}
@@ -143,6 +155,174 @@ export default function FormFillPanel({ form }: { form: FormItem }) {
     const rs = await fetchFormRows(form.id);
     setRows(withTrailingBlank(rs.map((r, i) => ({ _id: `h${i}`, _locked: true, ...r })), visible));
     setErrors(new Set());
+    setAiCells(new Set());
+    setWarnCells(new Map());
+    setAiWarnings([]);
+  };
+
+  // AI 智能校验:对待提交行(草稿+改动)做离群/格式/重复/跨字段检查,历史行作基线。
+  // 不阻断提交,只标红/橙提示 + 摘要;由用户决定是否修正。
+  const runAiValidate = async () => {
+    const fieldDefs = visible.map((f) => ({
+      key: f.field_key, label: f.label, type: f.db_type,
+      is_pk: !!f.is_pk, is_readonly: !!f.is_readonly || f.field_key === autoPkKey,
+    }));
+    const submit_rows: { idx: number; data: Record<string, string> }[] = [];
+    rows.forEach((r, idx) => {
+      const draftFilled = r._isNew && visible.some((f) => (r[f.field_key] ?? '').trim());
+      const editedHistory = !r._isNew && !r._locked;
+      if (draftFilled || editedHistory) submit_rows.push({ idx, data: buildData(r) });
+    });
+    if (!submit_rows.length) { message.warning('没有待校验的新增或修改记录'); return; }
+    const history_rows = rows.filter((r) => !r._isNew).map((r) => buildData(r));
+    setValidating(true);
+    try {
+      const res = await fillingValidate({ fields: fieldDefs, submit_rows, history_rows });
+      if (!res.enabled) { message.info('AI 已关闭,可在「智能配置 › AI 配置」开启'); return; }
+      setAiWarnings(res.warnings);
+      const wc = new Map<string, 'warning' | 'error'>();
+      res.warnings.forEach((w) => {
+        const r = rows[w.row];
+        if (r) wc.set(r._id + '::' + w.field_name, w.severity === 'error' ? 'error' : 'warning');
+      });
+      setWarnCells(wc);
+      if (!res.warnings.length) message.success('AI 校验通过,未发现疑似问题');
+      else message.warning(`AI 校验发现 ${res.warnings.length} 处疑似问题,请核对标记单元格`);
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setValidating(false);
+    }
+  };
+
+  // 复制上期:把现有台账(历史行)的值复制成新草稿行,供周期重复填报「带出上期值」。
+  // 纯前端确定性操作,零 AI;自增主键不复制(留空由平台分配)。复制的格高亮提示核对。
+  const copyLastPeriod = () => {
+    const hist = rows.filter((r) => !r._isNew);
+    if (!hist.length) { message.info('暂无历史台账可复制'); return; }
+    const copies: LedgerRow[] = hist.map((r) => {
+      const d = makeBlank(visible);
+      visible.forEach((f) => { if (f.field_key !== autoPkKey && !f.is_readonly) d[f.field_key] = String(r[f.field_key] ?? ''); });
+      return d;
+    });
+    const filled = new Set<string>();
+    copies.forEach((c) => visible.forEach((f) => { if (String(c[f.field_key] ?? '').trim()) filled.add(c._id + '::' + f.field_key); }));
+    setRows((prev) => withTrailingBlank([...prev, ...copies], visible));
+    setAiCells((prev) => new Set([...prev, ...filled]));
+    message.success(`已复制 ${copies.length} 行上期数据为草稿(已高亮),请核对修改后提交`);
+  };
+
+  // 智能导入:上传 Word/PDF/Excel/CSV → 解析抽表 → 列名匹配表单字段 → 填入草稿行。
+  // 复用文档解析引擎(智能识别非 Excel),列映射在前端按字段标签/标识规范化匹配。
+  const norm = (s: any) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, '');
+  const handleImportFile = async (file: File): Promise<boolean> => {
+    setImporting(true);
+    try {
+      const tables = await parseImportFile(file, true);
+      if (!tables.length) { message.warning('未从文件解析出表格'); return false; }
+      const t = tables[0]; // 取首张表
+      const data = t.all_rows ?? t.preview_rows ?? [];
+      if (!data.length) { message.warning('文件没有数据行'); return false; }
+      // 列名 → field_key 映射(按字段中文名 label 或 field_key 规范化匹配)
+      const headerToKey: (string | null)[] = t.headers.map((h) => {
+        const nh = norm(h);
+        const f = visible.find((vf) => norm(vf.label) === nh || norm(vf.field_key) === nh);
+        return f ? f.field_key : null;
+      });
+      const mapped = headerToKey.filter(Boolean).length;
+      if (!mapped) { message.warning('文件列名与表单字段无法匹配,请检查表头中文名'); return false; }
+      const drafts = data.map((row) => {
+        const d = makeBlank(visible);
+        headerToKey.forEach((fk, ci) => {
+          const f = fk ? visible.find((x) => x.field_key === fk) : null;
+          if (fk && f && !f.is_readonly && fk !== autoPkKey && row[ci] != null) d[fk] = String(row[ci]);
+        });
+        return d;
+      });
+      const filled = new Set<string>();
+      drafts.forEach((d) => visible.forEach((f) => { if (String(d[f.field_key] ?? '').trim()) filled.add(d._id + '::' + f.field_key); }));
+      setRows((prev) => withTrailingBlank([...prev, ...drafts], visible));
+      setAiCells((prev) => new Set([...prev, ...filled]));
+      message.success(`已从「${file.name}」导入 ${drafts.length} 行(匹配 ${mapped}/${t.headers.length} 列,已高亮)${t.truncated ? ';文件较大,仅取前 5000 行' : ''},请核对后提交`);
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setImporting(false);
+    }
+    return false; // 阻止 antd 自动上传
+  };
+
+  // AI 预测下期:把台账历史交给大模型,预测下一期一行数据,作为草稿行加入(高亮)。
+  // 需联网/本地模型;离线规则模式后端会提示切换。AI 只建议,人工核对后提交。
+  const runAiPredict = async () => {
+    const fieldDefs = visible.map((f) => ({
+      key: f.field_key, label: f.label, type: f.db_type,
+      is_pk: !!f.is_pk, is_readonly: !!f.is_readonly || f.field_key === autoPkKey,
+    }));
+    const history_rows = rows.filter((r) => !r._isNew).map((r) => buildData(r));
+    if (history_rows.length < 2) { message.warning('历史数据太少,至少需要 2 行台账才能预测'); return; }
+    setPredicting(true);
+    try {
+      const res = await fillingPredict({ fields: fieldDefs, history_rows, project_id: projectId });
+      if (!res.enabled) { message.info(res.note || 'AI 已关闭'); return; }
+      if (res.note && !Object.keys(res.predicted || {}).length) { message.info(res.note); return; }
+      const pred = res.predicted || {};
+      if (!Object.keys(pred).length) { message.info('模型未返回可用预测'); return; }
+      const draft = makeBlank(visible);
+      const filled = new Set<string>();
+      visible.forEach((f) => {
+        if (f.field_key === autoPkKey || f.is_readonly) return;
+        const v = pred[f.field_key];
+        if (v !== undefined && v !== null && String(v).trim()) { draft[f.field_key] = String(v); filled.add(draft._id + '::' + f.field_key); }
+      });
+      setRows((prev) => withTrailingBlank([...prev, draft], visible));
+      setAiCells((prev) => new Set([...prev, ...filled]));
+      message.success(`AI 已预测下期 1 行(高亮 ${filled.size} 格),请核对修改后提交`);
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setPredicting(false);
+    }
+  };
+
+  // AI 智能填报:把当前台账行(历史+草稿)交给规则引擎推断规律,补可编辑行的空白单元格。
+  // 只建议不写库 —— 填进草稿供人工核对后再走「提交」。
+  const runAiFill = async () => {
+    const fieldDefs = visible.map((f) => ({
+      key: f.field_key, label: f.label, type: f.db_type,
+      is_pk: !!f.is_pk, is_readonly: !!f.is_readonly || f.field_key === autoPkKey,
+    }));
+    const payloadRows = rows.map((r) => buildData(r)); // 按 rows 顺序,row_index 据此对齐
+    setAiFilling(true);
+    try {
+      const res = await fillingSmartFill({ fields: fieldDefs, rows: payloadRows });
+      if (!res.enabled) { message.info('AI 已关闭,可在「智能配置 › AI 配置」开启'); return; }
+      if (!res.suggestions.length) { message.info('未发现可推断的规律(已填样本太少或无明显规律)'); return; }
+      const filledCells = new Set<string>();
+      setRows((prev) => {
+        const next = prev.map((r) => ({ ...r }));
+        res.suggestions.forEach((s) => {
+          const r = next[s.row_index];
+          if (!r) return;
+          const editable = r._isNew || !r._locked;          // 仅填草稿/已解锁行
+          const blank = !String(r[s.field_key] ?? '').trim(); // 仅填空白格
+          const f = visible.find((x) => x.field_key === s.field_key);
+          const fillable = !!f && !f.is_readonly && s.field_key !== autoPkKey;
+          if (editable && blank && fillable) {
+            r[s.field_key] = s.value;
+            filledCells.add(r._id + '::' + s.field_key);
+          }
+        });
+        return withTrailingBlank(next, visible);
+      });
+      setAiCells(filledCells);
+      if (filledCells.size) message.success(`AI 已建议填充 ${filledCells.size} 个单元格,请核对后提交`);
+      else message.info('没有可填充的空白单元格');
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setAiFilling(false);
+    }
   };
 
   const submit = async () => {
@@ -198,18 +378,68 @@ export default function FormFillPanel({ form }: { form: FormItem }) {
       )}
 
       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
-        <Space.Compact>
-          <Button icon={<PlusOutlined />} onClick={() => addRows(1)}>新增一行</Button>
-          <Dropdown menu={{ items: [{ key: '5', label: '新增 5 行' }, { key: '10', label: '新增 10 行' }], onClick: ({ key }) => addRows(Number(key)) }}>
-            <Button icon={<DownOutlined />} />
-          </Dropdown>
-        </Space.Compact>
+        <Space>
+          <Space.Compact>
+            <Button icon={<PlusOutlined />} onClick={() => addRows(1)}>新增一行</Button>
+            <Dropdown menu={{ items: [{ key: '5', label: '新增 5 行' }, { key: '10', label: '新增 10 行' }], onClick: ({ key }) => addRows(Number(key)) }}>
+              <Button icon={<DownOutlined />} />
+            </Dropdown>
+          </Space.Compact>
+          {multiRow && (
+            <Tooltip title="把现有台账数据复制为新草稿,改动后提交(适合周期重复填报「带出上期值」)">
+              <Button icon={<CopyOutlined />} onClick={copyLastPeriod}>复制上期</Button>
+            </Tooltip>
+          )}
+          {multiRow && (
+            <Upload accept=".xlsx,.xls,.docx,.pdf,.csv" showUploadList={false} beforeUpload={(file) => handleImportFile(file as unknown as File)}>
+              <Tooltip title="上传 Word/PDF/Excel/CSV,自动解析抽表 + 按列名匹配字段,填入草稿(智能导入)">
+                <Button icon={<UploadOutlined />} loading={importing}>上传文件</Button>
+              </Tooltip>
+            </Upload>
+          )}
+          {aiSmartFill && multiRow && (
+            <Tooltip title="对已填的几行推断规律(递增/日期/众数/关联),自动补其余空白行;AI 仅建议,提交前可改">
+              <Button icon={<ThunderboltOutlined />} loading={aiFilling} onClick={runAiFill}>AI 智能填报</Button>
+            </Tooltip>
+          )}
+          {aiPredict && multiRow && (
+            <Tooltip title="按台账历史趋势预测下一期一行数据(需联网/本地模型);AI 仅建议,提交前可改">
+              <Button icon={<ExperimentOutlined />} loading={predicting} onClick={runAiPredict}>AI 预测下期</Button>
+            </Tooltip>
+          )}
+          {aiValidate && (
+            <Tooltip title="对待提交行做离群/格式/重复/跨字段检查(以历史台账为基线);仅提示不阻断">
+              <Button icon={<SafetyCertificateOutlined />} loading={validating} onClick={runAiValidate}>AI 校验</Button>
+            </Tooltip>
+          )}
+        </Space>
         <Space size={12}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>现有 {historyCount} 条</Typography.Text>
           {newCount > 0 && <Tag color="blue">新增 {newCount}</Tag>}
           {editCount > 0 && <Tag color="orange">修改 {editCount}</Tag>}
         </Space>
       </Space>
+
+      {aiWarnings.length > 0 && (
+        <Alert
+          type={aiWarnings.some((w) => w.severity === 'error') ? 'error' : 'warning'}
+          showIcon
+          closable
+          onClose={() => { setAiWarnings([]); setWarnCells(new Map()); }}
+          title={`AI 校验发现 ${aiWarnings.length} 处疑似问题(已在单元格标记,仅提示不阻断提交)`}
+          description={
+            <div style={{ maxHeight: 132, overflow: 'auto', fontSize: 12 }}>
+              {aiWarnings.slice(0, 15).map((w, i) => (
+                <div key={i}>
+                  <Tag color={w.severity === 'error' ? 'red' : 'orange'} style={{ marginInlineEnd: 6 }}>第 {w.row + 1} 行</Tag>
+                  <Typography.Text strong>{w.column}</Typography.Text>:{w.message}
+                </div>
+              ))}
+              {aiWarnings.length > 15 && <div style={{ marginTop: 4, color: '#999' }}>…还有 {aiWarnings.length - 15} 条</div>}
+            </div>
+          }
+        />
+      )}
 
       <div className="fill-sheet">
         <Table rowKey="_id" dataSource={rows} columns={columns} pagination={false} size="small" bordered scroll={{ x: 'max-content' }} rowClassName={(r) => (r._locked ? 'ledger-locked' : '')} />

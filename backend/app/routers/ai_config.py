@@ -254,7 +254,7 @@ def get_validate_config(
     current_user=Depends(get_current_user),
 ):
     """Get AI validation configuration."""
-    from app.routers.ai_validate import DEFAULT_VALIDATE_CONFIG
+    from app.services.ai_data_validate import DEFAULT_VALIDATE_CONFIG
     config = DEFAULT_VALIDATE_CONFIG.copy()
 
     for key in ("outlier_range", "history_sample_size", "warning_behavior", "skip_fields"):

@@ -1,0 +1,23 @@
+{
+  "_comment": "订购单示例:销售填这份,license_tool.py issue --order 读取。命令行参数可覆盖任意字段。",
+  "license_no": "SF1529-DOWB-2026-000137",
+
+  "machine_fingerprint": "把客户端 `GET /api/license/fingerprint` 返回的 fingerprint(原始 sha256)粘到这里;自测可改用 --for-this-machine",
+
+  "max_projects": 50,
+  "max_users": 500,
+  "modules": ["mod.approval.pro", "mod.task.pro", "mod.ai.fill", "mod.smart_import"],
+  "plugin_keys": ["plugin-ai-assistant", "plugin-smart-import"],
+  "feature_flags": { "concurrent": 200, "ai_daily": 1000 },
+  "expires_at": "2027-06-30",
+  "grace_days": 15,
+
+  "vendor": "SF1529",
+  "project": "XX市一体化政务大数据平台建设项目产品订购单",
+  "client": "XX市政务服务和大数据管理局",
+  "stage": "FORMAL",
+  "product_code": "DOWB_PRO",
+  "product_name": "数据运维与智能填报平台",
+  "version": "V6.0",
+  "cluster": 4
+}

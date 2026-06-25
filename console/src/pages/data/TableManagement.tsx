@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useMemo, useState } from 'react';
 import {
   Card, Tree, Table, Tag, Space, Button, Input, Switch, Typography, Modal, Form,
@@ -13,14 +14,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useProject } from '../../context/ProjectContext';
 import {
   fetchTables, fetchFolders, fetchDatasources,
-  createBatchExportTask, fetchExportTaskStatus, downloadExportTask,
+  createBatchExportTask, fetchExportTaskStatus, downloadExportTask, exportMasked, checkTableStructure,
   moveTableToFolder, createFolder, updateFolder, deleteFolder,
 } from '../../api';
 import type { ManagedTable, FolderNode, Datasource } from '../../api/types';
 import OnboardWizard from './OnboardWizard';
 import BatchImportWizard from './BatchImportWizard';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -44,7 +44,7 @@ const HEALTH: Record<string, { label: string; color: string }> = {
 
 export default function TableManagement() {
   const { currentProjectId, current } = useProject();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -60,6 +60,8 @@ export default function TableManagement() {
   const [picked, setPicked] = useState<number[]>([]);
   const [checkedFolders, setCheckedFolders] = useState<number[]>([]); // 勾选的目录(批量操作用)
   const [batchExporting, setBatchExporting] = useState(false);
+  const [maskExporting, setMaskExporting] = useState<number | null>(null);
+  const [structChecking, setStructChecking] = useState<number | null>(null);
   const [batchImportOpen, setBatchImportOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [moveTarget, setMoveTarget] = useState<number | null>(null);
@@ -166,6 +168,45 @@ export default function TableManagement() {
     }
   };
 
+  // 单表结构检测:对比远端结构与基线;变更时可一键「更新基线」(确认接受变更)。
+  const doStructCheck = async (r: ManagedTable) => {
+    setStructChecking(r.id);
+    try {
+      const res = await checkTableStructure(r.id);
+      if (res.status === 'changed') {
+        modal.confirm({
+          title: `「${r.table_alias || r.table_name}」结构已变更`,
+          icon: null,
+          content: `${res.message}。是否将当前结构设为新基线(确认接受本次变更)?`,
+          okText: '更新基线', cancelText: '暂不',
+          onOk: async () => { await checkTableStructure(r.id, true); message.success('已更新结构基线'); load(); },
+          onCancel: () => load(),
+        });
+      } else {
+        message[res.status === 'error' ? 'error' : 'success'](res.message);
+        load();
+      }
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setStructChecking(null);
+    }
+  };
+
+  // 单表脱敏导出:明文 xlsx(外送/报送用,不可回导);脱敏规则在「结构→字段配置」配。
+  const doMaskedExport = async (r: ManagedTable) => {
+    setMaskExporting(r.id);
+    try {
+      const { blob, filename } = await exportMasked(r.id);
+      downloadBlob(blob, filename);
+      message.success(`已脱敏导出「${r.table_alias || r.table_name}」`);
+    } catch (e) {
+      message.error(errText(e));
+    } finally {
+      setMaskExporting(null);
+    }
+  };
+
   const treeData: DataNode[] = useMemo(() => {
     const childMap = new Map<number | null, FolderNode[]>();
     folders.forEach((f) => childMap.set(f.parent_id, [...(childMap.get(f.parent_id) ?? []), f]));
@@ -254,14 +295,27 @@ export default function TableManagement() {
     { title: '来源', dataIndex: 'origin', width: 86, render: (v) => <Tag color={ORIGIN[v]?.color}>{ORIGIN[v]?.label}</Tag> },
     { title: '字段数', dataIndex: 'field_count', width: 74 },
     { title: '主键', dataIndex: 'primary_key_fields', render: (v) => <Typography.Text code style={{ fontSize: 12 }}>{v}</Typography.Text> },
-    { title: '结构', dataIndex: 'structure_check_status', width: 84, render: (v) => <Tag color={HEALTH[v]?.color}>{HEALTH[v]?.label}</Tag> },
     {
-      title: '操作', key: 'op', width: 170,
+      title: '结构', dataIndex: 'structure_check_status', width: 130,
+      render: (v, r) => (
+        <Space size={4}>
+          <Tag color={HEALTH[v]?.color}>{HEALTH[v]?.label ?? '未检测'}</Tag>
+          <Tooltip title="对比远端表结构与基线,检测字段是否变更(影响回写/填报映射)">
+            <Button size="small" type="link" loading={structChecking === r.id} onClick={() => doStructCheck(r)} style={{ padding: 0 }}>检测</Button>
+          </Tooltip>
+        </Space>
+      ),
+    },
+    {
+      title: '操作', key: 'op', width: 230,
       render: (_, r) => (
         <Space size={4}>
           <Button size="small" type="link" onClick={() => navigate(`/data/tables/${r.id}`)}>结构</Button>
           <Button size="small" type="link" onClick={() => navigate(`/data/tables/${r.id}/data`)}>数据</Button>
           <Button size="small" type="link" onClick={() => { setMoveIds([r.id]); setMoveTarget(r.folder_id ?? -1); setMoveOpen(true); }}>移动</Button>
+          <Tooltip title="按字段脱敏规则导出明文 Excel(外送/报送用,不可回导)。脱敏规则在「结构 → 字段配置」里配。">
+            <Button size="small" type="link" loading={maskExporting === r.id} onClick={() => doMaskedExport(r)}>脱敏导出</Button>
+          </Tooltip>
         </Space>
       ),
     },
@@ -373,7 +427,7 @@ export default function TableManagement() {
         defaultFolderId={isRealFolder ? Number(selected) : null}
         presetDsId={presetDs}
         onClose={() => { setWizardOpen(false); setPresetDs(null); }}
-        onOnboard={(newTables) => setTables((prev) => [...newTables, ...prev])}
+        onOnboard={load}
       />
 
       <BatchImportWizard

@@ -1,6 +1,6 @@
 import {
   AppstoreOutlined, DatabaseOutlined, FormOutlined, ScheduleOutlined,
-  FileTextOutlined, SettingOutlined, AuditOutlined,
+  FileTextOutlined, SettingOutlined, AuditOutlined, RobotOutlined, BellOutlined, CloudServerOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
 
@@ -23,6 +23,7 @@ export const NAV: NavGroup[] = [
     children: [
       { key: '/project-space/overview', label: '项目总览' },
       { key: '/project-space/projects', label: '项目列表' },
+      { key: '/project-space/memory', label: 'AI 背景/记忆' },
     ],
   },
   {
@@ -58,9 +59,25 @@ export const NAV: NavGroup[] = [
   },
   { key: '/logs', label: '日志管理', icon: <FileTextOutlined /> },
   {
+    key: 'notify', label: '通知管理', icon: <BellOutlined />,
+    children: [
+      { key: '/notifications', label: '我的通知' },
+      { key: '/notify/push', label: '推送渠道' },
+    ],
+  },
+  {
+    key: 'smart-config', label: '智能配置', icon: <RobotOutlined />,
+    children: [
+      { key: '/smart-config/ai', label: 'AI 配置' },
+    ],
+  },
+  { key: '/platform-backup', label: '平台备份', icon: <CloudServerOutlined /> },
+  {
     key: 'settings', label: '系统设置', icon: <SettingOutlined />,
     children: [
       { key: '/system/capabilities', label: '能力开关' },
+      { key: '/system/manual', label: '使用手册' },
+      { key: '/system/about', label: '关于系统' },
     ],
   },
 ];
@@ -69,6 +86,7 @@ export const NAV: NavGroup[] = [
 export const TITLES: Record<string, string> = {
   '/project-space/overview': '项目总览',
   '/project-space/projects': '项目列表',
+  '/project-space/memory': 'AI 背景 / 项目记忆',
   '/data/datasources': '数据源管理',
   '/data/tables': '库表管理',
   '/filling/forms': '表单管理',
@@ -79,5 +97,11 @@ export const TITLES: Record<string, string> = {
   '/approval/overview': '审批总览',
   '/approval/departments': '部门管理',
   '/approval/flows': '审批流程',
+  '/notifications': '我的通知',
+  '/notify/push': '推送渠道 / 订阅 / 日志',
+  '/platform-backup': '平台备份',
+  '/smart-config/ai': 'AI 配置',
   '/system/capabilities': '能力开关',
+  '/system/manual': '使用手册',
+  '/system/about': '关于系统',
 };

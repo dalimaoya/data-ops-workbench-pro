@@ -15,6 +15,7 @@ from app.services.project_context import DEFAULT_FOLDER_PATH, ensure_default_pro
 from app.services.project_permissions import (
     PROJECT_PERMISSION_ACTIONS,
     ProjectPermissionError,
+    VALID_ROLES as SYSTEM_ROLE_KEYS,
     delete_folder_permission,
     has_folder_permission,
     list_folder_permissions,
@@ -34,6 +35,17 @@ router = APIRouter(prefix="/api/projects", tags=["项目空间"])
 # Roles whose project/folder listing is filtered to only what they're granted on.
 # Higher-trust roles (operator/admin/superadmin) keep full structure visibility.
 _SCOPED_LIST_ROLES = {"filler", "viewer"}
+
+
+def _should_scope_listing(user) -> bool:
+    """低信任主体的结构列表收窄:系统 filler/viewer,以及任何自定义(非系统)角色。
+    高信任系统角色(superadmin/admin/operator)保持全量结构可见 —— 对原 5 角色逐位等价;
+    P1 引入的自定义角色按定义是非 admin 低信任主体,同样收窄,避免其枚举到全部项目/目录结构。"""
+    if not user:
+        return False
+    if user.role in _SCOPED_LIST_ROLES:
+        return True
+    return user.role not in SYSTEM_ROLE_KEYS
 
 
 class FolderPermissionPayload(BaseModel):
@@ -119,7 +131,7 @@ def list_projects(
     # folder grant — closes the "any user enumerates every project" disclosure and
     # keeps their scope picker clean. Operator/admin keep full structure visibility
     # (their ops tools are coarse role-gated, not folder-scoped).
-    if user and user.role in _SCOPED_LIST_ROLES:
+    if _should_scope_listing(user):
         rows = [p for p in rows if list_visible_folder_ids(db, user=user, project_id=p.id)]
     return {"items": [_project_to_item(row) for row in rows]}
 
@@ -149,6 +161,9 @@ def create_project(
 ):
     """新建项目空间(管理员):自动生成 project_code 并建默认根目录。"""
     ensure_default_project(db)
+    # P6: 超出 license max_projects 时拦新建;无 license / legacy_open 下为 no-op(== 今天)
+    from app.domains.license.gate import enforce_capacity
+    enforce_capacity(db, "projects")
     project = ProjectSpace(
         project_code=f"PRJ_{uuid.uuid4().hex[:12].upper()}",
         project_name=body.project_name.strip(),
@@ -218,7 +233,7 @@ def list_project_folders(
     ).order_by(ProjectFolder.path.asc(), ProjectFolder.sort_no.asc(), ProjectFolder.id.asc()).all()
     # Low-trust roles (填报/查看) only see folders they hold a grant on (+descendants),
     # so the scope picker offers only folders they can actually act in.
-    if user and user.role in _SCOPED_LIST_ROLES:
+    if _should_scope_listing(user):
         visible = set(list_visible_folder_ids(db, user=user, project_id=resolved_project_id))
         rows = [row for row in rows if row.id in visible]
     return {"items": [_folder_to_item(row) for row in rows]}

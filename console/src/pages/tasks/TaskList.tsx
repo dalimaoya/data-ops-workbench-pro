@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useMemo, useState } from 'react';
 import { Card, Table, Tag, Space, Button, Typography, Progress, Select, Popconfirm } from 'antd';
 import { PlusOutlined, NotificationOutlined, BarChartOutlined, ReloadOutlined, FormOutlined, StopOutlined, PlayCircleOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -41,7 +42,6 @@ export default function TaskList() {
   const [progress, setProgress] = useState<{ ids: number[]; name: string } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
 
-  const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
   const removeTask = async (task: TaskItem) => {
     setBusyId(task.id);

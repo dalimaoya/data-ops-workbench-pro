@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Modal, Upload, Steps, Space, Button, Typography, Alert, Table, Tag } from 'antd';
 import { App } from 'antd';
@@ -6,7 +7,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { batchImportValidate, batchImportConfirm, importWriteback } from '../../api';
 import type { BatchImportValidate, BatchImportTable } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 const STATUS: Record<string, { label: string; color: string }> = {
   matched: { label: '已匹配', color: 'green' },
   unmatched: { label: '未匹配', color: 'default' },

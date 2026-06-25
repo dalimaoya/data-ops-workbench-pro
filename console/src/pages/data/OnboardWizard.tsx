@@ -1,11 +1,12 @@
+import { errText } from '../../utils/err';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, Steps, Select, Table, Tag, Space, Input, Typography, TreeSelect, Button, App, Alert } from 'antd';
 import { SearchOutlined } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
-import { fetchRemoteTables, fetchDatabases, onboardTables } from '../../api';
-import type { Datasource, FolderNode, RemoteTable, ManagedTable } from '../../api/types';
+import { fetchRemoteTables, fetchDatabases, onboardTables, batchManageTables, batchConfirm } from '../../api';
+import type { Datasource, FolderNode, RemoteTable, BatchTableResult } from '../../api/types';
+import { useProject } from '../../context/ProjectContext';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '纳管失败';
 
 interface Props {
   open: boolean;
@@ -14,8 +15,12 @@ interface Props {
   defaultFolderId: number | null;
   presetDsId?: number | null; // 从「数据源·初始化」进入时预选数据源并直接拉库
   onClose: () => void;
-  onOnboard: (tables: ManagedTable[]) => void;
+  onOnboard: () => void; // 纳管完成 → 通知父级重载列表
 }
+
+// 从 AI 结果取某字段的中文名建议(property=display_name)。
+const aiDisplayName = (r: BatchTableResult | undefined, fname: string): string | undefined =>
+  r?.ai_suggestions?.[fname]?.find((x) => x.property === 'display_name')?.value as string | undefined;
 
 // 本地识别规则(说明字段缺失时兜底;真实可换 AI)
 const RULES: [RegExp, string][] = [
@@ -33,7 +38,11 @@ function derive(t: RemoteTable): { name: string; src: '说明字段' | 'AI识别
 
 export default function OnboardWizard({ open, datasources, folders, defaultFolderId, presetDsId, onClose, onOnboard }: Props) {
   const { message } = App.useApp();
+  const { currentProjectId } = useProject();
   const [step, setStep] = useState(0);
+  // AI 批量识别结果(by table_name);为空时回退本地规则识别。
+  const [aiResults, setAiResults] = useState<Record<string, BatchTableResult>>({});
+  const [aiLoading, setAiLoading] = useState(false);
   const [dsId, setDsId] = useState<number | undefined>();
   const [dbs, setDbs] = useState<string[]>([]);
   const [dbName, setDbName] = useState<string | undefined>();
@@ -58,7 +67,7 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
 
   useEffect(() => {
     if (open) {
-      setStep(0); setDbs([]); setDbName(undefined); setRemote(null); setPicked([]); setKw(''); setFolderId(defaultFolderId); setNames({});
+      setStep(0); setDbs([]); setDbName(undefined); setRemote(null); setPicked([]); setKw(''); setFolderId(defaultFolderId); setNames({}); setAiResults({});
       if (presetDsId != null) onPickDs(presetDsId); // 预选数据源 + 直接拉库
       else setDsId(undefined);
     }
@@ -88,22 +97,38 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
   ];
 
   const confirm = async () => {
-    const chosen = (remote ?? []).filter((t) => picked.includes(t.table_name));
     const folder = folderId === -1 ? null : folderId;
+    const aiList = picked.map((tn) => aiResults[tn]).filter(Boolean) as BatchTableResult[];
     setOnboarding(true);
     try {
-      const created = await onboardTables(
-        ds!.id,
-        dbName,
-        folder,
-        chosen.map((t) => ({
+      if (aiList.length) {
+        // AI 批量路径:一次写多张表 + 字段中文名(AI 识别)+ 主键/系统字段标记。
+        const res = await batchConfirm({
+          project_id: currentProjectId,
+          folder_id: folder,
+          datasource_id: ds!.id,
+          db_name: dbName,
+          tables: aiList.map((r) => ({
+            table_name: r.table_name,
+            display_name: names[r.table_name] || r.table_display_name || r.table_name,
+            primary_key: r.primary_key,
+            fields: r.fields.map((f) => ({ ...f, field_alias: aiDisplayName(r, f.field_name) || f.field_name })),
+          })),
+        });
+        const ok = res?.created_tables?.length ?? aiList.length;
+        const errs = res?.errors?.length ?? 0;
+        message.success(`已纳管 ${ok} 张表(含 AI 字段中文名)${errs ? `,${errs} 张失败` : ''}`);
+      } else {
+        // 回退:无 AI 结果时走原哑创建(只命名表)。
+        const chosen = (remote ?? []).filter((t) => picked.includes(t.table_name));
+        await onboardTables(ds!.id, dbName, folder, chosen.map((t) => ({
           table_name: t.table_name,
           table_alias: names[t.table_name] || t.table_comment || t.table_name,
           table_comment: t.table_comment || undefined,
-        })),
-      );
-      onOnboard(created);
-      message.success(`已纳管 ${created.length} 张表`);
+        })));
+        message.success(`已纳管 ${chosen.length} 张表`);
+      }
+      onOnboard();
       onClose();
     } catch (e) {
       message.error(errText(e));
@@ -112,15 +137,46 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
     }
   };
 
-  const next = () => {
-    if (step === 0) { if (!dsId) { message.warning('请选择数据源'); return; } if (!dbName) { message.warning('请选择库'); return; } loadRemote(dsId); }
+  const next = async () => {
+    if (step === 0) {
+      if (!dsId) { message.warning('请选择数据源'); return; }
+      if (!dbName) { message.warning('请选择库'); return; }
+      loadRemote(dsId);
+      setStep(1);
+      return;
+    }
     if (step === 1) {
       if (picked.length === 0) { message.warning('请至少选择一张表'); return; }
-      const init: Record<string, string> = {};
-      (remote ?? []).filter((t) => picked.includes(t.table_name)).forEach((t) => { init[t.table_name] = derive(t).name; });
-      setNames(init);
+      // AI 批量识别:表中文名 + 字段中文名 + 主键/系统字段(规则/项目记忆/LLM);失败回退本地规则。
+      setAiLoading(true);
+      try {
+        const results = await batchManageTables({
+          project_id: currentProjectId,
+          folder_id: folderId === -1 ? null : folderId,
+          datasource_id: ds!.id,
+          db_name: dbName,
+          table_names: picked,
+          auto_ai_suggest: true,
+        });
+        const map: Record<string, BatchTableResult> = {};
+        const nm: Record<string, string> = {};
+        results.forEach((r) => { map[r.table_name] = r; nm[r.table_name] = r.table_display_name || r.table_name; });
+        // AI 未覆盖的(已纳管被后端过滤等)用本地规则兜底命名
+        (remote ?? []).filter((t) => picked.includes(t.table_name)).forEach((t) => { if (!nm[t.table_name]) nm[t.table_name] = derive(t).name; });
+        setAiResults(map);
+        setNames(nm);
+      } catch {
+        setAiResults({});
+        const init: Record<string, string> = {};
+        (remote ?? []).filter((t) => picked.includes(t.table_name)).forEach((t) => { init[t.table_name] = derive(t).name; });
+        setNames(init);
+        message.warning('AI 批量识别暂不可用,已用本地规则识别(可手动改)');
+      } finally {
+        setAiLoading(false);
+      }
+      setStep(2);
+      return;
     }
-    setStep((s) => s + 1);
   };
 
   return (
@@ -133,7 +189,7 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
         <Space>
           <Button onClick={onClose}>取消</Button>
           {step > 0 && <Button onClick={() => setStep((s) => s - 1)}>上一步</Button>}
-          {step < 2 ? <Button type="primary" onClick={next}>下一步</Button>
+          {step < 2 ? <Button type="primary" loading={aiLoading} onClick={next}>{step === 1 ? 'AI 识别并继续' : '下一步'}</Button>
             : <Button type="primary" loading={onboarding} onClick={confirm}>确认纳管 ({picked.length})</Button>}
         </Space>
       }
@@ -192,7 +248,9 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
 
       {step === 2 && (
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-          <Alert type="info" showIcon title="中文名识别:优先取库表说明字段,缺失则 AI / 规则识别(均可改)" description="字段中文名同样按此策略生成,纳管后可在「单表明细」逐个微调。" />
+          <Alert type="info" showIcon
+            title="AI 已批量识别:表中文名 + 字段中文名 + 主键/系统字段"
+            description="表中文名优先取库表说明字段,缺失则按 规则/项目记忆/模型 识别;字段中文名会随纳管一并写入,可在「单表明细」逐个微调。" />
           <Table
             rowKey="table_name"
             size="small"
@@ -202,16 +260,19 @@ export default function OnboardWizard({ open, datasources, folders, defaultFolde
             columns={[
               { title: '表名', dataIndex: 'table_name', render: (v) => <Typography.Text code style={{ fontSize: 12 }}>{v}</Typography.Text> },
               {
-                title: '中文名', key: 'cn', width: 200,
+                title: '中文名', key: 'cn', width: 190,
                 render: (_: unknown, t: RemoteTable) => (
                   <Input size="small" value={names[t.table_name] ?? ''} onChange={(e) => setNames((p) => ({ ...p, [t.table_name]: e.target.value }))} />
                 ),
               },
               {
-                title: '来源', key: 'src', width: 100,
-                render: (_: unknown, t: RemoteTable) => derive(t).src === '说明字段'
-                  ? <Tag color="green">说明字段</Tag>
-                  : <Tag color="purple">AI识别</Tag>,
+                title: '字段识别', key: 'aifields', width: 130,
+                render: (_: unknown, t: RemoteTable) => {
+                  const r = aiResults[t.table_name];
+                  if (!r) return derive(t).src === '说明字段' ? <Tag color="green">说明字段</Tag> : <Tag color="default">本地规则</Tag>;
+                  const named = (r.fields ?? []).filter((f) => aiDisplayName(r, f.field_name)).length;
+                  return <Space size={4}><Tag color="purple">AI</Tag><Typography.Text type="secondary" style={{ fontSize: 12 }}>{named}/{r.field_count ?? r.fields.length} 字段中文名</Typography.Text></Space>;
+                },
               },
             ]}
           />

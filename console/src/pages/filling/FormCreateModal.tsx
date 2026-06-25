@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Modal, Steps, Input, Radio, Select, Table, Button, Space, Typography, Switch, App, Alert, Tag } from 'antd';
 import { PlusOutlined, DeleteOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import { useProject } from '../../context/ProjectContext';
 import { createForm } from '../../api';
 import type { ManagedTable, Datasource } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '创建失败';
 
 const TYPES = [
   { value: 'text', label: '文本' }, { value: 'number', label: '数字' }, { value: 'amount', label: '金额' },

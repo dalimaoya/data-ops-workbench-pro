@@ -42,6 +42,15 @@ def ensure_wechat_login_enabled():
         raise HTTPException(status_code=404, detail=t("auth.wechat_login_disabled"))
 
 
+def ensure_unified_auth_enabled():
+    """P0 安全: 统一认证(外部平台 RS256 验签/公钥下载/配置)默认关闭。
+    与 utils.auth._UNIFIED_AUTH_ENABLED 同源,关闭时这些端点一律 404 —— 既消除信息泄露面,
+    也杜绝‘外部可控写入认证公钥文件’的纵深隐患(public-key/refresh)。"""
+    from app.utils.auth import _UNIFIED_AUTH_ENABLED
+    if not _UNIFIED_AUTH_ENABLED:
+        raise HTTPException(status_code=404, detail=t("auth.unified_auth_disabled"))
+
+
 class LoginRequest(BaseModel):
     username: str
     password: str
@@ -182,6 +191,7 @@ async def check_update():
 
 @router.get("/verify")
 async def remote_verify(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    ensure_unified_auth_enabled()
     if not credentials:
         raise HTTPException(status_code=401, detail=t("auth.token_missing"))
     return await verify_token_online(credentials.credentials)
@@ -189,19 +199,23 @@ async def remote_verify(credentials: Optional[HTTPAuthorizationCredentials] = De
 
 @router.get("/offline-verify")
 async def offline_verify(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer)):
+    ensure_unified_auth_enabled()
     if not credentials:
         raise HTTPException(status_code=401, detail=t("auth.token_missing"))
     return await verify_token_offline(credentials.credentials)
 
 
 @router.post("/public-key/refresh")
-async def refresh_public_key():
+async def refresh_public_key(user=Depends(require_role("superadmin"))):
+    # P0 安全: 写认证公钥到磁盘是高敏感操作,既要统一认证启用、又要超管身份。
+    ensure_unified_auth_enabled()
     key = await download_public_key(force=True)
     return {"cached": True, "path": PUBLIC_KEY_CACHE_PATH, "length": len(key)}
 
 
 @router.get("/platform-config")
 def get_unified_auth_platform_config(request: Request):
+    ensure_unified_auth_enabled()
     return {
         "provider": "auth-platform",
         "base_url": AUTH_PLATFORM_BASE_URL,
@@ -274,7 +288,7 @@ def login(req: LoginRequest, request: Request, db: Session = Depends(get_db)):
     user.last_login_at = _now_bjt()
     db.commit()
     
-    token = create_access_token({"sub": user.username, "role": user.role})
+    token = create_access_token({"sub": user.username, "role": user.role, "tv": user.token_version or 0})
     return LoginResponse(
         token=token,
         username=user.username,
@@ -292,6 +306,25 @@ def get_me(user: UserAccount = Depends(get_current_user)):
         display_name=user.display_name,
         status=user.status,
     )
+
+
+@router.get("/me/permissions")
+def get_my_permissions(
+    user: UserAccount = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """当前用户的权限点(动作上限)。供前端做菜单/按钮显隐(仅 UX,真鉴权仍在后端各路由)。
+    is_admin=管理员域(通吃);否则返回该角色解析后的 action 集合(含自定义角色,db-aware)。
+    前端应与 capability(功能开关)做 AND 组合。"""
+    from app.services.project_permissions import (
+        role_allowed_actions, is_admin_scope, PROJECT_PERMISSION_ACTIONS,
+    )
+    is_admin = is_admin_scope(user)
+    actions = (
+        sorted(PROJECT_PERMISSION_ACTIONS) if is_admin
+        else sorted(role_allowed_actions(user.role, db))
+    )
+    return {"role": user.role, "is_admin": is_admin, "actions": actions}
 
 
 # ─────────────────────────────────────────────

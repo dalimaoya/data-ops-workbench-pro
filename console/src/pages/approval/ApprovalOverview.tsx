@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Card, Table, Tag, Space, Typography, Empty, App, Row, Col, Statistic, Segmented, Button } from 'antd';
 import { ReloadOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { fetchApprovalOverview, fetchApprovalInstances } from '../../api';
 import type { ApprovalOverview as OverviewT, ApprovalInstanceItem } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 const STATUS: Record<string, { label: string; color: string }> = {
   running: { label: '审批中', color: 'processing' },

@@ -52,18 +52,23 @@ def _load_jwt_secret() -> str:
         print(f"[安全] JWT 密钥已自动生成并保存到 {_JWT_KEY_FILE}")
         return key
     except Exception as e:
-        # Fallback to default with warning
-        print(f"\n{'='*60}", file=sys.stderr)
-        print(f"⚠️  警告: 正在使用默认 JWT 密钥！这在生产环境中不安全！", file=sys.stderr)
-        print(f"    请设置环境变量 JWT_SECRET 或确保 {_JWT_KEY_FILE} 可写", file=sys.stderr)
-        print(f"    错误: {e}", file=sys.stderr)
-        print(f"{'='*60}\n", file=sys.stderr)
-        return _DEFAULT_SECRET
+        # P0 安全: 绝不回落到硬编码默认密钥(否则任何人可伪造 superadmin token)。
+        # 无法获取/持久化密钥时直接 fail-fast,让部署方显式注入 JWT_SECRET 或修好密钥文件目录。
+        raise RuntimeError(
+            f"无法获取或持久化 JWT 密钥:请设置环境变量 JWT_SECRET,或确保 {_JWT_KEY_FILE} 所在目录可写。"
+            f"(已拒绝使用硬编码默认密钥以防 token 伪造) 原始错误: {e}"
+        ) from e
 
 
 SECRET_KEY = _load_jwt_secret()
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_HOURS = 24
+
+# P0 安全: 仅当显式启用统一认证(老 data-ops 微信扫码 SaaS)时,才接受外部平台 RS256 token。
+# 默认关闭 —— 否则磁盘上一旦存在 data/auth/jwt_public.pem,任何被该公钥验签的外部 token
+# 都能无密码登录为 superadmin(get_current_user 的 unified-auth 分支)。与 WECHAT_LOGIN_ENABLED 同源语义:
+# 微信扫码登录本就默认关,接受其 RS256 token 自然也应默认关。
+_UNIFIED_AUTH_ENABLED = os.environ.get("UNIFIED_AUTH_ENABLED", "").lower() in {"1", "true", "yes", "on"}
 
 security = HTTPBearer(auto_error=False)
 
@@ -121,7 +126,13 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
 
 
 def _load_unified_auth_public_key() -> Optional[str]:
-    """Load the unified auth platform's RS256 public key for verifying platform JWT tokens."""
+    """Load the unified auth platform's RS256 public key for verifying platform JWT tokens.
+
+    P0 安全: 统一认证未显式启用时一律返回 None —— 即便磁盘上存在公钥文件,decode_token 也不会
+    走 RS256 旁路,杜绝外部 token 免密登录为 superadmin。需要老微信扫码/统一认证时设 UNIFIED_AUTH_ENABLED=1。
+    """
+    if not _UNIFIED_AUTH_ENABLED:
+        return None
     key_path = os.path.join(DATA_DIR, "auth", "jwt_public.pem")
     if os.path.exists(key_path):
         try:
@@ -225,6 +236,10 @@ def get_current_user(
     ).first()
     if not user:
         raise HTTPException(status_code=401, detail=t("auth.user_not_found_disabled"))
+    # P0 安全: token 携带签发时的 token_version,与库中当前值不一致即失效(改密/强制下线生效)。
+    # 旧 token 无 tv → 视为 0,与默认 0 相符,不会误伤存量会话。
+    if (payload.get("tv") or 0) != (user.token_version or 0):
+        raise HTTPException(status_code=401, detail=t("auth.token_invalid_expired"))
     return user
 
 
@@ -274,10 +289,13 @@ def get_current_user_optional(request: Request, db: Session) -> Optional[UserAcc
     username = payload.get("sub")
     if not username:
         return None
-    return db.query(UserAccount).filter(
+    user = db.query(UserAccount).filter(
         UserAccount.username == username,
         UserAccount.status == "enabled",
     ).first()
+    if user and (payload.get("tv") or 0) != (user.token_version or 0):
+        return None
+    return user
 
 
 def init_default_admin(db: Session):

@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Drawer, Descriptions, Table, Tag, Typography, Skeleton, Space, Button, App, Input } from 'antd';
 import { CheckOutlined, RollbackOutlined, SyncOutlined, UndoOutlined } from '@ant-design/icons';
@@ -8,8 +9,6 @@ import {
 import type { SubmissionDetail, SubmissionField } from '../../api/types';
 
 // 后端错误体是 { detail: "..." };取 detail 作为提示文案。
-const errText = (e: any): string =>
-  e?.response?.data?.detail || e?.message || '操作失败';
 
 type Status = SubmissionDetail['status'];
 const STATUS: Record<Status, { label: string; color: string }> = {

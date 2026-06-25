@@ -42,6 +42,7 @@ class UserOut(BaseModel):
     display_name: Optional[str] = None
     role: str
     status: str
+    department_id: Optional[int] = None  # v6: 主部门
     created_at: Optional[str] = None
     last_login_at: Optional[str] = None  # v3.6
 
@@ -58,15 +59,42 @@ _MANAGEABLE_ROLES = {
 }
 
 
-def _manageable_roles_for(user: UserAccount) -> set[str]:
-    return _MANAGEABLE_ROLES.get(user.role, set())
+def _all_valid_roles(db: Session) -> set[str]:
+    """系统 5 角色 ∪ Role 表中启用的自定义角色 key(P1 角色可管理化)。"""
+    from app.models import Role
+    rows = db.query(Role.role_key).filter(Role.status == "enabled").all()
+    return set(VALID_ROLES) | {r[0] for r in rows}
 
 
-def _ensure_can_manage_target(actor: UserAccount, target: UserAccount, action: str = "管理") -> None:
+def _manageable_roles_for(user: UserAccount, db: Optional[Session] = None) -> set[str]:
+    """actor 可创建/指派的角色集。db 提供时,超管/管理员额外可指派所有启用的自定义(非管理员域)角色。
+    db=None 时退回硬编码层级(保持既有单元测试与无 db 调用方行为不变)。"""
+    base = set(_MANAGEABLE_ROLES.get(user.role, set()))
+    if db is not None and user.role in ("superadmin", "admin"):
+        from app.models import Role
+        rows = db.query(Role.role_key).filter(Role.status == "enabled", Role.is_admin == 0).all()
+        base |= {r[0] for r in rows if r[0] not in VALID_ROLES}
+    return base
+
+
+def _ensure_can_manage_target(actor: UserAccount, target: UserAccount, action: str = "管理", db: Optional[Session] = None) -> None:
     if actor.id == target.id:
         raise HTTPException(400, t("user.manage_self_via_settings"))
-    if target.role not in _manageable_roles_for(actor):
+    if target.role not in _manageable_roles_for(actor, db):
         raise HTTPException(403, t("user.no_permission_manage_target", actor_role=actor.role, action=action, target_role=target.role))
+
+
+def _ensure_department_exists(db: Session, department_id: Optional[int]) -> None:
+    """v6: 主部门必须指向一个存在且启用的 Department(无 FK 约束,应用层校验防悬挂引用)。"""
+    if department_id is None:
+        return
+    from app.models import Department
+    dept = db.query(Department.id).filter(
+        Department.id == department_id,
+        Department.status == "enabled",
+    ).first()
+    if not dept:
+        raise HTTPException(400, t("user.department_not_found"))
 
 
 def _send_external_user_change(message: str) -> None:
@@ -83,11 +111,13 @@ class UserCreate(BaseModel):
     display_name: Optional[str] = None
     password: str
     role: str  # admin / operator / viewer
+    department_id: Optional[int] = None  # v6: 主部门
 
 
 class UserUpdate(BaseModel):
     display_name: Optional[str] = None
     role: Optional[str] = None
+    department_id: Optional[int] = None  # v6: 主部门(用 model_fields_set 区分"未传"与"显式置空")
 
 
 class UserStatusUpdate(BaseModel):
@@ -127,6 +157,7 @@ def list_users(
             display_name=r.display_name,
             role=r.role,
             status=r.status,
+            department_id=r.department_id,
             created_at=r.created_at.isoformat() if r.created_at else None,
             last_login_at=r.last_login_at.isoformat() if r.last_login_at else None,
         )
@@ -140,10 +171,10 @@ def create_user(
     db: Session = Depends(get_db),
     user: UserAccount = Depends(require_role("admin")),
 ):
-    if body.role not in VALID_ROLES:
+    if body.role not in _all_valid_roles(db):
         raise HTTPException(400, t("user.role_invalid"))
-    # Enforce role hierarchy: can only create roles you're allowed to manage
-    allowed = _MANAGEABLE_ROLES.get(user.role, set())
+    # Enforce role hierarchy: can only create roles you're allowed to manage (含启用的自定义角色)
+    allowed = _manageable_roles_for(user, db)
     if body.role not in allowed:
         raise HTTPException(403, t("user.no_permission_create", user_role=user.role, target_role=body.role))
     # v3.6: Validate username format
@@ -154,6 +185,8 @@ def create_user(
     if existing:
         raise HTTPException(409, t("user.username_exists", username=body.username))
 
+    _ensure_department_exists(db, body.department_id)
+
     from app.domains.license.gate import enforce_capacity
     enforce_capacity(db, "users")  # P6: blocks new only when over license quota; no-op without a license
 
@@ -163,6 +196,7 @@ def create_user(
         password_hash=hash_password(body.password),
         role=body.role,
         status="enabled",
+        department_id=body.department_id,
     )
     db.add(new_user)
     db.flush()
@@ -182,6 +216,7 @@ def create_user(
         display_name=new_user.display_name,
         role=new_user.role,
         status=new_user.status,
+        department_id=new_user.department_id,
         created_at=new_user.created_at.isoformat() if new_user.created_at else None,
         last_login_at=None,
     )
@@ -197,18 +232,22 @@ def update_user(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
-    if body.display_name is not None or body.role is not None:
-        _ensure_can_manage_target(user, target, "编辑")
+    dept_provided = "department_id" in body.model_fields_set
+    if body.display_name is not None or body.role is not None or dept_provided:
+        _ensure_can_manage_target(user, target, "编辑", db=db)
     if body.display_name is not None:
         target.display_name = body.display_name
+    if dept_provided:
+        _ensure_department_exists(db, body.department_id)
+        target.department_id = body.department_id
     if body.role is not None:
-        if body.role not in VALID_ROLES:
+        if body.role not in _all_valid_roles(db):
             raise HTTPException(400, t("user.role_invalid"))
         # superadmin cannot be demoted
         if target.role == "superadmin":
             raise HTTPException(400, t("user.superadmin_role_immutable"))
-        # Enforce role hierarchy
-        if body.role not in _manageable_roles_for(user):
+        # Enforce role hierarchy(含启用的自定义角色)
+        if body.role not in _manageable_roles_for(user, db):
             raise HTTPException(403, t("user.no_permission_set_role", user_role=user.role, target_role=body.role))
         # Prevent demoting the last admin
         if target.role == "admin" and body.role != "admin":
@@ -236,6 +275,7 @@ def update_user(
         display_name=target.display_name,
         role=target.role,
         status=target.status,
+        department_id=target.department_id,
         created_at=target.created_at.isoformat() if target.created_at else None,
         last_login_at=target.last_login_at.isoformat() if target.last_login_at else None,
     )
@@ -253,7 +293,7 @@ def update_user_status(
         raise HTTPException(404, t("user.not_found"))
     if body.status not in ("enabled", "disabled"):
         raise HTTPException(400, t("user.status_invalid"))
-    _ensure_can_manage_target(user, target, "启停")
+    _ensure_can_manage_target(user, target, "启停", db=db)
     # Cannot disable superadmin
     if target.role == "superadmin" and body.status == "disabled":
         raise HTTPException(400, t("user.superadmin_cannot_disable"))
@@ -293,9 +333,10 @@ def reset_user_password(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
-    _ensure_can_manage_target(user, target, "重置密码")
+    _ensure_can_manage_target(user, target, "重置密码", db=db)
     validate_password_strength(body.new_password)
     target.password_hash = hash_password(body.new_password)
+    target.token_version = (target.token_version or 0) + 1  # P0 安全: 重置后该用户所有旧 token 立即失效
     target.updated_at = _now_bjt()
     log_operation(
         db, "用户管理", "重置密码", "success",
@@ -307,6 +348,32 @@ def reset_user_password(
     db.commit()
     _send_external_user_change(f"重置密码：{user.username} 重置用户 {target.username} 的密码")
     return {"detail": t("user.password_reset")}
+
+
+@router.post("/api/users/{user_id}/force-logout")
+def force_logout_user(
+    user_id: int,
+    db: Session = Depends(get_db),
+    user: UserAccount = Depends(require_role("admin")),
+):
+    """P0 安全: 管理员强制某用户下线 —— 自增 token_version 使其所有已签发 token 立即失效,
+    无需改密(用于撤销疑似被盗会话)。"""
+    target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
+    if not target:
+        raise HTTPException(404, t("user.not_found"))
+    _ensure_can_manage_target(user, target, "强制下线", db=db)
+    target.token_version = (target.token_version or 0) + 1
+    target.updated_at = _now_bjt()
+    log_operation(
+        db, "用户管理", "强制下线", "success",
+        target_id=target.id,
+        target_name=target.username,
+        message=f"强制用户 {target.username} 下线",
+        operator=user.username,
+    )
+    db.commit()
+    _send_external_user_change(f"强制下线：{user.username} 强制用户 {target.username} 下线")
+    return {"detail": t("user.force_logout_done")}
 
 
 # ── Personal Settings (/api/me) ──
@@ -321,6 +388,7 @@ def change_my_password(
         raise HTTPException(400, t("user.old_password_wrong"))
     validate_password_strength(body.new_password)
     user.password_hash = hash_password(body.new_password)
+    user.token_version = (user.token_version or 0) + 1  # P0 安全: 改密后旧 token 立即失效(含本人其它设备;当前会话需重新登录)
     user.updated_at = _now_bjt()
     log_operation(
         db, "个人设置", "修改密码", "success",
@@ -365,7 +433,7 @@ def get_user_datasource_permissions(
         raise HTTPException(404, t("user.not_found"))
     if target.role not in ("operator", "viewer"):
         raise HTTPException(400, t("user.admin_has_all_datasource_perms"))
-    _ensure_can_manage_target(user, target, "查看数据源权限")
+    _ensure_can_manage_target(user, target, "查看数据源权限", db=db)
     perms = db.query(UserDatasourcePermission).filter(
         UserDatasourcePermission.user_id == user_id
     ).all()
@@ -399,7 +467,7 @@ def set_user_datasource_permissions(
         raise HTTPException(404, t("user.not_found"))
     if target.role not in ("operator", "viewer"):
         raise HTTPException(400, t("user.admin_has_all_datasource_perms"))
-    _ensure_can_manage_target(user, target, "配置数据源权限")
+    _ensure_can_manage_target(user, target, "配置数据源权限", db=db)
     # Delete existing permissions
     db.query(UserDatasourcePermission).filter(
         UserDatasourcePermission.user_id == user_id
@@ -438,7 +506,7 @@ def get_user_plugin_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
-    _ensure_can_manage_target(user, target, "查看功能权限")
+    _ensure_can_manage_target(user, target, "查看功能权限", db=db)
     perms = db.query(UserPluginPermission).filter(
         UserPluginPermission.user_id == user_id
     ).all()
@@ -469,7 +537,7 @@ def set_user_plugin_permissions(
     target = db.query(UserAccount).filter(UserAccount.id == user_id).first()
     if not target:
         raise HTTPException(404, t("user.not_found"))
-    _ensure_can_manage_target(user, target, "配置功能权限")
+    _ensure_can_manage_target(user, target, "配置功能权限", db=db)
     # Delete existing permissions
     db.query(UserPluginPermission).filter(
         UserPluginPermission.user_id == user_id

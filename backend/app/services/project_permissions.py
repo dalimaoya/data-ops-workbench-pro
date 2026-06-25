@@ -18,6 +18,7 @@ from app.models import (
     ProjectFolderPermission,
     ProjectResourceBinding,
     ProjectSpace,
+    Role,
     TableConfig,
     UserAccount,
     _now_bjt,
@@ -65,6 +66,8 @@ ROLE_ACTION_LIMITS = {
 
 VALID_SUBJECT_TYPES = {"user", "role"}
 VALID_ROLES = set(ROLE_ACTION_LIMITS)
+# 仅这两个系统键允许"管理员域全开";自定义角色一律非 admin 域(数据无关的硬不变式)。
+_ADMIN_ROLE_KEYS = {"superadmin", "admin"}
 
 
 class ProjectPermissionError(Exception):
@@ -100,8 +103,43 @@ def parse_actions(actions_json: Optional[str]) -> list[str]:
     return [action for action in value if action in PROJECT_PERMISSION_ACTIONS]
 
 
-def role_allowed_actions(role: str) -> set[str]:
+def _parse_role_actions(actions_json: Optional[str]) -> set[str]:
+    if not actions_json:
+        return set()
+    try:
+        value = json.loads(actions_json)
+    except Exception:
+        return set()
+    if not isinstance(value, list):
+        return set()
+    return {a for a in value if a in PROJECT_PERMISSION_ACTIONS}
+
+
+def role_allowed_actions(role: str, db: Optional[Session] = None) -> set[str]:
+    """角色的动作上限(ceiling)。
+
+    P1 可管理化:db 提供时优先查 Role 表 —— 自定义角色用其 actions_json;系统角色若有"覆盖"行也用之;
+    is_admin 行返回全部 action。无对应(启用)行或未传 db 时回落硬编码 ROLE_ACTION_LIMITS,
+    保证历史 5 个系统角色零种子即与改造前完全等价。"""
+    if db is not None and role:
+        row = db.query(Role).filter(Role.role_key == role, Role.status == "enabled").first()
+        if row is not None:
+            # 防御纵深:只有系统管理员键(superadmin/admin)的 is_admin 行才放全开,
+            # 杜绝经迁移/直连 SQL 造出 is_admin=1 的自定义角色而逼近 admin 能力。
+            if row.is_admin and role in _ADMIN_ROLE_KEYS:
+                return set(PROJECT_PERMISSION_ACTIONS)
+            return _parse_role_actions(row.actions_json)
     return set(ROLE_ACTION_LIMITS.get(role, set()))
+
+
+def is_known_role(db: Session, role_key: str) -> bool:
+    """role_key 是否为已知角色:硬编码 5 系统角色之一,或 Role 表中启用的(自定义)角色。"""
+    if role_key in VALID_ROLES:
+        return True
+    return db.query(Role.id).filter(
+        Role.role_key == role_key,
+        Role.status == "enabled",
+    ).first() is not None
 
 
 def is_admin_scope(user: UserAccount) -> bool:
@@ -136,7 +174,7 @@ def _validate_subject(db: Session, subject_type: str, subject_id: str) -> None:
         raise ProjectPermissionError(400, t("project_permission.invalid_subject_type"))
     if not str(subject_id or "").strip():
         raise ProjectPermissionError(400, t("project_permission.subject_id_empty"))
-    if subject_type == "role" and subject_id not in VALID_ROLES:
+    if subject_type == "role" and not is_known_role(db, subject_id):
         raise ProjectPermissionError(400, t("project_permission.unknown_role", subject_id=subject_id))
     if subject_type == "user":
         try:
@@ -290,7 +328,7 @@ def resolve_user_folder_actions(
     project_id: int,
     folder_id: Optional[int],
 ) -> set[str]:
-    role_limit = role_allowed_actions(user.role if user else "")
+    role_limit = role_allowed_actions(user.role if user else "", db)
     if not role_limit:
         return set()
     if is_admin_scope(user):
@@ -375,7 +413,7 @@ def has_resource_permission(
     action: str = "view",
 ) -> bool:
     if is_admin_scope(user):
-        return action in role_allowed_actions(user.role if user else "")
+        return action in role_allowed_actions(user.role if user else "", db)
     folder_id = get_resource_folder_id(
         db,
         project_id=project_id,
@@ -602,7 +640,7 @@ def list_permitted_folder_ids(
     ).order_by(ProjectFolder.path.asc(), ProjectFolder.id.asc()).all()
     if is_admin_scope(user):
         return [folder.id for folder in folders]
-    if action not in role_allowed_actions(user.role if user else ""):
+    if action not in role_allowed_actions(user.role if user else "", db):
         return []
     rows = db.query(ProjectFolderPermission).filter(
         ProjectFolderPermission.project_id == project_id,
@@ -655,7 +693,7 @@ def list_visible_folder_ids(
     ).order_by(ProjectFolder.path.asc(), ProjectFolder.id.asc()).all()
     if is_admin_scope(user):
         return [folder.id for folder in folders]
-    ceiling = role_allowed_actions(user.role if user else "")
+    ceiling = role_allowed_actions(user.role if user else "", db)
     if not ceiling:
         return []
     rows = db.query(ProjectFolderPermission).filter(

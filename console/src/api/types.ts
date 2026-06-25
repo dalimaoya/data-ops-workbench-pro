@@ -26,6 +26,268 @@ export interface CapabilityItem {
   deprecated: boolean;
 }
 
+// 智能配置(AI)—— 对齐后端 GET /api/ai/config。三引擎模式:builtin 离线规则 / cloud 联网API / local 本地模型。
+export interface AiConfig {
+  ai_enabled: boolean;
+  engine_mode: 'builtin' | 'cloud' | 'local';
+  local_api_protocol: string;
+  local_api_url: string;
+  local_api_key_set: boolean;
+  local_api_key_masked: string;
+  local_model_name: string;
+  local_max_tokens: number;
+  local_temperature: number;
+  cloud_platform_name: string;
+  cloud_api_protocol: string;
+  cloud_api_url: string;
+  cloud_api_key_set: boolean;
+  cloud_api_key_masked: string;
+  cloud_model_name: string;
+  cloud_max_tokens: number;
+  cloud_temperature: number;
+  feature_flags: Record<string, boolean>;
+}
+
+// PUT /api/ai/config 入参(后端 exclude_none:只传变更字段;*_api_key 明文,后端加密落库)。
+export interface AiConfigUpdate {
+  ai_enabled?: boolean;
+  engine_mode?: string;
+  local_api_protocol?: string;
+  local_api_url?: string;
+  local_api_key?: string;
+  local_model_name?: string;
+  local_max_tokens?: number;
+  local_temperature?: number;
+  cloud_platform_name?: string;
+  cloud_api_protocol?: string;
+  cloud_api_url?: string;
+  cloud_api_key?: string;
+  cloud_model_name?: string;
+  cloud_max_tokens?: number;
+  cloud_temperature?: number;
+  feature_flags?: Record<string, boolean>;
+}
+
+// POST /api/ai/config/test 入参与返回。
+export interface AiTestRequest {
+  api_protocol?: string;
+  api_url?: string;
+  api_key?: string;
+  model_name?: string;
+  max_tokens?: number;
+  temperature?: number;
+  test_mode?: 'local' | 'cloud';
+}
+export interface AiTestResult {
+  ok: boolean;
+  message: string;
+}
+
+// 填报智能填报:对台账行规则推断,返回空白单元格建议(row_index 对齐请求 rows 顺序)。
+export interface SmartFillFieldDef {
+  key: string;
+  label?: string;
+  type?: string;
+  is_pk?: boolean;
+  is_readonly?: boolean;
+}
+export interface SmartFillSuggestion {
+  row_index: number;
+  field_key: string;
+  value: string;
+  confidence: number;
+  source: string;
+}
+export interface SmartFillResult {
+  enabled: boolean;
+  engine_mode: string;
+  suggestions: SmartFillSuggestion[];
+  filled: number;
+  note?: string;
+}
+
+// 填报智能校验:对待提交台账行做离群/格式/重复/跨字段检查,返回告警(row 对齐请求 submit_rows.idx)。
+export interface ValidateWarning {
+  row: number;
+  column: string;
+  field_name: string;
+  value: string;
+  check_type: string;
+  message: string;
+  detail?: string;
+  severity: string; // 'warning' | 'error'
+  historical_pattern?: string;
+}
+export interface ValidateResult {
+  enabled: boolean;
+  engine_mode: string;
+  warnings: ValidateWarning[];
+  behavior: string; // 'warn' | 'block'
+  stats: { rows: number; warnings: number; historical_rows: number };
+}
+
+// 表单设计器:按字段标识规则推断中文名 + 枚举候选。
+export interface FieldSuggestResult {
+  enabled: boolean;
+  label: string | null;
+  enum: string[] | null;
+  source?: string | null; // 'project_memory' | 'rule'
+}
+
+// 填报 AI 预测下期:按台账历史预测下一期一行(key=field_key)。note 为不可预测时的提示。
+export interface PredictResult {
+  enabled: boolean;
+  engine_mode: string;
+  predicted: Record<string, string>;
+  note?: string;
+}
+
+// 智能校验配置(对齐后端 /ai/validate-config)。
+export interface AiValidateConfig {
+  outlier_range: string;        // p1_p99 / p5_p95 / p10_p90
+  history_sample_size: number;
+  warning_behavior: string;     // warn / block
+  skip_fields: string[];
+}
+
+// 导入清洗规则(对齐后端 /ai/cleaning-rules)。
+export interface AiCleaningRules {
+  fullwidth_to_halfwidth: boolean;
+  trim_whitespace: boolean;
+  normalize_linebreaks: boolean;
+  null_standardization: boolean;
+  format_conversion: boolean;
+  thousands_separator: boolean;
+}
+
+// 项目记忆 / AI 背景(对齐后端 /api/project-memory)。给 AI 识别字段/表名提供项目专属上下文。
+export interface ProjectMemoryItem {
+  id: number;
+  project_id: number;
+  folder_id: number | null;
+  memory_type: string;
+  key: string;
+  value: string;
+  aliases: string[];
+  source_type: string;
+  confidence: number;
+  status: string; // confirmed | draft | disabled
+  usage_count: number;
+  remark?: string | null;
+  updated_at?: string | null;
+}
+export interface ProjectMemoryInput {
+  project_id?: number | null;
+  folder_id?: number | null;
+  memory_type: string;
+  key: string;
+  value: string;
+  aliases?: string[];
+  source_type?: string;
+  confidence?: number;
+  status?: string;
+  remark?: string | null;
+}
+
+// 站内通知(对齐后端 /api/notifications)。后端各链路(填报催办/审批/回写/导出)已在产生通知。
+export interface NotificationItem {
+  id: number;
+  title: string;
+  message: string;
+  type: string; // info | success | warning | error
+  is_read: number;
+  related_url: string | null;
+  created_at: string | null;
+}
+export interface NotificationPage {
+  total: number;
+  unread_count: number;
+  items: NotificationItem[];
+}
+
+// 外部多渠道推送(对齐后端 /api/notification-push)。企微/钉钉/邮件/Webhook。
+export interface NotifyChannel {
+  id: number;
+  channel_type: string; // wechat_bot | dingtalk_bot | email | webhook
+  name: string;
+  config: Record<string, any>; // 公开配置;敏感字段返回 {key}_configured:true
+  enabled: boolean;
+  created_by?: string;
+  created_at?: string | null;
+}
+export interface NotifySubscriptionData {
+  subscriptions: Record<string, string[]>; // channel_id → event_type[]
+  event_types: string[];
+}
+export interface NotifyLogItem {
+  id: number;
+  channel_id: number;
+  channel_name: string | null;
+  channel_type: string | null;
+  event_type: string;
+  payload: string | null;
+  status: string;
+  error_message: string | null;
+  sent_at: string | null;
+}
+
+// 数据脱敏(对齐后端 /api/data-maintenance/*/mask-config + export-masked)。
+export interface MaskFieldConfig {
+  field_name: string;
+  display_name: string;
+  mask_rule: { type: string; custom_pattern?: string | null; custom_replace?: string | null } | null;
+}
+
+// 多表纳管 AI 推荐(对齐后端 /api/batch-manage/tables → process_single_table)。
+export interface BatchAiSuggestion { property: string; value: any; reason?: string; confidence?: number }
+export interface BatchTableField {
+  field_name: string;
+  db_data_type: string;
+  field_order_no?: number;
+  is_primary_key?: number;
+  is_editable?: number;
+  is_required?: number;
+  is_system_field?: number;
+  is_displayed?: number;
+  include_in_export?: number;
+  include_in_import?: number;
+  enum_options_json?: string | null;
+  sample_value?: string | null;
+}
+export interface BatchTableResult {
+  table_name: string;
+  status: string;
+  is_managed?: boolean;
+  table_display_name: string;
+  primary_key: string;
+  fields: BatchTableField[];
+  ai_suggestions: Record<string, BatchAiSuggestion[]>;
+  engine?: string;
+  field_count?: number;
+}
+
+// 智能导入:解析上传文档(Word/PDF/Excel/CSV)抽取表格(对齐后端 /api/ai/import/parse-file)。
+export interface ParsedImportTable {
+  table_index: number;
+  title_guess?: string | null;
+  headers: string[];
+  preview_rows: string[][];
+  all_rows?: string[][];
+  row_count: number;
+  col_count: number;
+  truncated?: boolean;
+}
+
+// 平台备份(占位):历史备份只读列表(对齐后端 GET /api/platform/backup/history)。
+export interface PlatformBackupItem {
+  filename: string;
+  file_size: number;
+  file_size_human: string;
+  contents: string;
+  created_at: string;
+  download_url: string;
+}
+
 export interface DashboardStats {
   datasource_count: number;
   table_count: number;
@@ -605,4 +867,16 @@ export interface FieldChangeItem {
   new_value?: string | null;
   change_type?: string | null;
   created_at?: string | null;
+}
+
+// 关于系统页:版本/检查更新(后端 GET /auth/check-update)
+export interface UpdateInfo {
+  current_version: string;
+  latest_version?: string | null;
+  has_update: boolean;
+  release_name?: string | null;
+  release_url?: string | null;
+  release_body?: string | null;
+  published_at?: string | null;
+  error?: string | null;
 }

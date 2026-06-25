@@ -6,6 +6,7 @@ import LoginPage from './pages/LoginPage';
 import { useAuth } from './context/AuthContext';
 import Overview from './pages/project-space/Overview';
 import ProjectList from './pages/project-space/ProjectList';
+import ProjectMemory from './pages/project-space/ProjectMemory';
 import DatasourceList from './pages/data/DatasourceList';
 import TableManagement from './pages/data/TableManagement';
 import TableDetail from './pages/data/TableDetail';
@@ -15,12 +16,18 @@ import FillWorkbench from './pages/filling/FillWorkbench';
 import RecordList from './pages/filling/RecordList';
 import TaskList from './pages/tasks/TaskList';
 import CapabilityManagement from './pages/system/CapabilityManagement';
+import AboutSystem from './pages/system/AboutSystem';
+import UserManual from './pages/system/UserManual';
 import DepartmentManagement from './pages/approval/DepartmentManagement';
 import ApprovalFlowList from './pages/approval/ApprovalFlowList';
 import ApprovalTodo from './pages/approval/ApprovalTodo';
 import ApprovalOverview from './pages/approval/ApprovalOverview';
 import LogManagement from './pages/logs/LogManagement';
 import VersionRollback from './pages/data/VersionRollback';
+import AiConfig from './pages/smart-config/AiConfig';
+import NotificationCenter from './pages/notify/NotificationCenter';
+import NotificationPush from './pages/notify/NotificationPush';
+import PlatformBackup from './pages/system/PlatformBackup';
 
 // 全屏表单设计器:AppShell 外的独立路由,懒加载(隔离 @dnd-kit 包,不拖累其它路由)。
 const FormDesignerPage = lazy(() => import('./pages/filling/designer/FormDesignerPage'));
@@ -39,6 +46,7 @@ export default function App() {
         <Route index element={<Navigate to="/project-space/overview" replace />} />
         <Route path="/project-space/overview" element={<Overview />} />
         <Route path="/project-space/projects" element={<ProjectList />} />
+        <Route path="/project-space/memory" element={<ProjectMemory />} />
         <Route path="/data/datasources" element={<DatasourceList />} />
         <Route path="/data/tables" element={<TableManagement />} />
         <Route path="/data/tables/:id" element={<TableDetail />} />
@@ -48,7 +56,13 @@ export default function App() {
         <Route path="/filling/workbench" element={<FillWorkbench />} />
         <Route path="/filling/records" element={<RecordList />} />
         <Route path="/tasks" element={<TaskList />} />
+        <Route path="/notifications" element={<NotificationCenter />} />
+        <Route path="/notify/push" element={<NotificationPush />} />
+        <Route path="/smart-config/ai" element={<AiConfig />} />
         <Route path="/system/capabilities" element={<CapabilityManagement />} />
+        <Route path="/system/about" element={<AboutSystem />} />
+        <Route path="/system/manual" element={<UserManual />} />
+        <Route path="/platform-backup" element={<PlatformBackup />} />
         <Route path="/approval/departments" element={<DepartmentManagement />} />
         <Route path="/approval/flows" element={<ApprovalFlowList />} />
         <Route path="/approval/todo" element={<ApprovalTodo />} />

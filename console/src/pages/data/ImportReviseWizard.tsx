@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Modal, Upload, Steps, Space, Button, Typography, Alert, Table, Tag, Statistic, Row, Col, App, Skeleton } from 'antd';
 import { InboxOutlined, UploadOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { importTemplateUpload, fetchImportDiff, importWriteback } from '../../api';
 import type { ImportUploadResult, ImportDiff, ImportDiffRow } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 const STATUS: Record<string, { label: string; color: string }> = {
   success: { label: '校验通过', color: 'green' },
   partial: { label: '部分通过', color: 'orange' },

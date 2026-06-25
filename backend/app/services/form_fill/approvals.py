@@ -183,6 +183,15 @@ def scan_form_fill_task_reminders(
             _log_reminder(db, task=task, period_id=reminder_period_id, reminder_type=reminder_type,
                           sent_to=user.id, result="sent", notification_id=notif.id, trigger=trigger)
             reminder_logs += 1
+        # 外部多渠道推送桥接:一键催办(manual)把提醒也发到订阅 form_fill_reminder 的外部渠道
+        # (企微/钉钉/邮件/Webhook)——站内信对不常登录的填报人效果有限。定时(scheduled)路径已由
+        # scheduler._notify_task_result 发外部,故这里只补 manual,避免重复发送。
+        if trigger == "manual":
+            try:
+                from app.plugins.plugin_notification_push.routers import send_notification_safe
+                send_notification_safe("form_fill_reminder", f"{full_title}\n{message}")
+            except Exception:
+                pass
         items.append({
             "task_id": task.id,
             "task_name": task.task_name,

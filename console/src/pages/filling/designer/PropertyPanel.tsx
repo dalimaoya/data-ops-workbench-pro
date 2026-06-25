@@ -1,7 +1,10 @@
 // 右侧属性面板:编辑当前选中字段。v1 字段标识(key)锁定(物理列=列名;自定义=自动铸造),只改显示名等。
-import { Typography, Input, Select, Switch, Segmented, Space, InputNumber, Button, Empty, Tag } from 'antd';
-import { PlusOutlined, DeleteOutlined } from '@ant-design/icons';
+import { useEffect, useState } from 'react';
+import { App, Typography, Input, Select, Switch, Segmented, Space, InputNumber, Button, Empty, Tag, Tooltip } from 'antd';
+import { PlusOutlined, DeleteOutlined, BulbOutlined } from '@ant-design/icons';
 import { WIDGETS, widgetMeta, type FieldSchema, type WidgetType, type FieldProps } from './formSchema';
+import { fetchAiConfig, fillingSuggestField } from '../../../api';
+import { useProject } from '../../../context/ProjectContext';
 
 interface Props {
   field: FieldSchema | null;
@@ -13,6 +16,17 @@ const Label = ({ children }: { children: React.ReactNode }) => (
 );
 
 export default function PropertyPanel({ field, onPatch }: Props) {
+  const { message } = App.useApp();
+  const { currentProjectId } = useProject();
+  // AI 字段建议是否可用(总开关 + field_suggest 功能开关);拉一次。
+  const [aiSuggest, setAiSuggest] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
+  useEffect(() => {
+    fetchAiConfig()
+      .then((c) => setAiSuggest(!!c.ai_enabled && c.feature_flags?.field_suggest !== false))
+      .catch(() => setAiSuggest(false));
+  }, []);
+
   const wrap = (inner: React.ReactNode) => (
     <div style={{ width: 320, flex: '0 0 320px', borderLeft: '1px solid #edf2f8', padding: 16, overflowY: 'auto', background: '#fafbfd' }}>{inner}</div>
   );
@@ -38,6 +52,29 @@ export default function PropertyPanel({ field, onPatch }: Props) {
     setProps({ options });
   };
 
+  // AI 字段建议:按字段标识规则推断中文名(+ 枚举候选,若控件支持选项)。
+  const runSuggest = async () => {
+    setSuggesting(true);
+    try {
+      const res = await fillingSuggestField(field.key, currentProjectId);
+      if (!res.enabled) { message.info('AI 已关闭,可在「智能配置 › AI 配置」开启'); return; }
+      if (!res.label && !(res.enum && res.enum.length)) { message.info(`未匹配到「${field.key}」的建议`); return; }
+      const patch: Partial<FieldSchema> = {};
+      if (res.label) patch.label = res.label;
+      if (res.enum && res.enum.length && meta.hasOptions) {
+        patch.props = { ...p, options: res.enum.map((v) => ({ label: v, value: v })) };
+      }
+      onPatch(field.key, patch);
+      const fromMemory = res.source === 'project_memory';
+      const parts = [res.label && `中文名「${res.label}」`, res.enum && meta.hasOptions && `${res.enum.length} 个枚举`].filter(Boolean);
+      message.success(`已应用${fromMemory ? '项目专属' : ''}建议:${parts.join(' · ')}`);
+    } catch (e: any) {
+      message.error(e?.response?.data?.detail || e?.message || '建议失败');
+    } finally {
+      setSuggesting(false);
+    }
+  };
+
   return wrap(
     <>
       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
@@ -46,7 +83,14 @@ export default function PropertyPanel({ field, onPatch }: Props) {
       </Space>
 
       <Label>显示名</Label>
-      <Input value={field.label} placeholder="给填报人看的名称" onChange={(e) => onPatch(field.key, { label: e.target.value })} />
+      <Space.Compact style={{ width: '100%' }}>
+        <Input value={field.label} placeholder="给填报人看的名称" onChange={(e) => onPatch(field.key, { label: e.target.value })} />
+        {aiSuggest && (
+          <Tooltip title="按字段标识规则推断中文名(及枚举候选)">
+            <Button icon={<BulbOutlined />} loading={suggesting} onClick={runSuggest} />
+          </Tooltip>
+        )}
+      </Space.Compact>
 
       <Label>字段标识</Label>
       <Input value={field.key} disabled variant="filled" />

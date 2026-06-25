@@ -1,3 +1,4 @@
+import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
 import { Card, Table, Tag, Space, Button, Typography, Empty, App, Popconfirm, Modal, Input } from 'antd';
 import { CheckOutlined, RollbackOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -5,7 +6,6 @@ import type { ColumnsType } from 'antd/es/table';
 import { fetchMyApprovalTasks, reviewSubmission, reviewBatch } from '../../api';
 import type { ApprovalTaskItem } from '../../api/types';
 
-const errText = (e: any): string => e?.response?.data?.detail || e?.message || '操作失败';
 
 export default function ApprovalTodo() {
   const { message } = App.useApp();

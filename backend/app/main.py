@@ -13,6 +13,7 @@ from app.database import engine, Base, SessionLocal
 from app.routers import datasource, table_config, field_config, data_maintenance, backup_version, logs, data_scene, project_memory, form_fill, form_design, data_review, form_approvals
 from app.routers import batch_manage as batch_manage_router
 from app.routers import ai_config as ai_config_router
+from app.routers import filling_ai as filling_ai_router
 from app.routers import auth as auth_router
 from app.routers import license as license_router
 from app.routers import dashboard as dashboard_router
@@ -32,6 +33,7 @@ from app.routers import activation as activation_router
 from app.routers import departments as departments_router
 from app.routers import approval_flows as approval_flows_router
 from app.routers import approval_center as approval_center_router
+from app.routers import roles as roles_router
 from app.services.project_context import ensure_default_project, run_project_compat_migration
 
 
@@ -280,6 +282,7 @@ app.include_router(backup_version.router)
 app.include_router(data_scene.router)
 app.include_router(logs.router)
 app.include_router(ai_config_router.router)
+app.include_router(filling_ai_router.router)
 app.include_router(project_memory.router)
 app.include_router(form_fill.router)
 app.include_router(form_design.router)
@@ -294,6 +297,7 @@ app.include_router(activation_router.router)
 app.include_router(departments_router.router)
 app.include_router(approval_flows_router.router)
 app.include_router(approval_center_router.router)
+app.include_router(roles_router.router)
 
 # Plugin routers are registered via plugin_loader during lifespan startup
 

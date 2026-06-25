@@ -68,6 +68,7 @@ class MappingTemplateUpdate(BaseModel):
 @router.post("/parse-file")
 async def parse_file_endpoint(
     file: UploadFile = File(...),
+    full: bool = Query(False),  # 填报批量上传:保留全部行(否则只返回预览行)
     current_user=Depends(get_current_user),
 ):
     """Upload and parse a file to extract table data."""
@@ -92,9 +93,15 @@ async def parse_file_endpoint(
     except Exception as e:
         raise HTTPException(status_code=422, detail=f"Failed to parse file: {str(e)}")
 
-    # Remove all_rows from response (too large for API response, keep only preview)
+    # 默认剥掉 all_rows(太大);填报批量上传需要全部行 → full=true 时保留(封顶 5000 行防超大响应)。
     for tbl in result.get("tables", []):
-        tbl.pop("all_rows", None)
+        if full:
+            rows = tbl.get("all_rows")
+            if isinstance(rows, list) and len(rows) > 5000:
+                tbl["all_rows"] = rows[:5000]
+                tbl["truncated"] = True
+        else:
+            tbl.pop("all_rows", None)
 
     return {"success": True, "data": result}
 
