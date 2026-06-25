@@ -14,6 +14,7 @@ from app.schemas.table_config import (
 )
 from app.services.table_config_actions import (
     check_managed_table_structure,
+    diff_managed_table_structure,
     create_managed_table,
     delete_managed_table,
     sync_managed_table_fields,
@@ -148,6 +149,13 @@ def delete_table_config(tc_id: int, db: Session = Depends(get_db), user: UserAcc
 def check_structure(tc_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
     """检测表结构变化：对比远程当前结构 hash 与已保存 hash。"""
     return check_managed_table_structure(tc_id, db, user)
+
+
+# ── Structure diff (column-level: live vs saved field config) ──
+@router.get("/{tc_id}/structure-diff")
+def structure_diff(tc_id: int, db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    """列级结构差异:远程实时列 vs 已保存字段配置,返回新增/删除/类型变更明细(只读)。"""
+    return diff_managed_table_structure(tc_id, db, user)
 
 
 # ── Sync fields (re-pull from remote) ──

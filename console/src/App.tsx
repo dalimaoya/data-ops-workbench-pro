@@ -28,6 +28,7 @@ import AiConfig from './pages/smart-config/AiConfig';
 import NotificationCenter from './pages/notify/NotificationCenter';
 import NotificationPush from './pages/notify/NotificationPush';
 import PlatformBackup from './pages/system/PlatformBackup';
+import StructureCheck from './pages/data/StructureCheck';
 
 // 全屏表单设计器:AppShell 外的独立路由,懒加载(隔离 @dnd-kit 包,不拖累其它路由)。
 const FormDesignerPage = lazy(() => import('./pages/filling/designer/FormDesignerPage'));
@@ -51,6 +52,7 @@ export default function App() {
         <Route path="/data/tables" element={<TableManagement />} />
         <Route path="/data/tables/:id" element={<TableDetail />} />
         <Route path="/data/tables/:id/data" element={<TableDataView />} />
+        <Route path="/data/structure-check" element={<StructureCheck />} />
         <Route path="/data/rollback" element={<VersionRollback />} />
         <Route path="/filling/forms" element={<FormList />} />
         <Route path="/filling/workbench" element={<FillWorkbench />} />

@@ -26,7 +26,7 @@ export {
   exportTableTemplate, clearTable,
   createBatchExportTask, fetchExportTaskStatus, downloadExportTask,
   moveTableToFolder, createFolder, updateFolder, deleteFolder,
-  updateTableConfig, updateField, syncTableFields,
+  updateTableConfig, updateField, syncTableFields, fetchStructureDiff,
   importTemplateUpload, fetchImportDiff, importWriteback,
   batchImportValidate, batchImportConfirm,
   fetchFormRows, submitFormFill, createForm, archiveForm, deleteForm,
