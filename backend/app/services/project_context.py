@@ -222,6 +222,7 @@ def run_project_compat_migration(db_path: str) -> None:
         _run_auth_token_version_migration(cur)
         _run_approval_task_assignee_migration(cur)
         _run_approval_graph_migration(cur)
+        _run_datasource_ssh_migration(cur)
         conn.commit()
     finally:
         conn.close()
@@ -286,6 +287,21 @@ def _run_form_task_period_columns_migration(cur: sqlite3.Cursor) -> None:
     _add_column_if_missing(cur, "form_fill_task", "assignee_mode", "VARCHAR(16) NOT NULL DEFAULT 'folder'")
     _add_column_if_missing(cur, "form_fill_task", "reminder_policy_json", "TEXT")
     _add_column_if_missing(cur, "form_fill_task", "auto_period", "SMALLINT NOT NULL DEFAULT 0")
+    _record_migration(cur, key)
+
+
+def _run_datasource_ssh_migration(cur: sqlite3.Cursor) -> None:
+    """运维增强:datasource_config 加 SSH 隧道列(跳板机后的库)。ledger 幂等。默认 ssh_enabled=0 →
+    既有数据源连接路径不变。"""
+    key = "v6_datasource_ssh_columns"
+    if _migration_applied(cur, key):
+        return
+    _add_column_if_missing(cur, "datasource_config", "ssh_enabled", "SMALLINT NOT NULL DEFAULT 0")
+    _add_column_if_missing(cur, "datasource_config", "ssh_host", "VARCHAR(255)")
+    _add_column_if_missing(cur, "datasource_config", "ssh_port", "INTEGER DEFAULT 22")
+    _add_column_if_missing(cur, "datasource_config", "ssh_username", "VARCHAR(128)")
+    _add_column_if_missing(cur, "datasource_config", "ssh_password_encrypted", "TEXT")
+    _add_column_if_missing(cur, "datasource_config", "ssh_private_key_encrypted", "TEXT")
     _record_migration(cur, key)
 
 

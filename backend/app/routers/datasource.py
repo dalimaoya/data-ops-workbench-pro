@@ -16,7 +16,7 @@ from app.schemas.datasource import (
 )
 from app.utils.crypto import encrypt_password, decrypt_password
 from app.utils.db_connector import test_connection
-from app.utils.remote_db import list_databases
+from app.utils.remote_db import list_databases, ssh_config_from_ds
 from app.utils.audit import log_operation
 from app.utils.auth import get_current_user, require_role
 from app.utils.permissions import get_permitted_datasource_ids
@@ -217,6 +217,12 @@ def create_datasource(body: DatasourceCreate, db: Session = Depends(get_db), use
         connect_timeout_seconds=body.connect_timeout_seconds,
         status=body.status,
         remark=body.remark,
+        ssh_enabled=body.ssh_enabled or 0,
+        ssh_host=body.ssh_host,
+        ssh_port=body.ssh_port or 22,
+        ssh_username=body.ssh_username,
+        ssh_password_encrypted=encrypt_password(body.ssh_password) if body.ssh_password else None,
+        ssh_private_key_encrypted=encrypt_password(body.ssh_private_key) if body.ssh_private_key else None,
         created_by=user.username,
         updated_by=user.username,
     )
@@ -253,6 +259,15 @@ def update_datasource(ds_id: int, body: DatasourceUpdate, db: Session = Depends(
         pwd_val = updates.pop("password")
         if pwd_val:  # Only update password if non-empty
             updates["password_encrypted"] = encrypt_password(pwd_val)
+    # SSH 密码/私钥同 password:留空=不改;给了=加密落库。
+    if "ssh_password" in updates:
+        v = updates.pop("ssh_password")
+        if v:
+            updates["ssh_password_encrypted"] = encrypt_password(v)
+    if "ssh_private_key" in updates:
+        v = updates.pop("ssh_private_key")
+        if v:
+            updates["ssh_private_key_encrypted"] = encrypt_password(v)
     if "host" in updates and updates["host"]:
         updates["host"] = updates["host"].strip()
     for k, v in updates.items():
@@ -397,6 +412,7 @@ def get_datasource_databases(ds_id: int, db: Session = Depends(get_db), user: Us
             db_type=row.db_type, host=row.host, port=row.port,
             user=row.username, password=pwd,
             charset=row.charset, timeout=row.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(row),
         )
     except Exception as e:
         raise HTTPException(400, t("datasource.list_databases_failed", error=e))
@@ -405,11 +421,16 @@ def get_datasource_databases(ds_id: int, db: Session = Depends(get_db), user: Us
 
 @router.post("/test-connection", response_model=TestConnectionResponse)
 def api_test_connection(body: TestConnectionRequest):
+    ssh = None
+    if body.ssh_enabled:
+        ssh = {"host": body.ssh_host, "port": body.ssh_port or 22, "username": body.ssh_username,
+               "password": body.ssh_password, "private_key": body.ssh_private_key}
     ok, msg = test_connection(
         db_type=body.db_type, host=body.host, port=body.port,
         username=body.username, password=body.password,
         database_name=body.database_name, schema_name=body.schema_name,
         charset=body.charset, connect_timeout_seconds=body.connect_timeout_seconds,
+        ssh=ssh,
     )
     return TestConnectionResponse(success=ok, message=msg)
 
@@ -429,6 +450,7 @@ def test_existing_datasource(ds_id: int, db: Session = Depends(get_db), user: Us
         username=row.username, password=pwd,
         database_name=row.database_name, schema_name=row.schema_name,
         charset=row.charset, connect_timeout_seconds=row.connect_timeout_seconds,
+        ssh=ssh_config_from_ds(row),
     )
     row.last_test_status = "success" if ok else "failed"
     row.last_test_message = msg

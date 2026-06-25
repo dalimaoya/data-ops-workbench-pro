@@ -21,7 +21,7 @@ from app.services.project_memory import (
 )
 from app.utils.audit import log_operation
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import compute_structure_hash, fetch_sample_data, list_columns
+from app.utils.remote_db import compute_structure_hash, fetch_sample_data, list_columns, ssh_config_from_ds
 
 _NUMERIC_TYPE_PATTERNS = re.compile(
     r"(int|integer|bigint|smallint|tinyint|mediumint|serial|float|double|decimal|numeric|real|number)",
@@ -148,6 +148,7 @@ async def process_single_table(
             database=use_db, schema=use_schema,
             charset=ds.charset or "utf8",
             timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         return {
@@ -182,6 +183,7 @@ async def process_single_table(
             charset=ds.charset or "utf8",
             timeout=ds.connect_timeout_seconds or 10,
             limit=sample_count,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception:
         pass

@@ -1,6 +1,6 @@
 import { errText } from '../../utils/err';
 import { useEffect, useState } from 'react';
-import { Modal, Form, Input, Select, InputNumber, Row, Col, Button, Tag, Space, App } from 'antd';
+import { Modal, Form, Input, Select, InputNumber, Row, Col, Button, Tag, Space, Switch, App } from 'antd';
 import { ThunderboltOutlined } from '@ant-design/icons';
 import { useProject } from '../../context/ProjectContext';
 import { createDatasource, updateDatasource, testDatasourceConnection } from '../../api';
@@ -46,13 +46,19 @@ export default function DatasourceFormModal({ open, editing, onClose, onSave }: 
     password: v.password ?? '',
     status: v.status ?? 'enabled',
     remark: v.remark,
+    ssh_enabled: v.ssh_enabled ? 1 : 0,
+    ssh_host: v.ssh_host,
+    ssh_port: v.ssh_port,
+    ssh_username: v.ssh_username,
+    ssh_password: v.ssh_password,
+    ssh_private_key: v.ssh_private_key,
   });
 
   useEffect(() => {
     if (open) {
       setTestResult(null);
       if (editing) {
-        form.setFieldsValue(editing);
+        form.setFieldsValue({ ...editing, ssh_enabled: !!editing.ssh_enabled });
         setDbType(editing.db_type);
       } else {
         form.resetFields();
@@ -147,6 +153,30 @@ export default function DatasourceFormModal({ open, editing, onClose, onSave }: 
             <Col span={12}><Form.Item label="用户名" name="username" rules={[{ required: true, message: '请输入用户名' }]}><Input /></Form.Item></Col>
             <Col span={12}><Form.Item label="密码" name="password"><Input.Password placeholder={editing ? '不改留空' : ''} /></Form.Item></Col>
           </Row>
+        )}
+        {dbType !== 'sqlite' && (
+          <>
+            <Form.Item label="SSH 隧道" name="ssh_enabled" valuePropName="checked" extra="库在跳板机/堡垒机后时,经 SSH 转发本地端口再连">
+              <Switch checkedChildren="开" unCheckedChildren="关" />
+            </Form.Item>
+            <Form.Item noStyle shouldUpdate={(p, c) => p.ssh_enabled !== c.ssh_enabled}>
+              {({ getFieldValue }) => getFieldValue('ssh_enabled') ? (
+                <div style={{ padding: '4px 12px 1px', background: '#fafbfc', border: '1px solid #f0f0f0', borderRadius: 8, marginBottom: 16 }}>
+                  <Row gutter={16}>
+                    <Col span={14}><Form.Item label="跳板机主机" name="ssh_host" rules={[{ required: true, message: '请输入跳板机主机' }]}><Input placeholder="bastion IP / 域名" /></Form.Item></Col>
+                    <Col span={10}><Form.Item label="SSH 端口" name="ssh_port" initialValue={22}><InputNumber style={{ width: '100%' }} min={1} max={65535} /></Form.Item></Col>
+                  </Row>
+                  <Row gutter={16}>
+                    <Col span={12}><Form.Item label="SSH 用户名" name="ssh_username" rules={[{ required: true, message: '请输入 SSH 用户名' }]}><Input /></Form.Item></Col>
+                    <Col span={12}><Form.Item label="SSH 密码" name="ssh_password"><Input.Password placeholder={editing ? '不改留空' : '密码,或用下方私钥'} /></Form.Item></Col>
+                  </Row>
+                  <Form.Item label="SSH 私钥(可选,优先于密码)" name="ssh_private_key">
+                    <Input.TextArea rows={3} placeholder="粘贴私钥(-----BEGIN ... PRIVATE KEY-----);留空则用密码" />
+                  </Form.Item>
+                </div>
+              ) : null}
+            </Form.Item>
+          </>
         )}
         <Form.Item label="备注" name="remark"><Input.TextArea rows={2} /></Form.Item>
         <Space>

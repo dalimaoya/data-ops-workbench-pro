@@ -23,3 +23,4 @@ reportlab>=4.0
 
 # Test runner (required so backend/tests runs as a discoverable suite, not a curated allowlist)
 pytest>=8.0
+sshtunnel>=0.4.0

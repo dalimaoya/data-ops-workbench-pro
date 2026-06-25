@@ -7,8 +7,23 @@ def test_connection(db_type: str, host: str, port: int, username: str,
                     password: str, database_name: Optional[str] = None,
                     schema_name: Optional[str] = None,
                     charset: Optional[str] = "utf8",
-                    connect_timeout_seconds: Optional[int] = 10) -> Tuple[bool, str]:
-    """Return (success, message)."""
+                    connect_timeout_seconds: Optional[int] = 10,
+                    ssh: Optional[dict] = None) -> Tuple[bool, str]:
+    """Return (success, message). ssh 非空时经跳板机转发再测;ssh=None → 路径不变。"""
+    if ssh:
+        from app.utils.remote_db import _open_ssh_tunnel
+        try:
+            fwd = _open_ssh_tunnel(ssh, host, int(port))
+        except Exception as e:
+            return False, f"SSH 隧道建立失败: {e}"
+        try:
+            return test_connection(db_type, "127.0.0.1", fwd.local_bind_port, username, password,
+                                   database_name, schema_name, charset, connect_timeout_seconds)
+        finally:
+            try:
+                fwd.stop()
+            except Exception:
+                pass
     timeout = connect_timeout_seconds or 10
     try:
         if db_type == "mysql":

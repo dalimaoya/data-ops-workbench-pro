@@ -20,6 +20,13 @@ class DatasourceCreate(BaseModel):
     connect_timeout_seconds: Optional[int] = 10
     status: str = "enabled"
     remark: Optional[str] = None
+    # SSH 隧道(库在跳板机后):enabled + 跳板机连接信息;密码/私钥明文入、后端加密存。
+    ssh_enabled: int = 0
+    ssh_host: Optional[str] = None
+    ssh_port: Optional[int] = 22
+    ssh_username: Optional[str] = None
+    ssh_password: Optional[str] = None
+    ssh_private_key: Optional[str] = None
 
 
 class DatasourceUpdate(BaseModel):
@@ -36,6 +43,12 @@ class DatasourceUpdate(BaseModel):
     connect_timeout_seconds: Optional[int] = None
     status: Optional[str] = None
     remark: Optional[str] = None
+    ssh_enabled: Optional[int] = None
+    ssh_host: Optional[str] = None
+    ssh_port: Optional[int] = None
+    ssh_username: Optional[str] = None
+    ssh_password: Optional[str] = None
+    ssh_private_key: Optional[str] = None
 
 
 class DatasourceOut(BaseModel):
@@ -56,6 +69,10 @@ class DatasourceOut(BaseModel):
     last_test_message: Optional[str] = None
     last_test_at: Optional[datetime] = None
     remark: Optional[str] = None
+    ssh_enabled: Optional[int] = 0
+    ssh_host: Optional[str] = None
+    ssh_port: Optional[int] = None
+    ssh_username: Optional[str] = None
     created_by: str
     created_at: datetime
     updated_by: str
@@ -74,6 +91,12 @@ class TestConnectionRequest(BaseModel):
     password: str
     charset: Optional[str] = "utf8"
     connect_timeout_seconds: Optional[int] = 10
+    ssh_enabled: int = 0
+    ssh_host: Optional[str] = None
+    ssh_port: Optional[int] = 22
+    ssh_username: Optional[str] = None
+    ssh_password: Optional[str] = None
+    ssh_private_key: Optional[str] = None
 
 
 class TestConnectionResponse(BaseModel):

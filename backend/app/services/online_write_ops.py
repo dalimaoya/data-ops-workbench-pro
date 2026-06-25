@@ -19,7 +19,7 @@ from app.services.db_ops import (
 )
 from app.services.table_backup import cleanup_unrecorded_table_backup, create_table_backup, generate_batch_no
 from app.services.writeback_recording import record_writeback_activity
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 class OnlineWriteError(RuntimeError):
@@ -670,6 +670,7 @@ def _open_connection(datasource: DatasourceConfig, table_config: TableConfig, pa
         table_config.schema_name,
         datasource.charset,
         datasource.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(datasource),
     )
 
 

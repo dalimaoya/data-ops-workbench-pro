@@ -326,6 +326,10 @@ export async function fetchDatasources(projectId: number): Promise<Datasource[]>
     managed_count: d.managed_count ?? 0,
     last_test_status: normTestStatus(d.last_test_status),
     last_test_at: d.last_test_at ?? undefined,
+    ssh_enabled: d.ssh_enabled ?? 0,
+    ssh_host: d.ssh_host ?? null,
+    ssh_port: d.ssh_port ?? null,
+    ssh_username: d.ssh_username ?? null,
   }));
 }
 
@@ -343,6 +347,10 @@ function mapDatasource(d: any): Datasource {
     managed_count: d.managed_count ?? 0,
     last_test_status: normTestStatus(d.last_test_status),
     last_test_at: d.last_test_at ?? undefined,
+    ssh_enabled: d.ssh_enabled ?? 0,
+    ssh_host: d.ssh_host ?? null,
+    ssh_port: d.ssh_port ?? null,
+    ssh_username: d.ssh_username ?? null,
   };
 }
 
@@ -355,6 +363,8 @@ export async function updateDatasource(id: number, body: DatasourceInput): Promi
   // password 留空时不下发,避免覆盖原密码。
   const payload: Record<string, any> = { ...body };
   if (!payload.password) delete payload.password;
+  if (!payload.ssh_password) delete payload.ssh_password;       // 留空=不改
+  if (!payload.ssh_private_key) delete payload.ssh_private_key;
   const res = await client.put(`/datasource/${id}`, payload);
   return mapDatasource(res.data);
 }
@@ -374,6 +384,12 @@ export async function testDatasourceConnection(body: DatasourceInput): Promise<{
     schema_name: body.schema_name,
     username: body.username ?? '',
     password: body.password ?? '',
+    ssh_enabled: body.ssh_enabled ?? 0,
+    ssh_host: body.ssh_host,
+    ssh_port: body.ssh_port,
+    ssh_username: body.ssh_username,
+    ssh_password: body.ssh_password,
+    ssh_private_key: body.ssh_private_key,
   });
   return res.data;
 }

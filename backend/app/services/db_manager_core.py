@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.models import DatasourceConfig
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.i18n import t
 
 
@@ -37,6 +37,7 @@ def connect_datasource(datasource: DatasourceConfig):
         datasource.database_name,
         datasource.schema_name,
         datasource.charset or "utf8",
+        ssh=ssh_config_from_ds(datasource),
     )
 
 

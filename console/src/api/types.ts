@@ -311,6 +311,10 @@ export interface Datasource {
   managed_count: number;
   last_test_status?: 'success' | 'fail';
   last_test_at?: string;
+  ssh_enabled?: number;       // 0/1
+  ssh_host?: string | null;
+  ssh_port?: number | null;
+  ssh_username?: string | null;
 }
 
 // 新建/编辑数据源的提交载荷(对齐后端 DatasourceCreate/Update;编辑时 password 留空=不改)。
@@ -325,6 +329,13 @@ export interface DatasourceInput {
   password?: string;
   status?: string;
   remark?: string;
+  // SSH 隧道:ssh_enabled=1 时经跳板机连;密码/私钥明文上送,后端加密(留空=不改)。
+  ssh_enabled?: number;
+  ssh_host?: string;
+  ssh_port?: number;
+  ssh_username?: string;
+  ssh_password?: string;
+  ssh_private_key?: string;
 }
 
 export interface ManagedTable {

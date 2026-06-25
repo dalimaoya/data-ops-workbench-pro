@@ -77,7 +77,11 @@ def _get_sqlite_conn(host, port, user, password, database, timeout=10):
     return conn
 
 
-def _connect(db_type, host, port, user, password, database=None, schema=None, charset="utf8", timeout=10):
+def _connect(db_type, host, port, user, password, database=None, schema=None, charset="utf8", timeout=10, ssh=None):
+    # SSH 隧道(运维增强):ssh 非空时,经跳板机把 (host,port) 转发到本地端口再连;关闭连接时一并停隧道。
+    # ssh=None(所有既有调用方默认)→ 下面分发逻辑字节不变,零影响。
+    if ssh:
+        return _connect_over_ssh(db_type, host, port, user, password, database, schema, charset, timeout, ssh)
     if db_type == "mysql":
         return _get_mysql_conn(host, port, user, password, database, charset, timeout)
     elif db_type == "postgresql":
@@ -96,10 +100,92 @@ def _connect(db_type, host, port, user, password, database=None, schema=None, ch
         raise ValueError(t("remote_db.unsupported_db_type", db_type=db_type))
 
 
+def _open_ssh_tunnel(ssh: dict, remote_host: str, remote_port: int):
+    """开一条到 (remote_host,remote_port) 的 SSH 转发,返回 started 的 forwarder。
+    支持密码 / 私钥(私钥经 paramiko 从字符串加载,自动识别 RSA/Ed25519/ECDSA/DSS)。"""
+    import io
+    from sshtunnel import SSHTunnelForwarder
+
+    kwargs = dict(
+        ssh_address_or_host=(ssh.get("host"), int(ssh.get("port") or 22)),
+        ssh_username=ssh.get("username"),
+        remote_bind_address=(remote_host, int(remote_port)),
+        local_bind_address=("127.0.0.1", 0),  # 0 = OS 选空闲端口
+        set_keepalive=30.0,
+    )
+    pkey_str = ssh.get("private_key")
+    if pkey_str:
+        import paramiko
+        key = None
+        for kls in (paramiko.RSAKey, paramiko.Ed25519Key, paramiko.ECDSAKey, paramiko.DSSKey):
+            try:
+                key = kls.from_private_key(io.StringIO(pkey_str), password=ssh.get("passphrase") or None)
+                break
+            except Exception:
+                continue
+        if key is None:
+            raise ValueError("无法解析 SSH 私钥(支持 RSA/Ed25519/ECDSA/DSA)")
+        kwargs["ssh_pkey"] = key
+    else:
+        kwargs["ssh_password"] = ssh.get("password")
+    forwarder = SSHTunnelForwarder(**kwargs)
+    forwarder.start()
+    return forwarder
+
+
+def _attach_tunnel_cleanup(conn, forwarder) -> None:
+    """让关闭 DB 连接时一并停掉隧道。能改 .close 就包一层;C 扩展连接不允许则挂 weakref finalizer 兜底。"""
+    try:
+        orig_close = conn.close
+
+        def _close_with_tunnel(*a, **k):
+            try:
+                return orig_close(*a, **k)
+            finally:
+                try:
+                    forwarder.stop()
+                except Exception:
+                    pass
+
+        conn.close = _close_with_tunnel  # type: ignore[attr-defined]
+    except (AttributeError, TypeError):
+        import weakref
+        weakref.finalize(conn, lambda f=forwarder: f.stop())
+
+
+def ssh_config_from_ds(ds) -> Optional[dict]:
+    """从 datasource 行构造 SSH 隧道配置(解密密码/私钥)。未启用 → None(连接路径字节不变)。
+    所有"经数据源连接"的调用方用 ssh=ssh_config_from_ds(ds) 即可透明走隧道。"""
+    if not getattr(ds, "ssh_enabled", 0):
+        return None
+    from app.utils.crypto import decrypt_password
+    return {
+        "host": ds.ssh_host,
+        "port": ds.ssh_port or 22,
+        "username": ds.ssh_username,
+        "password": decrypt_password(ds.ssh_password_encrypted) if ds.ssh_password_encrypted else None,
+        "private_key": decrypt_password(ds.ssh_private_key_encrypted) if ds.ssh_private_key_encrypted else None,
+    }
+
+
+def _connect_over_ssh(db_type, host, port, user, password, database, schema, charset, timeout, ssh):
+    forwarder = _open_ssh_tunnel(ssh, host, port)
+    try:
+        conn = _connect(db_type, "127.0.0.1", forwarder.local_bind_port, user, password,
+                        database, schema, charset, timeout)  # ssh=None → 直连本地转发端口
+    except Exception:
+        try:
+            forwarder.stop()
+        finally:
+            raise
+    _attach_tunnel_cleanup(conn, forwarder)
+    return conn
+
+
 def list_databases(db_type: str, host: str, port: int, user: str, password: str,
-                   charset: str = "utf8", timeout: int = 10) -> List[str]:
+                   charset: str = "utf8", timeout: int = 10, ssh: Optional[dict] = None) -> List[str]:
     """Return list of database/schema names available on the server."""
-    conn = _connect(db_type, host, port, user, password, None, None, charset, timeout)
+    conn = _connect(db_type, host, port, user, password, None, None, charset, timeout, ssh=ssh)
     try:
         cur = conn.cursor()
         if db_type == "mysql":
@@ -127,9 +213,9 @@ def list_databases(db_type: str, host: str, port: int, user: str, password: str,
 
 def list_tables(db_type: str, host: str, port: int, user: str, password: str,
                 database: Optional[str] = None, schema: Optional[str] = None,
-                charset: str = "utf8", timeout: int = 10) -> List[Dict]:
+                charset: str = "utf8", timeout: int = 10, ssh: Optional[dict] = None) -> List[Dict]:
     """Return list of {table_name, table_comment}."""
-    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout)
+    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout, ssh=ssh)
     try:
         cur = conn.cursor()
         if db_type == "mysql":
@@ -206,9 +292,9 @@ def list_tables(db_type: str, host: str, port: int, user: str, password: str,
 
 def list_columns(db_type: str, host: str, port: int, user: str, password: str,
                  table_name: str, database: Optional[str] = None, schema: Optional[str] = None,
-                 charset: str = "utf8", timeout: int = 10) -> List[Dict]:
+                 charset: str = "utf8", timeout: int = 10, ssh: Optional[dict] = None) -> List[Dict]:
     """Return list of column dicts with keys: field_name, db_data_type, is_nullable, column_default, is_primary_key, ordinal_position, column_comment."""
-    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout)
+    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout, ssh=ssh)
     try:
         cur = conn.cursor()
         if db_type == "mysql":
@@ -348,9 +434,9 @@ def list_columns(db_type: str, host: str, port: int, user: str, password: str,
 def fetch_sample_data(db_type: str, host: str, port: int, user: str, password: str,
                       table_name: str, database: Optional[str] = None, schema: Optional[str] = None,
                       charset: str = "utf8", timeout: int = 10,
-                      limit: int = 5) -> Tuple[List[str], List[List[Optional[str]]]]:
+                      limit: int = 5, ssh: Optional[dict] = None) -> Tuple[List[str], List[List[Optional[str]]]]:
     """Return (columns, rows) where each cell is a string."""
-    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout)
+    conn = _connect(db_type, host, port, user, password, database, schema, charset, timeout, ssh=ssh)
     try:
         cur = conn.cursor()
         qualified = table_name

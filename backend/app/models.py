@@ -204,6 +204,13 @@ class DatasourceConfig(AuditMixin, Base):
     # 填报核心重构(P-A2): admin marks one datasource as the platform's 采集库 — the
     # default place 平台采集 (storage_mode='collect') forms create their fb_collect_* tables.
     is_collection_store = Column(SmallInteger, nullable=False, default=0)
+    # SSH 隧道(运维增强):库在跳板机后时,经 SSH 转发本地端口再连。ssh_enabled=0 时连接路径字节不变。
+    ssh_enabled = Column(SmallInteger, nullable=False, default=0)
+    ssh_host = Column(String(255), nullable=True)
+    ssh_port = Column(Integer, nullable=True, default=22)
+    ssh_username = Column(String(128), nullable=True)
+    ssh_password_encrypted = Column(Text, nullable=True)
+    ssh_private_key_encrypted = Column(Text, nullable=True)
 
 
 # ── 2. table_config ──

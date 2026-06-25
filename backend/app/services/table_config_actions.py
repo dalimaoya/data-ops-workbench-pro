@@ -20,7 +20,7 @@ from app.services.maintenance_lookup import (
 )
 from app.utils.audit import log_operation
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import compute_structure_hash, fetch_sample_data, list_columns
+from app.utils.remote_db import compute_structure_hash, fetch_sample_data, list_columns, ssh_config_from_ds
 
 
 def create_managed_table(body: object, db: Session, user: UserAccount) -> TableConfigOut:
@@ -47,6 +47,7 @@ def create_managed_table(body: object, db: Session, user: UserAccount) -> TableC
             table_name=body.table_name,
             database=use_db, schema=use_schema,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         raise HTTPException(500, t("table_config.fetch_columns_failed", error=str(e)))
@@ -110,6 +111,7 @@ def create_managed_table(body: object, db: Session, user: UserAccount) -> TableC
             database=use_db, schema=use_schema,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
             limit=5,
+            ssh=ssh_config_from_ds(ds),
         )
         sample_map = {}
         if sample_rows:
@@ -243,6 +245,7 @@ def check_managed_table_structure(tc_id: int, db: Session, user: UserAccount) ->
             table_name=row.table_name,
             database=row.db_name, schema=row.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         row.structure_check_status = "error"
@@ -300,6 +303,7 @@ def diff_managed_table_structure(tc_id: int, db: Session, user: UserAccount) -> 
             table_name=row.table_name,
             database=row.db_name, schema=row.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         raise HTTPException(502, t("table_config.remote_db_error", error=str(e)))
@@ -358,6 +362,7 @@ def sync_managed_table_fields(tc_id: int, db: Session, user: UserAccount) -> dic
             table_name=row.table_name,
             database=row.db_name, schema=row.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
         col_names, sample_rows = fetch_sample_data(
             db_type=ds.db_type, host=ds.host, port=ds.port,
@@ -366,6 +371,7 @@ def sync_managed_table_fields(tc_id: int, db: Session, user: UserAccount) -> dic
             database=row.db_name, schema=row.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
             limit=5,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         raise HTTPException(500, t("table_config.fetch_fields_failed", error=str(e)))
