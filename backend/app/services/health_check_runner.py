@@ -20,7 +20,7 @@ from app.models import (
 from app.services.db_ops import qualified_table
 from app.services.project_context import infer_project_id_from_datasource, infer_project_id_from_table
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect, compute_structure_hash, list_columns
+from app.utils.remote_db import _connect, compute_structure_hash, list_columns, ssh_config_from_ds
 
 _BJT = timezone(timedelta(hours=8))
 
@@ -54,6 +54,7 @@ def run_single_table_structure_check(
             database=tc.db_name or ds.database_name,
             schema=tc.schema_name or ds.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception:
         columns = []
@@ -156,6 +157,7 @@ def _check_datasource(
             schema=datasource.schema_name,
             charset=datasource.charset,
             timeout=datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         elapsed_ms = int((time.time() - t0) * 1000)
         conn_status = "ok"
@@ -277,6 +279,7 @@ def _check_table(
             schema=table_config.schema_name or datasource.schema_name,
             charset=datasource.charset,
             timeout=datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         table_exists = len(columns) > 0
     except Exception:

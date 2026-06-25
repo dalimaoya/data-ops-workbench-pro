@@ -14,7 +14,7 @@ from app.database import get_db
 from app.models import DatasourceConfig, AIConfig, UserAccount
 from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.utils.audit import log_operation
 from app.i18n import t
 
@@ -201,7 +201,7 @@ def batch_create_tables(
 
     pwd = decrypt_password(ds.password_encrypted)
     conn = _connect(ds.db_type, ds.host, ds.port, ds.username, pwd,
-                    ds.database_name, body.schema_name, ds.charset, ds.connect_timeout_seconds or 10)
+                    ds.database_name, body.schema_name, ds.charset, ds.connect_timeout_seconds or 10, ssh=ssh_config_from_ds(ds))
 
     created = []
     errors = []

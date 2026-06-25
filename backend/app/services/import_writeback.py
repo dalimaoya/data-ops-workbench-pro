@@ -24,7 +24,7 @@ from app.services.table_backup import (
     prune_table_backups,
 )
 from app.services.writeback_recording import record_writeback_activity
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 class ImportWritebackDiffNotFound(FileNotFoundError):
@@ -128,6 +128,7 @@ def execute_import_writeback(
             table_config.schema_name,
             datasource.charset,
             datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         cur = conn.cursor()
         qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)

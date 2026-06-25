@@ -8,7 +8,7 @@ from app.i18n import t
 from app.models import DatasourceConfig
 from app.schemas.table_config import RemoteTableInfo, RemoteTablesResponse, SampleDataResponse
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import fetch_sample_data, list_columns, list_tables
+from app.utils.remote_db import fetch_sample_data, list_columns, list_tables, ssh_config_from_ds
 
 
 def get_remote_table_list(
@@ -28,6 +28,7 @@ def get_remote_table_list(
             user=ds.username, password=pwd,
             database=use_db, schema=use_schema,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         raise HTTPException(400, t("table_config.datasource_connect_failed", error=str(e)))
@@ -58,6 +59,7 @@ def preview_remote_table_columns(
             table_name=table_name,
             database=use_db, schema=use_schema,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
         )
     except Exception as e:
         raise HTTPException(400, t("table_config.datasource_connect_failed", error=str(e)))
@@ -68,6 +70,7 @@ def preview_remote_table_columns(
             table_name=table_name,
             database=use_db, schema=use_schema,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
             limit=sample_limit,
         )
     except Exception:
@@ -102,6 +105,7 @@ def fetch_table_sample_data(ds: DatasourceConfig, row: object, *, limit: int) ->
             table_name=row.table_name,
             database=row.db_name, schema=row.schema_name,
             charset=ds.charset, timeout=ds.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(ds),
             limit=limit,
         )
     except Exception as e:

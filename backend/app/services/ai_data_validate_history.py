@@ -7,7 +7,7 @@ from typing import Any
 from app.models import DatasourceConfig, FieldConfig, TableConfig
 from app.services.db_ops import qualified_table, quote_col
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 def sample_historical_data(
@@ -28,6 +28,7 @@ def sample_historical_data(
         schema=table_config.schema_name,
         charset=datasource.charset or "utf8",
         timeout=datasource.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(datasource),
     )
     try:
         cursor = conn.cursor()

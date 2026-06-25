@@ -58,7 +58,7 @@ _CACHE_TTL = 60  # seconds
 
 def _check_one_ds(ds_id: int, db_type: str, host: str, port: int,
                    username: str, pwd: str, database_name, schema_name,
-                   charset, timeout):
+                   charset, timeout, ssh=None):
     """Check one datasource connection (runs in thread pool)."""
     try:
         ok, _ = test_connection(
@@ -66,6 +66,7 @@ def _check_one_ds(ds_id: int, db_type: str, host: str, port: int,
             username=username, password=pwd,
             database_name=database_name, schema_name=schema_name,
             charset=charset, connect_timeout_seconds=timeout,
+            ssh=ssh,
         )
     except Exception:
         ok = False
@@ -114,6 +115,7 @@ def batch_online_status(
                     _check_one_ds, ds.id, ds.db_type, ds.host, ds.port,
                     ds.username, pwd, ds.database_name, ds.schema_name,
                     ds.charset, min(ds.connect_timeout_seconds or 3, 3),
+                    ssh_config_from_ds(ds),
                 ))
             for f in futures:
                 try:

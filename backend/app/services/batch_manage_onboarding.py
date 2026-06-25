@@ -418,6 +418,7 @@ def confirm_batch_tables(
                     database=use_db, schema=use_schema,
                     charset=ds.charset or "utf8",
                     timeout=ds.connect_timeout_seconds or 10,
+                    ssh=ssh_config_from_ds(ds),
                 )
                 structure_hash = compute_structure_hash(columns)
             except Exception:

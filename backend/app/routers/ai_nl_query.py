@@ -10,7 +10,7 @@ from app.database import get_db
 from app.models import TableConfig, FieldConfig, DatasourceConfig
 from app.utils.auth import get_current_user
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.utils.sql_security import check_sql_injection
 from app.ai.ai_engine import AIEngine
 from app.ai.nl_query_engine import parse_nl_query_rules, parse_nl_query_llm
@@ -320,6 +320,7 @@ async def nl_query_execute(
     conn = _connect(
         ds.db_type, ds.host, ds.port, ds.username, pwd,
         tc.db_name, tc.schema_name, ds.charset, ds.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(ds),
     )
     try:
         cur = conn.cursor()

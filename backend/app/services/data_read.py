@@ -9,7 +9,7 @@ from app.i18n import t
 from app.models import DatasourceConfig, FieldConfig, TableConfig
 from app.services.data_filter import build_table_filter_clause
 from app.services.db_ops import exec_sql, placeholder, qualified_table, quote_col
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 class DataReadError(RuntimeError):
@@ -244,6 +244,7 @@ def _open_connection(datasource: DatasourceConfig, table_config: TableConfig, pa
         table_config.schema_name,
         datasource.charset,
         datasource.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(datasource),
     )
 
 

@@ -13,7 +13,7 @@ from app.models import DatasourceConfig, FieldConfig, SystemSetting, TableConfig
 from app.services.db_ops import exec_sql, qualified_table, quote_col
 from app.services.import_template_parser import ParsedImportTemplate
 from app.utils.format_engine import apply_format, build_format_map, clean_global, clean_thousands
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 class ImportValidationError(RuntimeError):
@@ -317,6 +317,7 @@ def _get_auto_pk_counter(
             table_config.schema_name,
             datasource.charset,
             datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         cur = conn.cursor()
         qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)
@@ -348,6 +349,7 @@ def _build_format_map(
             table_config.schema_name,
             datasource.charset,
             datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         cur = conn.cursor()
         qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)
@@ -396,6 +398,7 @@ def _generate_diff(
             table_config.schema_name,
             datasource.charset,
             datasource.connect_timeout_seconds or 10,
+            ssh=ssh_config_from_ds(datasource),
         )
         cur = conn.cursor()
         qt = qualified_table(datasource.db_type, table_config.table_name, table_config.schema_name)

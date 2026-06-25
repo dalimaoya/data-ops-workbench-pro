@@ -7,7 +7,7 @@ from typing import Iterable, Optional
 
 from app.models import DataSceneSnapshotItem, DatasourceConfig, TableConfig
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.i18n import t
 
 
@@ -57,4 +57,5 @@ def connect_scene_datasource(datasource: DatasourceConfig, context: DataSceneDbC
         context.schema,
         datasource.charset,
         datasource.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(datasource),
     )

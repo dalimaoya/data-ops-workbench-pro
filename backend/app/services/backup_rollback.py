@@ -13,7 +13,7 @@ from app.services.db_ops import count_rows, delete_all, qualified_table
 from app.services.table_backup import build_backup_table_name, create_table_backup, generate_batch_no
 from app.services.writeback_recording import record_writeback_activity
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 
 
 class BackupRollbackError(RuntimeError):
@@ -246,4 +246,5 @@ def _connect_backup_datasource(
         _effective_schema(table_config, backup_version, datasource),
         datasource.charset,
         datasource.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(datasource),
     )

@@ -13,7 +13,7 @@ from app.models import (
     _now_bjt,
 )
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.utils.auth import require_role
 from app.models import UserAccount
 from app.i18n import t
@@ -85,6 +85,7 @@ def _writeback_single_table(
     conn = _connect(
         ds.db_type, ds.host, ds.port, ds.username, pwd,
         tc.db_name, tc.schema_name, ds.charset, ds.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(ds),
     )
     try:
         cur = conn.cursor()

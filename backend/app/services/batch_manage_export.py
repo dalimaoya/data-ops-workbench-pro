@@ -15,7 +15,7 @@ from app.models import FieldConfig, TableConfig, UserAccount, _now_bjt
 from app.services.maintenance_lookup import MaintenanceLookupError, get_table_config
 from app.utils.audit import log_operation
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import fetch_sample_data
+from app.utils.remote_db import fetch_sample_data, ssh_config_from_ds
 
 
 def export_batch_tables(body: object, db: Session, user: UserAccount, ds) -> StreamingResponse:
@@ -126,6 +126,7 @@ def export_batch_tables(body: object, db: Session, user: UserAccount, ds) -> Str
                     charset=ds.charset or "utf8",
                     timeout=ds.connect_timeout_seconds or 10,
                     limit=50000,
+                    ssh=ssh_config_from_ds(ds),
                 )
                 field_names = [f.field_name for f in fields]
                 col_idx_map = {c: i for i, c in enumerate(col_names)}
@@ -230,6 +231,7 @@ def export_batch_tables(body: object, db: Session, user: UserAccount, ds) -> Str
                         charset=ds.charset or "utf8",
                         timeout=ds.connect_timeout_seconds or 10,
                         limit=50000,
+                        ssh=ssh_config_from_ds(ds),
                     )
                     field_names = [f.field_name for f in fields]
                     col_idx_map = {c: i for i, c in enumerate(col_names)}

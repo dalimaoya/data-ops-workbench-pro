@@ -13,7 +13,7 @@ from app.models import (
     TableConfig, FieldConfig, DatasourceConfig, ImportTaskLog, _now_bjt,
 )
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.utils.auth import get_current_user, require_role
 from app.utils.audit import log_operation
 from app.ai.ai_engine import AIEngine
@@ -91,6 +91,7 @@ def _fetch_all_data(ds, tc, fields_list: list[dict]) -> list[dict]:
     conn = _connect(
         ds.db_type, ds.host, ds.port, ds.username, pwd,
         tc.db_name, tc.schema_name, ds.charset, ds.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(ds),
     )
     try:
         cur = conn.cursor()

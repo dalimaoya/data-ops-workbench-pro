@@ -16,7 +16,7 @@ from app.database import get_db
 from app.models import TableConfig, FieldConfig, DatasourceConfig
 from app.utils.auth import get_current_user, require_role
 from app.utils.crypto import decrypt_password
-from app.utils.remote_db import _connect
+from app.utils.remote_db import _connect, ssh_config_from_ds
 from app.ai.ai_engine import AIEngine
 from app.ai.rules_engine import (
     suggest_semantic_name, is_system_field, is_readonly_field,
@@ -105,6 +105,7 @@ def _sample_data_from_remote(ds: DatasourceConfig, tc: TableConfig, sample_count
         schema=tc.schema_name or ds.schema_name,
         charset=ds.charset or "utf8",
         timeout=ds.connect_timeout_seconds or 10,
+        ssh=ssh_config_from_ds(ds),
     )
     try:
         cur = conn.cursor()
