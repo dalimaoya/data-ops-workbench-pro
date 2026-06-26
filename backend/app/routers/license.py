@@ -96,7 +96,12 @@ def import_license_doc(db: Session, *, user, doc: dict) -> dict:
         raise HTTPException(400, t("license.signature_failed"))
 
     license_no = str(body.get("license_no") or "")
-    fp_ok = fp.fingerprint_match(body.get("machine_fingerprint") or "")
+    _servers = body.get("servers")
+    fp_ok = (
+        fp.fingerprint_match_any(_servers)
+        if isinstance(_servers, list) and _servers
+        else fp.fingerprint_match(body.get("machine_fingerprint") or "")
+    )
 
     # supersede other active licenses of this product (keep history soft-deleted)
     for old in db.query(LicenseGrant).filter(
@@ -112,7 +117,8 @@ def import_license_doc(db: Session, *, user, doc: dict) -> dict:
         row = LicenseGrant(license_no=license_no)
         db.add(row)
     row.product = body["product"]
-    row.fingerprint = body.get("machine_fingerprint") or ""
+    # 绑定指纹列(单值,供 /status 展示):标量优先;v2 多机命中则存本机指纹
+    row.fingerprint = body.get("machine_fingerprint") or (fp.compute_fingerprint() if fp_ok else "")
     row.max_projects = body.get("max_projects")
     row.max_users = body.get("max_users")
     row.modules_json = json.dumps(body.get("modules") or [])

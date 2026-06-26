@@ -80,6 +80,7 @@ export const NAV: NavGroup[] = [
       { key: '/system/roles', label: '角色管理' },
       { key: '/system/auth-config', label: '认证配置' },
       { key: '/system/capabilities', label: '能力开关' },
+      { key: '/system/license', label: '授权管理' },
       { key: '/system/manual', label: '使用手册' },
       { key: '/system/about', label: '关于系统' },
     ],
@@ -110,6 +111,7 @@ export const TITLES: Record<string, string> = {
   '/system/roles': '角色管理',
   '/system/auth-config': '认证配置',
   '/system/capabilities': '能力开关',
+  '/system/license': '授权管理',
   '/system/manual': '使用手册',
   '/system/about': '关于系统',
 };

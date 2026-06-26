@@ -1014,3 +1014,42 @@ export interface UpdateInfo {
   published_at?: string | null;
   error?: string | null;
 }
+
+// ── 离线授权(P6)──
+export type LicenseState = 'none' | 'active' | 'grace' | 'expired' | 'invalid';
+
+export interface LicenseQuota {
+  used: number;
+  limit: number | null; // null = 不限
+}
+
+export interface LicenseStatus {
+  state: LicenseState;
+  license_no: string | null;
+  fingerprint_current: string;
+  fingerprint_bound: string | null;
+  fingerprint_match: boolean | null;
+  issued_at: string | null;
+  expires_at: string | null;
+  grace_until: string | null;
+  grace_days: number | null;
+  modules: string[];
+  plugin_keys: string[];
+  feature_flags: Record<string, unknown>;
+  quota: { projects: LicenseQuota; users: LicenseQuota };
+}
+
+export interface LicenseFingerprint {
+  fingerprint: string;
+  install_uuid: string;
+  algorithm: string;
+  hostname: string;
+}
+
+export interface LicenseImportResult {
+  success: boolean;
+  state: string;
+  license_no: string;
+  fingerprint_match: boolean;
+  expires_at: string | null;
+}

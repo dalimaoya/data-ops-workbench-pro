@@ -10,6 +10,7 @@ login/export/rollback are never locked.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
@@ -18,9 +19,31 @@ from fastapi import Depends, HTTPException
 
 from app.database import get_db
 from app.models import LicenseGrant, ProjectSpace, UserAccount, _now_bjt
-from app.domains.license.fingerprint import fingerprint_match
+from app.domains.license.fingerprint import fingerprint_match, fingerprint_match_any
 from app.domains.license.verify import PRODUCT, verify_license_signature
 from app.i18n import t
+
+
+# ── LICENSE_MODE(定义在 license 域,gate 与 capability 桥接共用;放这里避免 entitlement↔gate 循环)──
+# legacy_open:无 license/失效 → 行为 == 今天(全功能)。存量部署默认,零行为变化。
+# freemium  :无 license/失效 → 付费能力/插件关闭,只剩免费档别。新装走这个。
+LEGACY_OPEN = "legacy_open"
+FREEMIUM = "freemium"
+_VALID_MODES = {LEGACY_OPEN, FREEMIUM}
+_mode_override: Optional[str] = None
+
+
+def set_license_mode_override(mode: Optional[str]) -> None:
+    """测试钩子:覆盖 LICENSE_MODE,免动环境变量。"""
+    global _mode_override
+    _mode_override = mode
+
+
+def license_mode() -> str:
+    if _mode_override is not None:
+        return _mode_override
+    m = (os.environ.get("LICENSE_MODE") or LEGACY_OPEN).strip().lower()
+    return m if m in _VALID_MODES else LEGACY_OPEN
 
 
 @dataclass
@@ -81,7 +104,13 @@ def _evaluate(db) -> LicenseState:
         return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="signature")
     if body.get("product") != PRODUCT:
         return LicenseState(present=True, status="invalid", license_no=row.license_no, reason="product")
-    if not fingerprint_match(body.get("machine_fingerprint") or ""):
+    servers = body.get("servers")
+    fp_ok = (
+        fingerprint_match_any(servers)
+        if isinstance(servers, list) and servers
+        else fingerprint_match(body.get("machine_fingerprint") or "")
+    )
+    if not fp_ok:
         return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="fingerprint")
     expires = _naive(row.expires_at)
     grace_until = (expires + timedelta(days=row.grace_days)) if expires else None
@@ -134,7 +163,9 @@ def gate_plugin(plugin_id: str, base_authorized: bool, db) -> bool:
     except Exception:
         return base_authorized
     if not st.present or st.status == "invalid":
-        return base_authorized
+        # 无 license / 失效:按 mode 回退,与 capability 桥接保持一致。
+        # legacy_open → base 不变(IRON RULE);freemium → 扩展插件视为付费,无 license 即关。
+        return base_authorized if license_mode() == LEGACY_OPEN else False
     return plugin_id in st.plugin_keys or _plugin_in_modules(plugin_id, st.modules)
 
 

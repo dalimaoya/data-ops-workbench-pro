@@ -19,11 +19,19 @@ PRODUCT = "data-ops-workbench"
 LICENSE_PUBLIC_KEY_PATH = os.path.join(DATA_DIR, "license_public.pem")
 _ACTIVATION_PUBLIC_KEY_PATH = os.path.join(DATA_DIR, "activation_public.pem")
 
-# Fields covered by the signature, in a fixed set; canonical form sorts keys (incl. nested).
+# v2 schema 前缀:整 body 全签(见 canonical_bytes)。
+SCHEMA_V2_PREFIX = "datalink-license/2"
+
+# v1(legacy)签名字段白名单;canonical form sorts keys(含嵌套)。
+# v2 改为「整 body 减 signature 全签」,堵住嵌套(metadata/servers/products)字段的篡改面。
 _SIGNED_FIELDS = [
     "license_no", "product", "machine_fingerprint", "max_projects", "max_users",
     "modules", "plugin_keys", "feature_flags", "issued_at", "expires_at", "grace_days",
 ]
+
+
+def _is_v2(body: dict) -> bool:
+    return str(body.get("schema") or "").startswith(SCHEMA_V2_PREFIX)
 
 # Test hook: inject a public key PEM without touching DATA_DIR.
 _override_public_key: Optional[bytes] = None
@@ -45,8 +53,17 @@ def _load_license_public_key() -> Optional[bytes]:
 
 
 def canonical_bytes(body: dict) -> bytes:
-    """Deterministic bytes signed/verified. sort_keys=True normalizes nested dicts too."""
-    canon = {k: body.get(k) for k in _SIGNED_FIELDS}
+    """Deterministic bytes signed/verified. sort_keys=True normalizes nested dicts too.
+
+    v2(schema 以 datalink-license/2 开头):对**整个 body 减去 signature** 全签,
+    嵌套 metadata/servers/products 全部进入签名,杜绝夹带未签名字段。
+    v1(legacy / 无 schema):仍按 11 字段白名单,保证旧证书继续验过。
+    下游 downgrade 攻击(删 schema 退回 legacy)会因签名口径不符而验签失败,故安全。
+    """
+    if _is_v2(body):
+        canon = {k: v for k, v in body.items() if k != "signature"}
+    else:
+        canon = {k: body.get(k) for k in _SIGNED_FIELDS}
     return json.dumps(canon, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 

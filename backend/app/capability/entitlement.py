@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import os
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -23,6 +22,13 @@ from sqlalchemy.orm import Session
 from app.capability import service as cap_service
 from app.capability.registry import Capability
 from app.domains.license import gate
+# LICENSE_MODE 的真相源在 gate(避免 entitlement↔gate 循环);此处复用 + 再导出,符号名不变。
+from app.domains.license.gate import (
+    LEGACY_OPEN,
+    FREEMIUM,
+    license_mode,
+    set_license_mode_override,
+)
 
 
 # ── 付费模块码 → capability 集合(单一真相源;不在表里的 cap 一律免费档) ──
@@ -57,25 +63,6 @@ _CAP_TO_MODULE: dict[Capability, str] = {
 }
 # 所有付费 cap 的并集
 PAID_CAPS: frozenset = frozenset(_CAP_TO_MODULE.keys())
-
-LEGACY_OPEN = "legacy_open"
-FREEMIUM = "freemium"
-_VALID_MODES = {LEGACY_OPEN, FREEMIUM}
-_mode_override: Optional[str] = None
-
-
-def set_license_mode_override(mode: Optional[str]) -> None:
-    """测试钩子:覆盖 LICENSE_MODE,免动环境变量。"""
-    global _mode_override
-    _mode_override = mode
-
-
-def license_mode() -> str:
-    """当前授权模式。优先测试覆盖 → 环境变量 LICENSE_MODE → 默认 legacy_open(存量安全)。"""
-    if _mode_override is not None:
-        return _mode_override
-    m = (os.environ.get("LICENSE_MODE") or LEGACY_OPEN).strip().lower()
-    return m if m in _VALID_MODES else LEGACY_OPEN
 
 
 def cap_module(cap) -> Optional[str]:

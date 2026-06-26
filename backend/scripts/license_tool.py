@@ -160,16 +160,26 @@ def generate_keypair(password: Optional[str] = None) -> tuple[bytes, bytes]:
     return priv_pem, pub_pem
 
 
-def build_body(spec: dict) -> dict:
-    """从订购单 spec 构造**恰好** _SIGNED_FIELDS 这些键的 body(顺序无关,canonical 会排序)。"""
+SCHEMA_V2 = "datalink-license/2.0"
+
+
+def build_body(spec: dict, v2: bool = False) -> dict:
+    """从订购单 spec 构造 body。
+
+    v1(默认):**恰好** _SIGNED_FIELDS 这些键(引擎 11 字段白名单签名)。
+    v2:在 v1 平铺字段(gate 仍直接读)基础上叠加 schema + 嵌套 metadata/servers/products
+        (Sefonsoft 信息模型)。引擎 v2 对整 body 全签,嵌套字段一并受保护。
+    """
     if not spec.get("license_no"):
         raise SystemExit("缺少 license_no")
     issued = _validate_dt("issued_at", spec.get("issued_at"), allow_empty=True) or _now_iso()
     expires = _validate_dt("expires_at", spec.get("expires_at"), allow_empty=True)  # None/"" = 永久
+    servers = [s for s in (spec.get("servers") or []) if s]
+    machine_fp = spec.get("machine_fingerprint") or (servers[0] if servers else "")
     source = {
         "license_no": str(spec["license_no"]),
         "product": PRODUCT,  # 始终钉死本产品码
-        "machine_fingerprint": spec.get("machine_fingerprint") or "",
+        "machine_fingerprint": machine_fp,
         "max_projects": spec.get("max_projects"),
         "max_users": spec.get("max_users"),
         "modules": list(spec.get("modules") or []),
@@ -179,13 +189,41 @@ def build_body(spec: dict) -> dict:
         "expires_at": expires,  # None = 永久
         "grace_days": int(spec.get("grace_days") if spec.get("grace_days") is not None else 15),
     }
-    # 只保留引擎签名覆盖的字段,杜绝「夹带未签名字段」
-    return {k: source.get(k) for k in _SIGNED_FIELDS}
+    body = {k: source.get(k) for k in _SIGNED_FIELDS}
+    if not v2:
+        return body
+
+    body["schema"] = SCHEMA_V2
+    body["servers"] = servers or ([machine_fp] if machine_fp else [])
+    body["metadata"] = {
+        "vendor": spec.get("vendor"),
+        "project": spec.get("project"),
+        "client": spec.get("client"),
+        "stage": spec.get("stage") or "FORMAL",
+        "creation_time": issued,
+        "expire_date": expires,
+    }
+    props = {}
+    if source["max_projects"] is not None:
+        props["max_projects"] = source["max_projects"]
+    if source["max_users"] is not None:
+        props["max_users"] = source["max_users"]
+    props.update(source["feature_flags"])
+    body["products"] = [{
+        "code": spec.get("product_code") or "DOWB_PRO",
+        "name": spec.get("product_name") or "数据运维与智能填报平台",
+        "version": spec.get("version") or "V6.0",
+        "cluster": spec.get("cluster") if spec.get("cluster") is not None else 1,
+        "properties": props,
+        "modules": list(source["modules"]),
+        "plugin_keys": list(source["plugin_keys"]),
+    }]
+    return body
 
 
-def issue(spec: dict, private_key) -> dict:
+def issue(spec: dict, private_key, v2: bool = False) -> dict:
     """铸造一张 license 文档:{'body': {...}, 'signature': '...'}。"""
-    body = build_body(spec)
+    body = build_body(spec, v2=v2)
     sig = sign_canonical(body, private_key)
     return {"body": body, "signature": sig}
 
@@ -213,8 +251,9 @@ def to_xml(doc: dict, meta: dict) -> str:
     mods = "\n".join(f'      <Module code={a(m)}/>' for m in (body.get("modules") or [])) or "      <!-- 无 -->"
     keys = "\n".join(f'      <Key>{e(k)}</Key>' for k in (body.get("plugin_keys") or [])) or "      <!-- 无 -->"
 
-    raw_fp = body.get("machine_fingerprint") or ""
-    servers = f"    <Server>{e(server_code(raw_fp))}</Server>" if raw_fp else "    <!-- 未绑定机器码 -->"
+    server_list = body.get("servers") or ([body.get("machine_fingerprint")] if body.get("machine_fingerprint") else [])
+    server_list = [s for s in server_list if s]
+    servers = "\n".join(f"    <Server>{e(server_code(s))}</Server>" for s in server_list) or "    <!-- 未绑定机器码 -->"
 
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <License xmlns="http://secx.datalink.local" version="2.0" schema="datalink-license/phase0">
@@ -305,8 +344,11 @@ def cmd_issue(args) -> int:
         spec["license_no"] = args.license_no
     if args.for_this_machine:
         spec["machine_fingerprint"] = fp.compute_fingerprint()
+        spec["servers"] = [fp.compute_fingerprint()]
     elif args.machine_fingerprint:
         spec["machine_fingerprint"] = args.machine_fingerprint
+    if args.servers is not None:
+        spec["servers"] = _parse_csv(args.servers)
     if args.max_projects is not None:
         spec["max_projects"] = args.max_projects
     if args.max_users is not None:
@@ -333,7 +375,7 @@ def cmd_issue(args) -> int:
     with open(args.priv, "rb") as f:
         private_key = load_pem_private_key(f.read(), password=pw)
 
-    doc = issue(spec, private_key)
+    doc = issue(spec, private_key, v2=args.v2)
 
     out_prefix = args.out or spec.get("license_no") or "license"
     lic_path = out_prefix if out_prefix.endswith(".lic") else out_prefix + ".lic"
@@ -448,6 +490,9 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--vendor"); i.add_argument("--project"); i.add_argument("--client")
     i.add_argument("--stage", choices=["TRIAL", "FORMAL"]); i.add_argument("--product-code")
     i.add_argument("--product-name"); i.add_argument("--version"); i.add_argument("--cluster", type=int)
+    i.add_argument("--servers", help="多机机器码,逗号分隔(v2 多机/HA 集群授权;任一匹配即激活)")
+    i.add_argument("--v2", action="store_true",
+                   help="产出 v2 整 body 全签格式(含 Sefonsoft 嵌套 metadata/servers/products,堵嵌套篡改面)")
     i.add_argument("--no-xml", action="store_true", help="不产出 .xml 外观件")
     i.add_argument("--self-verify", action="store_true", help="铸完用对应公钥自校验一次")
     i.set_defaults(func=cmd_issue)

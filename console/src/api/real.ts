@@ -1414,3 +1414,19 @@ export async function checkUpdate(): Promise<import('./types').UpdateInfo> {
   const res = await client.get('/auth/check-update');
   return res.data ?? { current_version: '5.4.2', has_update: false };
 }
+
+// ── 离线授权(P6):状态 / 机器码 / 导入 license。均需 admin 角色。──
+export async function fetchLicenseStatus(): Promise<import('./types').LicenseStatus> {
+  const res = await client.get('/license/status');
+  return res.data;
+}
+export async function fetchLicenseFingerprint(): Promise<import('./types').LicenseFingerprint> {
+  const res = await client.get('/license/fingerprint');
+  return res.data;
+}
+export async function importLicense(file: File): Promise<import('./types').LicenseImportResult> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await client.post('/license/import', fd);
+  return res.data;
+}

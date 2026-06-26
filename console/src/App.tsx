@@ -16,6 +16,7 @@ import FillWorkbench from './pages/filling/FillWorkbench';
 import RecordList from './pages/filling/RecordList';
 import TaskList from './pages/tasks/TaskList';
 import CapabilityManagement from './pages/system/CapabilityManagement';
+import LicenseManagement from './pages/system/LicenseManagement';
 import RoleManagement from './pages/system/RoleManagement';
 import UserManagement from './pages/system/UserManagement';
 import AuthConfig from './pages/system/AuthConfig';
@@ -68,6 +69,7 @@ export default function App() {
         <Route path="/system/auth-config" element={<AuthConfig />} />
         <Route path="/system/roles" element={<RoleManagement />} />
         <Route path="/system/capabilities" element={<CapabilityManagement />} />
+        <Route path="/system/license" element={<LicenseManagement />} />
         <Route path="/system/about" element={<AboutSystem />} />
         <Route path="/system/manual" element={<UserManual />} />
         <Route path="/platform-backup" element={<PlatformBackup />} />

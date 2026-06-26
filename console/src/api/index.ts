@@ -39,4 +39,5 @@ export {
   fetchLogModules, fetchSystemLogs, fetchWritebackLogs, fetchSchedulerLogs,
   fetchExportLogs, fetchImportLogs, fetchWritebackFieldChanges,
   checkUpdate,
+  fetchLicenseStatus, fetchLicenseFingerprint, importLicense,
 } from './real';

@@ -47,6 +47,14 @@ def fingerprint_match(bound_fp: str) -> bool:
     return bool(bound_fp) and compute_fingerprint() == bound_fp
 
 
+def fingerprint_match_any(servers) -> bool:
+    """多机/HA 集群授权:servers 列表中任一指纹与本机匹配即放行。"""
+    if not servers:
+        return False
+    current = compute_fingerprint()
+    return any(bool(s) and s == current for s in servers)
+
+
 def describe_fingerprint() -> dict:
     return {
         "fingerprint": compute_fingerprint(),
