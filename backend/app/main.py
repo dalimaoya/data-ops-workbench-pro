@@ -34,6 +34,7 @@ from app.routers import departments as departments_router
 from app.routers import approval_flows as approval_flows_router
 from app.routers import approval_center as approval_center_router
 from app.routers import roles as roles_router
+from app.routers import oauth_login as oauth_login_router
 from app.services.project_context import ensure_default_project, run_project_compat_migration
 
 
@@ -298,6 +299,7 @@ app.include_router(departments_router.router)
 app.include_router(approval_flows_router.router)
 app.include_router(approval_center_router.router)
 app.include_router(roles_router.router)
+app.include_router(oauth_login_router.router)
 
 # Plugin routers are registered via plugin_loader during lifespan startup
 

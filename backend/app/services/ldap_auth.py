@@ -17,13 +17,12 @@ None,登录流 100% 不变(默认零回归)。
 from __future__ import annotations
 
 import json
-import secrets
 from dataclasses import dataclass, field
 from typing import Optional, Protocol
 
 from sqlalchemy.orm import Session
 
-from app.models import UserAccount, SystemSetting, Department, _now_bjt
+from app.models import UserAccount, SystemSetting
 
 LDAP_CONFIG_KEY = "ldap_config"
 _NON_ASSIGNABLE_VIA_LDAP = {"superadmin", "admin"}
@@ -152,61 +151,22 @@ def ldap_authenticate(
 
 
 def map_identity_to_account(db: Session, identity: LdapIdentity, *, default_role: str) -> Optional[UserAccount]:
-    """把 LDAP 身份映射到本地 UserAccount:按 external_id 命中则更新;未命中则 JIT 建号(最小权限)。
-    冲突(username 撞非本 LDAP 身份的本地账号)或账号被停用 → 返回 None(登录失败)。"""
-    if not (identity.external_id or "").strip():
-        return None  # 防御:外部 id 缺失不匹配/不建号,避免空 id 把多个外部用户塌缩为同一账号(也为未来 IDP 兜底)
-    role = "viewer" if default_role in _NON_ASSIGNABLE_VIA_LDAP else (default_role or "viewer")
-
-    existing = db.query(UserAccount).filter(
-        UserAccount.external_idp == "ldap",
-        UserAccount.external_id == identity.external_id,
-    ).first()
-    if existing is not None:
-        if existing.status != "enabled":
-            return None  # 本地停用优先,LDAP 不复活
-        # 同步显示名(角色/状态由本地治理,不被 LDAP 覆盖)
-        if identity.display_name and existing.display_name != identity.display_name:
-            existing.display_name = identity.display_name
-            existing.updated_at = _now_bjt()
-        return existing
-
-    # 未按外部 id 命中:若 username 已被占用 → 防顶替,拒绝
-    clash = db.query(UserAccount).filter(UserAccount.username == identity.username).first()
-    if clash is not None:
-        if clash.external_idp == "ldap" and clash.external_id == identity.external_id:
-            return clash if clash.status == "enabled" else None
-        return None  # 同名本地/他源账号,拒绝 LDAP 顶替
-
-    dept_id = _resolve_department_id(db, identity.department_code)
-    account = UserAccount(
-        username=identity.username,
-        password_hash=_unusable_password_hash(),  # 外部账号无本地密码,置不可用 hash
-        role=role,
-        display_name=identity.display_name or identity.username,
-        status="enabled",
-        department_id=dept_id,
-        external_idp="ldap",
-        external_id=identity.external_id,
+    """把 LDAP 身份映射到本地 UserAccount —— 委托 IDP 无关的共享映射器(规则:只按 external_id 匹配、
+    JIT 最小权限、防顶替、尊重本地停用、空 id 拒绝)。LDAP/OIDC/钉钉/企微/飞书共用同一套安全规则。"""
+    from app.services.external_identity import ExternalIdentity, map_external_identity_to_account
+    return map_external_identity_to_account(
+        db,
+        ExternalIdentity(
+            external_idp="ldap",
+            external_id=identity.external_id,
+            username=identity.username,
+            display_name=identity.display_name,
+            email=identity.email,
+            department_code=identity.department_code,
+            raw=identity.raw,
+        ),
+        default_role=default_role,
     )
-    db.add(account)
-    db.flush()
-    return account
-
-
-def _unusable_password_hash() -> str:
-    from app.utils.auth import hash_password
-    return hash_password(secrets.token_urlsafe(32))  # 随机不可知,等同禁用本地密码登录
-
-
-def _resolve_department_id(db: Session, department_code: Optional[str]) -> Optional[int]:
-    if not department_code:
-        return None
-    row = db.query(Department.id).filter(
-        Department.dept_code == department_code,
-        Department.status == "enabled",
-    ).first()
-    return int(row[0]) if row else None
 
 
 def get_ldap_config(db: Session) -> Optional[LdapConfig]:
