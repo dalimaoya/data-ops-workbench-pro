@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import LicenseGrant, ProjectSpace, UserAccount, _now_bjt
 from app.services.unified_auth import check_plugin_license
-from app.utils.auth import require_role
+from app.utils.auth import require_role, get_current_user
 from app.utils.audit import log_operation
 from app.domains.license import fingerprint as fp
 from app.domains.license import gate
@@ -79,6 +79,18 @@ def license_status(db: Session = Depends(get_db), user: UserAccount = Depends(re
 def license_fingerprint(db: Session = Depends(get_db), user: UserAccount = Depends(require_role("admin"))):
     info = fp.describe_fingerprint()
     return info
+
+
+@router.get("/state-lite")
+def license_state_lite(db: Session = Depends(get_db), user: UserAccount = Depends(get_current_user)):
+    """全局横幅用:任意登录用户可读的最小非敏感授权态(无指纹/配额/模块明细)。"""
+    st = gate.get_license_state(db)
+    return {
+        "state": "none" if not st.present else st.status,
+        "stage": st.stage,
+        "expires_at": st.expires_at.isoformat() if st.expires_at else None,
+        "grace_until": st.grace_until.isoformat() if st.grace_until else None,
+    }
 
 
 def import_license_doc(db: Session, *, user, doc: dict) -> dict:

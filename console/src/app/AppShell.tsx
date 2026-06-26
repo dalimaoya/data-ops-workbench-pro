@@ -6,6 +6,7 @@ import { NAV, TITLES } from './nav';
 import { useProject } from '../context/ProjectContext';
 import { useAuth } from '../context/AuthContext';
 import NotificationBell from '../components/NotificationBell';
+import LicenseBanner from '../components/LicenseBanner';
 
 const { Header, Sider, Content } = Layout;
 
@@ -86,6 +87,8 @@ export default function AppShell() {
             </Dropdown>
           </Space>
         </Header>
+
+        <LicenseBanner />
 
         <Content style={{ margin: 20 }}>
           <Outlet />

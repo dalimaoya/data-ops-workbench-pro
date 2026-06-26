@@ -1054,3 +1054,11 @@ export interface LicenseImportResult {
   fingerprint_match: boolean;
   expires_at: string | null;
 }
+
+// 全局横幅用:任意登录用户可读的最小非敏感授权态
+export interface LicenseStateLite {
+  state: LicenseState;
+  stage: string | null;
+  expires_at: string | null;
+  grace_until: string | null;
+}

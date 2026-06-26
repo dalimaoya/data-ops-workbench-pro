@@ -1430,3 +1430,7 @@ export async function importLicense(file: File): Promise<import('./types').Licen
   const res = await client.post('/license/import', fd);
   return res.data;
 }
+export async function fetchLicenseStateLite(): Promise<import('./types').LicenseStateLite> {
+  const res = await client.get('/license/state-lite');
+  return res.data;
+}
