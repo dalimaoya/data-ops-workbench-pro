@@ -571,6 +571,44 @@ export interface UserUpdateInput {
   department_id?: number | null;
 }
 
+// 认证/身份源配置(P3 增量2;密钥读不回明文,只给 *_set)
+export interface LdapConfigData {
+  enabled: boolean;
+  server_uri: string;
+  use_ssl: boolean;
+  bind_dn: string;
+  bind_password?: string;
+  bind_password_set?: boolean;
+  user_search_base: string;
+  user_filter: string;
+  attr_username: string;
+  attr_display_name: string;
+  attr_email: string;
+  attr_department: string;
+  id_attr: string;
+  default_role: string;
+}
+
+export interface OAuthConfigData {
+  provider: string;
+  enabled: boolean;
+  authorize_url: string;
+  token_url: string;
+  userinfo_url: string;
+  client_id: string;
+  client_secret?: string;
+  client_secret_set?: boolean;
+  scope: string;
+  token_field: string;
+  id_field: string;
+  username_field: string;
+  display_name_field: string;
+  email_field: string;
+  department_field: string;
+  allowed_redirect_uris: string[];
+  default_role: string;
+}
+
 export interface RoleCreateInput {
   role_key: string;
   name: string;

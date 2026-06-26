@@ -4,6 +4,7 @@ import { activeToSchema, fieldsFromFormSchema, type FormSchema } from '../pages/
 import type { Department, DepartmentInput, UserLite, ApprovalFlow, ApprovalFlowInput } from './types';
 import type { RoleItem, RoleActionOption, RoleCreateInput, RoleUpdateInput } from './types';
 import type { UserAccountItem, UserCreateInput, UserUpdateInput } from './types';
+import type { LdapConfigData, OAuthConfigData } from './types';
 import type { ApprovalOverview, ApprovalInstanceItem, ApprovalTaskItem } from './types';
 import type { AiConfig, AiConfigUpdate, AiTestRequest, AiTestResult } from './types';
 import type { ProjectMemoryItem, ProjectMemoryInput } from './types';
@@ -130,6 +131,28 @@ export async function resetUserPassword(id: number, newPassword: string): Promis
 }
 export async function forceLogoutUser(id: number): Promise<{ detail: string }> {
   const res = await client.post(`/users/${id}/force-logout`);
+  return res.data;
+}
+
+// 认证/身份源配置(超管)
+export async function fetchLdapConfig(): Promise<LdapConfigData> {
+  const res = await client.get('/auth/config/ldap');
+  return res.data;
+}
+export async function saveLdapConfig(body: LdapConfigData): Promise<LdapConfigData> {
+  const res = await client.put('/auth/config/ldap', body);
+  return res.data;
+}
+export async function fetchOAuthConfigs(): Promise<OAuthConfigData[]> {
+  const res = await client.get('/auth/config/oauth');
+  return res.data ?? [];
+}
+export async function saveOAuthConfig(provider: string, body: OAuthConfigData): Promise<OAuthConfigData> {
+  const res = await client.put(`/auth/config/oauth/${provider}`, body);
+  return res.data;
+}
+export async function deleteOAuthConfig(provider: string): Promise<{ detail: string }> {
+  const res = await client.delete(`/auth/config/oauth/${provider}`);
   return res.data;
 }
 

@@ -33,6 +33,7 @@ export {
   fetchDepartments, createDepartment, updateDepartment, moveDepartment, deleteDepartment, fetchUsers,
   fetchRoles, fetchRoleActions, createRole, updateRole, deleteRole,
   fetchUserList, createUser, updateUser, setUserStatus, resetUserPassword, forceLogoutUser,
+  fetchLdapConfig, saveLdapConfig, fetchOAuthConfigs, saveOAuthConfig, deleteOAuthConfig,
   fetchApprovalFlows, fetchApprovalFlow, createApprovalFlow, updateApprovalFlow, deleteApprovalFlow,
   fetchApprovalOverview, fetchApprovalInstances, fetchMyApprovalTasks,
   fetchLogModules, fetchSystemLogs, fetchWritebackLogs, fetchSchedulerLogs,

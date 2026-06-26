@@ -78,6 +78,7 @@ export const NAV: NavGroup[] = [
     children: [
       { key: '/system/users', label: '用户管理' },
       { key: '/system/roles', label: '角色管理' },
+      { key: '/system/auth-config', label: '认证配置' },
       { key: '/system/capabilities', label: '能力开关' },
       { key: '/system/manual', label: '使用手册' },
       { key: '/system/about', label: '关于系统' },
@@ -107,6 +108,7 @@ export const TITLES: Record<string, string> = {
   '/smart-config/ai': 'AI 配置',
   '/system/users': '用户管理',
   '/system/roles': '角色管理',
+  '/system/auth-config': '认证配置',
   '/system/capabilities': '能力开关',
   '/system/manual': '使用手册',
   '/system/about': '关于系统',

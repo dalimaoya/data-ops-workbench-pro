@@ -18,6 +18,7 @@ import TaskList from './pages/tasks/TaskList';
 import CapabilityManagement from './pages/system/CapabilityManagement';
 import RoleManagement from './pages/system/RoleManagement';
 import UserManagement from './pages/system/UserManagement';
+import AuthConfig from './pages/system/AuthConfig';
 import AboutSystem from './pages/system/AboutSystem';
 import UserManual from './pages/system/UserManual';
 import DepartmentManagement from './pages/approval/DepartmentManagement';
@@ -64,6 +65,7 @@ export default function App() {
         <Route path="/notify/push" element={<NotificationPush />} />
         <Route path="/smart-config/ai" element={<AiConfig />} />
         <Route path="/system/users" element={<UserManagement />} />
+        <Route path="/system/auth-config" element={<AuthConfig />} />
         <Route path="/system/roles" element={<RoleManagement />} />
         <Route path="/system/capabilities" element={<CapabilityManagement />} />
         <Route path="/system/about" element={<AboutSystem />} />
