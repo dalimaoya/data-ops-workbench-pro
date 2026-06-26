@@ -92,6 +92,10 @@ export default function LicenseManagement() {
         <Alert type="error" showIcon title="授权文件无效(签名/产品/机器码不符)"
           description="当前按免费档运行(不会锁死)。请用下方机器码联系发证方重新签发。" />
       )}
+      {status?.stage === 'TRIAL' && (state === 'active' || state === 'grace') && (
+        <Alert type="info" showIcon title="试用版授权"
+          description={`试用期${status.expires_at ? `至 ${fmt(status.expires_at)}` : '中'},到期后将降级为免费档。`} />
+      )}
 
       <Row gutter={16}>
         <Col xs={24} lg={14}>
@@ -101,7 +105,12 @@ export default function LicenseManagement() {
             {status && (
               <>
                 <Descriptions size="small" column={1} bordered>
-                  <Descriptions.Item label="状态"><Tag color={STATE_COLOR[state]}>{STATE_LABEL[state]}</Tag></Descriptions.Item>
+                  <Descriptions.Item label="状态">
+                    <Space size={6}>
+                      <Tag color={STATE_COLOR[state]}>{STATE_LABEL[state]}</Tag>
+                      {status.stage === 'TRIAL' && <Tag color="purple">试用版</Tag>}
+                    </Space>
+                  </Descriptions.Item>
                   <Descriptions.Item label="授权编号">{status.license_no || '—'}</Descriptions.Item>
                   <Descriptions.Item label="签发时间">{fmt(status.issued_at)}</Descriptions.Item>
                   <Descriptions.Item label="到期时间">{status.expires_at ? fmt(status.expires_at) : '永久'}</Descriptions.Item>

@@ -1025,6 +1025,7 @@ export interface LicenseQuota {
 
 export interface LicenseStatus {
   state: LicenseState;
+  stage: string | null; // TRIAL | FORMAL | null
   license_no: string | null;
   fingerprint_current: string;
   fingerprint_bound: string | null;

@@ -366,9 +366,20 @@ def cmd_issue(args) -> int:
     if args.issued_at:
         spec["issued_at"] = args.issued_at
 
+    # 试用证:stage=TRIAL + 通配机器码(任意机器可激活)+ 默认 30 天,走 v2(stage 受签名保护)
+    if args.trial:
+        args.v2 = True
+        spec.setdefault("stage", "TRIAL")
+        if not spec.get("machine_fingerprint") and not args.for_this_machine:
+            spec["machine_fingerprint"] = "*"
+            spec["servers"] = ["*"]
+        if not spec.get("expires_at"):
+            days = args.trial_days if args.trial_days is not None else 30
+            spec["expires_at"] = (_now_bjt().date() + datetime.timedelta(days=days)).isoformat()
+
     if not spec.get("machine_fingerprint"):
         print("⚠️  未提供机器码:此证书在任何机器上都将判为 invalid(无法激活)。"
-              "请用 --machine-fingerprint <客户机器码> 或 --for-this-machine。", file=sys.stderr)
+              "请用 --machine-fingerprint <客户机器码> 或 --for-this-machine,或 --trial 签通配试用证。", file=sys.stderr)
 
     # 加载私钥
     pw = args.password.encode("utf-8") if args.password else None
@@ -493,6 +504,9 @@ def build_parser() -> argparse.ArgumentParser:
     i.add_argument("--servers", help="多机机器码,逗号分隔(v2 多机/HA 集群授权;任一匹配即激活)")
     i.add_argument("--v2", action="store_true",
                    help="产出 v2 整 body 全签格式(含 Sefonsoft 嵌套 metadata/servers/products,堵嵌套篡改面)")
+    i.add_argument("--trial", action="store_true",
+                   help="签发试用证:stage=TRIAL + 通配机器码 '*'(可在任意机器激活,供内置试用证)+ 默认 30 天,自动走 v2")
+    i.add_argument("--trial-days", type=int, help="试用天数(配合 --trial,默认 30)")
     i.add_argument("--no-xml", action="store_true", help="不产出 .xml 外观件")
     i.add_argument("--self-verify", action="store_true", help="铸完用对应公钥自校验一次")
     i.set_defaults(func=cmd_issue)

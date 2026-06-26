@@ -48,10 +48,11 @@ def _status_payload(db: Session) -> dict:
     bound_fp = row.fingerprint if row else None
     return {
         "state": "none" if not state.present else state.status,
+        "stage": state.stage,
         "license_no": state.license_no,
         "fingerprint_current": current_fp,
         "fingerprint_bound": bound_fp,
-        "fingerprint_match": (bound_fp == current_fp) if bound_fp else None,
+        "fingerprint_match": True if bound_fp == "*" else ((bound_fp == current_fp) if bound_fp else None),
         "issued_at": row.issued_at.isoformat() if row and row.issued_at else None,
         "expires_at": state.expires_at.isoformat() if state.expires_at else None,
         "grace_until": state.grace_until.isoformat() if state.grace_until else None,
@@ -96,12 +97,7 @@ def import_license_doc(db: Session, *, user, doc: dict) -> dict:
         raise HTTPException(400, t("license.signature_failed"))
 
     license_no = str(body.get("license_no") or "")
-    _servers = body.get("servers")
-    fp_ok = (
-        fp.fingerprint_match_any(_servers)
-        if isinstance(_servers, list) and _servers
-        else fp.fingerprint_match(body.get("machine_fingerprint") or "")
-    )
+    fp_ok = gate.fingerprint_ok_for(body)  # 含通配 '*' / servers[] 多机 / 标量
 
     # supersede other active licenses of this product (keep history soft-deleted)
     for old in db.query(LicenseGrant).filter(

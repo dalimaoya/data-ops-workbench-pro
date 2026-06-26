@@ -60,6 +60,7 @@ class LicenseState:
     grace_until: Optional[datetime] = None
     fingerprint_ok: bool = True
     reason: Optional[str] = None
+    stage: Optional[str] = None  # TRIAL | FORMAL(来自 body.stage 或 metadata.stage)
 
 
 _state_cache: Optional[LicenseState] = None
@@ -92,6 +93,30 @@ def _now() -> datetime:
     return _now_bjt().replace(tzinfo=None)
 
 
+def _read_stage(body: dict) -> Optional[str]:
+    """stage 可在 body 顶层或 v2 的 metadata 里。"""
+    s = body.get("stage")
+    if not s and isinstance(body.get("metadata"), dict):
+        s = body["metadata"].get("stage")
+    return s or None
+
+
+def fingerprint_ok_for(body: dict) -> bool:
+    """机器码是否匹配。通配 '*'(试用/不绑定)恒匹配;否则 servers[] 成员 或 标量。"""
+    mf = body.get("machine_fingerprint") or ""
+    servers = body.get("servers")
+    servers_list = servers if isinstance(servers, list) else []
+    if mf == "*" or "*" in servers_list:
+        return True
+    if servers_list:
+        return fingerprint_match_any(servers_list)
+    return fingerprint_match(mf)
+
+
+# 内部别名(供 _evaluate 调用)
+_fingerprint_ok = fingerprint_ok_for
+
+
 def _evaluate(db) -> LicenseState:
     row = get_active_license(db)
     if row is None:
@@ -104,14 +129,9 @@ def _evaluate(db) -> LicenseState:
         return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="signature")
     if body.get("product") != PRODUCT:
         return LicenseState(present=True, status="invalid", license_no=row.license_no, reason="product")
-    servers = body.get("servers")
-    fp_ok = (
-        fingerprint_match_any(servers)
-        if isinstance(servers, list) and servers
-        else fingerprint_match(body.get("machine_fingerprint") or "")
-    )
-    if not fp_ok:
+    if not _fingerprint_ok(body):
         return LicenseState(present=True, status="invalid", license_no=row.license_no, fingerprint_ok=False, reason="fingerprint")
+    stage = _read_stage(body)
     expires = _naive(row.expires_at)
     grace_until = (expires + timedelta(days=row.grace_days)) if expires else None
     now = _now()
@@ -127,7 +147,7 @@ def _evaluate(db) -> LicenseState:
         modules=set(json.loads(row.modules_json or "[]")),
         plugin_keys=set(json.loads(row.plugin_keys or "[]")),
         feature_flags=json.loads(row.feature_flags_json or "{}"),
-        expires_at=expires, grace_until=grace_until, fingerprint_ok=True,
+        expires_at=expires, grace_until=grace_until, fingerprint_ok=True, stage=stage,
     )
 
 
